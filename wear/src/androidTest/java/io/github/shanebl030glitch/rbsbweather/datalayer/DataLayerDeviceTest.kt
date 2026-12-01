@@ -79,7 +79,7 @@ class DataLayerDeviceTest {
             put(SyncFormat.PATH_SETTINGS, SettingsCodec.encode(SyncSettings(sentAt = now, temperatureUnit = TemperatureUnit.F)))
             PhoneLink.readStoredItems(ctx)
             assertEquals(TemperatureUnit.F, store.settings()?.temperatureUnit)
-            put("/someone-else/v1/snapshot", SnapshotCodec.encode(newer.copy(fetchedAt = now)))
+            put("/someone-else/v1/snapshot", SnapshotCodec.encode(newer.copy(fetchedAt = now - 1_000, sentAt = now)))   // (a valid snapshot on the wrong path)
             PhoneLink.readStoredItems(ctx)
             assertEquals("other paths ignored", newer.fetchedAt, store.snapshot()!!.fetchedAt)
             note("ORDERING: newer saved, future-dated refused, settings applied, other paths ignored")

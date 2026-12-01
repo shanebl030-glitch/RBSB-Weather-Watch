@@ -170,5 +170,7 @@ A summary of decisions and work, newest last.
 - unit tests and the emulator Data Layer test;
 - `docs/DATA_LAYER.md`.
 
+**Phone link checks (2 Dec):** first CI run: one unit test expected the wrong rejection reason for `bad-timezone` (the shared contract says `BAD_FORMAT`); fixed in the test. On all five emulators the real Data Layer delivered to the listener service about 100 ms after writing, and the start-up read found the stored item. The on-device test then failed on its own fixture (a snapshot sent before it was fetched, which the encoder correctly refuses); fixed in the test.
+
 Created By Shane BlackbuRn
 
