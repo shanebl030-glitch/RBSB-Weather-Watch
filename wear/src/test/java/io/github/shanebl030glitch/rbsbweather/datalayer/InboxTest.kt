@@ -95,6 +95,6 @@ class InboxTest {
         inbox.receive(SyncFormat.PATH_SNAPSHOT, gz("snapshot/invalid/bad-timezone.json"), now)
         val text = log.joinToString("\n")
         for (secret in listOf("Auckland", "-36.8", "174.7", "Open-Meteo")) assertTrue("log mentions $secret: $text", secret !in text)
-        assertTrue(text.contains("saved") && text.contains("rejected: BAD_VALUE"))
+        assertTrue(text, text.contains("saved") && text.contains("rejected: BAD_FORMAT"))   // sync/samples/expected.json
     }
 }
