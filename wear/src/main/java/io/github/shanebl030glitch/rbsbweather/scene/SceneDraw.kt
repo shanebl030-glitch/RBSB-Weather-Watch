@@ -11,7 +11,8 @@
 //  - one cloud sprite set in memory (plan v1.1 section 4): the cache holds at most 40 sprites
 //    (the clouds of one sky plus those fading out), not the phone's 96;
 //  - LIGHT quality makes cloud sprites at half resolution and draws them at full size;
-//  - 0.7.3 Sun and Moon correction (drawSun, drawMoon, Drawn) copied from Android 0.7.3 unchanged.
+//  - 0.7.3 Sun and Moon correction (drawSun, drawMoon, Drawn) copied from Android 0.7.3 unchanged
+//    (including the wrap fix, Android commit 88f4ddd).
 package io.github.shanebl030glitch.rbsbweather.scene
 
 import androidx.compose.ui.geometry.CornerRadius
@@ -263,10 +264,11 @@ private fun DrawScope.drawSun(e: SceneEngine, alpha: Double, drawn: Drawn?) {
     drawn?.sun = Triple(x.toFloat(), cy, sky.sun.altitude)
     val warm = SkyProjection.warmth(sky.sun.altitude)
     val core = mix(Color(255, 248, 215), Color(255, 190, 110), warm.coerceIn(0.0, 1.0))
-    val a = alpha.toFloat().coerceIn(0f, 1f)
+    val a0 = alpha.toFloat().coerceIn(0f, 1f)
     // at the point behind the viewer the Sun is drawn at both ends of the panorama, so it slides across
-    for (cxD in SkyProjection.copies(e.round, sky.sun.azimuth, sky.lat, x, y, w, h, rad * 4.2f)) {
+    for ((cxD, weight) in SkyProjection.copies(e.round, sky.sun.azimuth, sky.lat, x, y, w, h, rad)) {
         val cx = cxD.toFloat()
+        val a = a0 * weight
         val ctr = Offset(cx, cy)
         drawCircle(safeRadial(0f to core.a(150), 0.35f to core.a(55), 1f to core.a(0), center = ctr, radius = rad * 4.2f), rad * 4.2f, ctr, alpha = a)
         translate(cx, cy) {
@@ -313,12 +315,13 @@ private fun DrawScope.drawMoon(e: SceneEngine, alpha: Double, drawn: Drawn?, moo
     drawn?.moon = Triple(x.toFloat(), cy, sky.moon.altitude)
     drawn?.moonLitAngle = lit
     val day = c.daylight.coerceIn(0.0, 1.0)
-    val a = alpha.toFloat().coerceIn(0f, 1f)
+    val a0 = alpha.toFloat().coerceIn(0f, 1f)
     val px = max(16, ((rad * 2 / 8).roundToInt()) * 8)
     val shown = c.copy(moonPhaseAngle = sky.phaseAngle ?: c.moonPhaseAngle, moonLimb = sky.brightLimb, moonRotation = rotation)
     val img = try { moonImage?.invoke(px, shown) } catch (ex: Exception) { null }
-    for (cxD in SkyProjection.copies(e.round, sky.moon.azimuth, sky.lat, x, y, w, h, rad * 3f)) {
+    for ((cxD, weight) in SkyProjection.copies(e.round, sky.moon.azimuth, sky.lat, x, y, w, h, rad)) {
         val cx = cxD.toFloat()
+        val a = a0 * weight
         val ctr = Offset(cx, cy)
         drawCircle(safeRadial(listOf(Color(220, 230, 255).a((70 * (1 - day)).toInt()), Color(220, 230, 255, 0)), ctr, rad * 3), rad * 3, ctr, alpha = a)
         if (img != null) {

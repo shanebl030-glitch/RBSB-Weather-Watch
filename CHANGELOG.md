@@ -12,7 +12,7 @@ Shane found (30 Nov 2026) that the Sun and Moon were astronomically wrong in eve
   - looking towards the equator, with the whole horizon across the round screen;
   - rising on the right in the Southern Hemisphere and on the left in the Northern;
   - with the seasons, and with polar day and night;
-  - wrapping smoothly at the edge behind you.
+  - wrapping smoothly at the edge behind you: the copy at the far side is drawn only while the disc overlaps the seam, fading in (the first round pictures showed a faint glow copy at the far edge for an Auckland sunrise well clear of it).
   - Copied from Android 0.7.3 (`SkyPositions.kt`, `SkyProjection.kt`, the Sun and Moon drawing); the watch fits the projection to the circle.
 - **The Moon lit as it really appears,** carried through the round projection. Its phase stays live, with the snapshot as the fallback (D10).
 - **The Moon's parallax** (seen from the ground): up to 1° lower than before.

@@ -175,5 +175,7 @@ A summary of decisions and work, newest last.
 - fixed the sample clock;
 - tests, documentation (`docs/SKY_PROJECTION.md`, `SKY.md`, user guide).
 
+**Wrap fix (2 Dec):** reviewing the first round sky pictures found a faint copy of the Sun's glow at the far edge for an Auckland December sunrise (65° from the seam). The copy was tested against the glow's width; it is now drawn only while the disc overlaps the seam and fades in. Ported from Android commit 88f4ddd, with its test (`noCopyAtTheFarSideWhileTheDiscIsClearOfTheSeam`).
+
 Created By Shane BlackbuRn
 
