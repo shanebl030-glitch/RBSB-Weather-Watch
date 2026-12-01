@@ -48,13 +48,29 @@ jobs:
                   print(f"  {r.get('name')}: {r.get('tests')} run, {r.get('failures')} failed, {r.get('errors')} errors")
                   out = r.find("system-out")
                   for line in (out.text or "").splitlines() if out is not None else []:
-                      if line.startswith(("SIZE ", "MAPPING ", "SCHEMA MATCH ", "TIMEZONES ")):
+                      if line.startswith(("SIZE ", "MAPPING ", "SCHEMA MATCH ", "TIMEZONES ", "REPORT ")):
                           print("    " + line)
               print(f"TEST TOTALS ({name}): {t} run, {t - f - e - sk} passed, {f} failed, {e} errors, {sk} skipped")
               T += t; F += f; E += e; SK += sk
           print(f"TEST TOTALS: {T} run, {T - F - E - SK} passed, {F} failed, {E} errors, {SK} skipped")
           PY
 
+      - name: Sky pictures at fixed moments, in the log (artifacts are not readable from the review environment)
+        if: always()
+        run: |
+          ls wear/build/sky-moments/*.png > /dev/null 2>&1 || exit 0
+          python3 -m pip install --quiet pillow 2>/dev/null || pip install --quiet --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for path in sorted(glob.glob("wear/build/sky-moments/*.png")):
+              im = Image.open(path).convert("RGB")
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
+              b = base64.b64encode(buf.getvalue()).decode()
+              print(f"SCREENSHOT-BEGIN {os.path.basename(path)} {im.size[0]}x{im.size[1]}")
+              for i in range(0, len(b), 4000): print(b[i:i+4000])
+              print("SCREENSHOT-END")
+          PY
       - name: Sync samples are up to date (regenerated and compared)
         run: |
           python3 sync/samples/make_samples.py

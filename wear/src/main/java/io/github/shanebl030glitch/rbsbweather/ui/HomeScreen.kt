@@ -101,7 +101,7 @@ fun HomeScreen(
                         if (warnings.size == 1) onOpen("warning/${android.net.Uri.encode(warnings[0].id)}")
                         else scope.launch { listState.animateScrollToItem(HOME_SECTIONS.indexOf("warnings")) }
                     },
-                    onSkyTap = onSkyTap, modifier = Modifier.fillMaxWidth().height(LocalConfiguration.current.screenHeightDp.dp))
+                    onSkyTap = onSkyTap, modifier = Modifier.fillMaxWidth().height(LocalConfiguration.current.screenHeightDp.dp), nowMs = nowMs)
             }
             section("details", side) {
                 SectionTitle(Rows.nowTitle(snapshot, settings, nowMs))

@@ -24,12 +24,19 @@ The place, temperature and conditions over the live animated sky, with today's h
   - Over 12 hours old: **No update since …**, with the temperature dimmed. The forecast is still used.
   - These chips show the time of the last update if it was today, or just the day if it was earlier (the age line below gives the hours).
   - Past the end of the forecast: **No current data**, with the last known conditions labelled as such.
+- **The Sun and Moon are where they really are** in the place's sky, as if you were looking towards the equator: north from New Zealand and the rest of the Southern Hemisphere, south from the Northern Hemisphere.
+  - The whole horizon fits across the round screen. The direction you're facing is in the middle, and the direction behind you is at the round edge.
+  - From the Southern Hemisphere they rise on the right (east) and set on the left (west); from the Northern Hemisphere, the reverse.
+  - Their height, and where they rise and set, change with the seasons. If one goes behind you, it slides off one edge and comes back in at the other.
+  - The Moon is lit on the side it really is lit in that sky, even after sunset.
+  - Clouds and rain drift with the wind the same way round: east is on the right in the Southern Hemisphere and on the left in the Northern.
+  - Details: `docs/SKY_PROJECTION.md`.
 - **Saving battery:** the sky moves only while you can see it. It stops when you scroll down, leave the app or the watch dims.
 - **Detail adjusts by itself:** if the watch can't keep up, the sky uses less detail (fewer drops, simpler clouds) rather than dropping any effect.
 
 ## The Moon
 
-The Moon is the same NASA lunar imagery as RBSB-Weather Desktop and Android, lit for its real phase and turned as it looks from your place. Its phase and position are calculated on the watch for the moment shown, with the same calculation as Desktop and Android, so it stays right even when the weather data is old.
+The Moon is the same NASA lunar imagery as RBSB-Weather Desktop and Android, lit for its real phase and turned as it looks from your place. Its phase and position are calculated on the watch for the moment shown, with the same calculation as Desktop and Android (seen from the ground, with the Moon's parallax), so it stays right even when the weather data is old.
 
 ## Times
 

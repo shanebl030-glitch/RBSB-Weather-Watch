@@ -155,3 +155,25 @@ A summary of decisions and work, newest last.
 - All workflows passed on `b715be0`: 180 tests, lint 0 errors, all five emulators PASS (80 of 80 round-fit checks OK, Back and swipe-right on all five, bezel on both 480 px images, on-device Moon test), signing gate 1 passed.
 - **Paused for Shane's visual review** as he asked: the screenshots from that run (all screens and data states on all five emulators, plus recordings) were sent as a review page. The phone link (Data Layer listener) and the rest of Stage 3 wait for his review.
 
+## 30 Nov – 2 Dec 2026: the Sun and Moon correction
+
+**Shane (30 Nov):** the Sun and Moon looked astronomically wrong on his phone and widget, and both rose on the left. He asked for an investigation across all four products before any change, and for the Watch work to pause meanwhile.
+
+**Found:**
+- **Root cause:** the fixed rise-left arc, shared by every product: a mirror image south of the equator, with the Sun and Moon never placed relative to each other.
+- **Also found on the watch:** the sample skies showed no Sun or Moon (the scene ran on the real clock while a sample's sky is for its own moment).
+
+**Shane (2 Dec):** approved the correction:
+- the true-sky Moon and the whole horizon;
+- Android, then Watch, then Desktop;
+- the phone link continuing in parallel;
+- the corrected sky in the private beta;
+- the astronomy kept separate from the phone link, so each can be reviewed on its own.
+
+**Done on `claude/stage-3-astro` (from `97af52d`):**
+- copied Android 0.7.3's sky code and fitted it to the round screen;
+- fixed the sample clock;
+- tests, documentation (`docs/SKY_PROJECTION.md`, `SKY.md`, user guide).
+
+Created By Shane BlackbuRn
+
