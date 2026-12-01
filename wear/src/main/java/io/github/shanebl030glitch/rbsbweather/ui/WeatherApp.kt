@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -26,7 +27,9 @@ import io.github.shanebl030glitch.rbsbweather.sky.SampleData
 import io.github.shanebl030glitch.rbsbweather.sync.ClockFormat
 import io.github.shanebl030glitch.rbsbweather.sync.Snapshot
 import io.github.shanebl030glitch.rbsbweather.sync.SyncSettings
+import io.github.shanebl030glitch.rbsbweather.datalayer.PhoneLink
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 
 /** What the screens show right now. */
@@ -35,6 +38,7 @@ private data class Shown(val snapshot: Snapshot?, val settings: SyncSettings, va
 @Composable
 fun WatchApp(versionName: String, debug: DebugOptions) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember { WeatherRepository.store(ctx) }
     val version by WeatherRepository.version.collectAsState()
     val phone by WeatherRepository.phone.collectAsState()
@@ -81,7 +85,7 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
                         PhoneStatus.NO_APP -> NoDataReason.PHONE_APP_NEEDED
                         PhoneStatus.NOT_CONNECTED -> NoDataReason.NO_PHONE
                         else -> NoDataReason.WAITING
-                    }, onRetry = null)
+                    }, onRetry = if (debug.noData != null) null else ({ scope.launch { try { PhoneLink.onAppStarted(ctx.applicationContext) } catch (e: Exception) { } } }))
                 } else {
                     HomeScreen(
                         snapshot = s, settings = current.settings, nowMs = current.nowMs, sampleLine = current.sampleLine,

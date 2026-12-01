@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Phone-link safeguards (Stage 3, decision D6): reads `aapt2 dump xmltree` of an APK's manifest
+and fails if the app requests any permission outside the allowlist, or exports any component
+other than the launcher activity, the Data Layer listener (DATA_CHANGED for /rbsb/v1/ only) and
+the ones listed below with their reasons.
+Usage: check-manifest.py XMLTREE.txt PACKAGE      Created By Shane BlackbuRn
+"""
+import re
+import sys
+
+ANDROID = "http://schemas.android.com/apk/res/android:"
+
+
+def parse(path):
+    """Elements as (depth, tag, attrs, line index) from aapt2's indented xmltree."""
+    out = []
+    for i, line in enumerate(open(path).read().splitlines()):
+        m = re.match(r"(\s*)E: ([\w-]+)", line)
+        if m:
+            out.append([len(m.group(1)), m.group(2), {}, i])
+            continue
+        m = re.match(r"\s*A: (\S+?)\(0x[0-9a-f]+\)=(.*)", line)
+        if m and out:
+            name = m.group(1).replace(ANDROID, "android:")
+            val = m.group(2)
+            q = re.match(r'"([^"]*)"', val)
+            if q:
+                val = q.group(1)
+            elif "0xffffffff" in val:
+                val = "true"
+            elif re.search(r"\)0x0+$", val):
+                val = "false"
+            out[-1][2][name] = val
+    return out
+
+
+def children(els, k):
+    d = els[k][0]
+    j = k + 1
+    while j < len(els) and els[j][0] > d:
+        yield els[j]
+        j += 1
+
+
+def main(path, pkg):
+    els = parse(path)
+    allowed_perms = {pkg + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+    perms = [a.get("android:name") for _, t, a, _ in els if t in ("uses-permission", "uses-permission-sdk-23")]
+    print(f"{pkg}: requests {perms or 'no permissions'}")
+    bad = [p for p in perms if p not in allowed_perms]
+    exported = []
+    for k, (d, t, a, _) in enumerate(els):
+        if t not in ("activity", "activity-alias", "service", "receiver", "provider"):
+            continue
+        filters = [c for c in children(els, k) if c[1] == "intent-filter"]
+        exp = a.get("android:exported")
+        is_exp = exp == "true" or (exp is None and filters)
+        if not is_exp:
+            continue
+        name = a.get("android:name", "?")
+        name = pkg.removesuffix(".dev") + name if name.startswith(".") else name
+        actions, datas = [], []
+        for c in children(els, k):
+            if c[1] == "action": actions.append(c[2].get("android:name"))
+            if c[1] == "data": datas.append(c[2])
+        exported.append((name, a.get("android:permission"), actions, datas))
+        print(f"  exported {t} {name} permission={a.get('android:permission')} actions={actions} data={datas}")
+    base = "io.github.shanebl030glitch.rbsbweather"
+    ok_components = []
+    for name, perm, actions, datas in exported:
+        if name == base + ".MainActivity" and actions == ["android.intent.action.MAIN"]:
+            ok_components.append(name); continue
+        if name == base + ".datalayer.RbsbListenerService":
+            good = actions == ["com.google.android.gms.wearable.DATA_CHANGED"] and datas and all(
+                dd.get("android:pathPrefix") == "/rbsb/v1/" and dd.get("android:scheme") == "wear" for dd in datas)
+            if good:
+                ok_components.append(name); continue
+            bad.append(f"{name}: listener must take only DATA_CHANGED for wear://*/rbsb/v1/ (got {actions} {datas})")
+            continue
+        # AndroidX's profile installer: exported, but only the system shell (DUMP) can send to it
+        if name == "androidx.profileinstaller.ProfileInstallReceiver" and perm == "android.permission.DUMP":
+            ok_components.append(name); continue
+        bad.append(f"{name}: exported component not on the list")
+    if bad:
+        sys.exit("MANIFEST FAIL: " + "; ".join(str(b) for b in bad))
+    print(f"MANIFEST OK: permissions {perms or 'none'}; exported {ok_components}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

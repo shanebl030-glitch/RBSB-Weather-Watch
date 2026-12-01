@@ -136,6 +136,13 @@ jobs:
           PY
           done
 
+          echo "== Requested permissions and exported components (phone-link safeguards)"
+          for APK in "$DBG" "$REL"; do
+            PKGNAME=$("$AAPT" dump badging "$APK" | head -1 | sed -E "s/^package: name='([^']+)'.*/\1/")
+            "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
+            python3 scripts/check-manifest.py manifest.txt "$PKGNAME"
+          done
+
           echo "== Release APK: $REL"
           "$AAPT" dump badging "$REL" | head -1 | grep -q "package: name='io.github.shanebl030glitch.rbsbweather'" || { echo "Release package wrong"; exit 1; }
           if "$AS" verify "$REL" > /dev/null 2>&1; then

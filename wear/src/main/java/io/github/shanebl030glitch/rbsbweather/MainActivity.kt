@@ -8,6 +8,9 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
+import io.github.shanebl030glitch.rbsbweather.datalayer.PhoneLink
+import kotlinx.coroutines.launch
 import androidx.core.view.ViewConfigurationCompat
 import io.github.shanebl030glitch.rbsbweather.sky.RotaryInput
 import io.github.shanebl030glitch.rbsbweather.ui.DebugOptions
@@ -23,6 +26,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val debug = DebugOptions.from(intent)
         setContent { WatchApp(BuildConfig.VERSION_NAME, debug) }
+    }
+
+    /** Each time the app comes to the front: the phone link's start-up check (PhoneLink). */
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch { try { PhoneLink.onAppStarted(applicationContext) } catch (e: Exception) { } }
         window.callback = BackKeyFirst(window.callback, ::onBackKey)
     }
 

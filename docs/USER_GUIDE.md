@@ -31,6 +31,13 @@ The place, temperature and conditions over the live animated sky, with today's h
 
 The Moon is the same NASA lunar imagery as RBSB-Weather Desktop and Android, lit for its real phase and turned as it looks from your place. Its phase and position are calculated on the watch for the moment shown, with the same calculation as Desktop and Android, so it stays right even when the weather data is old.
 
+## Your phone
+
+- The watch gets its weather from RBSB-Weather on your phone (version 0.8.0 or newer), over the normal phone-watch connection. Nothing else is needed on the watch.
+- When you open the app with no weather, or weather more than 45 minutes old, it asks the phone for fresh weather (at most once every 10 minutes, to save battery).
+- If the weather hasn't arrived, the screen says why: waiting for your phone, the phone app needs updating, or the phone isn't connected. Tap **Try again** to check again.
+- About shows whether the phone is connected.
+
 ## Times
 
 Times are shown in the place's own time. When your watch is set to a different time zone, a short label is added (for example "14:05 NZDT", or "UTC+13" where the watch has no short name for the zone).

@@ -138,6 +138,11 @@ jobs:
           adb exec-out run-as $PKG cat files/moon-parity/results.txt > emu-out/moon-results.txt 2>/dev/null || true
           sed 's/^/MOON DEVICE /' emu-out/moon-results.txt
           if grep -q "OK (1 test)" emu-out/instrument.txt; then echo "ON-DEVICE MOON TEST: PASS"; else tail -40 emu-out/instrument.txt; echo "ON-DEVICE MOON TEST: FAIL"; SMOKE=1; fi
+          # The phone link on this emulator's real Google Play services (Stage 3).
+          adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.datalayer.DataLayerDeviceTest \
+            io.github.shanebl030glitch.rbsbweather.dev.test/androidx.test.runner.AndroidJUnitRunner > emu-out/datalayer.txt 2>&1 || true
+          adb exec-out run-as $PKG cat files/datalayer/results.txt 2>/dev/null | sed 's/^/DATA LAYER /' || true
+          if grep -q "OK (1 test)" emu-out/datalayer.txt; then echo "ON-DEVICE DATA LAYER TEST: PASS"; else tail -40 emu-out/datalayer.txt; echo "ON-DEVICE DATA LAYER TEST: FAIL"; SMOKE=1; fi
           exit $SMOKE
       - name: Screenshots in the log (artifacts are not readable from the review environment)
         if: always()

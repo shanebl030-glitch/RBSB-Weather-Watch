@@ -20,6 +20,13 @@ Approved 28 Nov 2026 with decisions D1 to D10. The version is unchanged. Not mer
   - the round-screen check now also fails on overlapping text, and a failed fit now fails the run (before, it was only printed);
   - the first Back-button press did nothing on Wear OS 4 (the Back button now goes to back handling before the screen's input focus, through the window callback; lint rejected a first fix that used a restricted Activity call, and a second fix inside the Compose screen blanked the screen on Wear OS 6).
 - **Tests:** 179 unit and render tests (Moon parity, data age, rows, screen text, cache with every Stage 1 sample); on every emulator, every screen and data state is screenshotted, plus round-screen fit, bezel, touch, back, animation stopping and the on-device Moon test.
+- **The phone link** (`datalayer/`, `docs/DATA_LAYER.md`):
+  - **Listener:** started by Play services for `/rbsb/v1/` items only, even with the app closed.
+  - **Inbox:** every payload checked with the Stage 1 codecs and ordering rules; only reasons logged.
+  - **When the app opens:** the start-up read of stored items, the phone's status (on the no-data screens with **Try again**, and in About), and the refresh request (45 minutes, at most once every 10, the limit kept on disk).
+  - **Capabilities:** `rbsb_watch` and `rbsb_watch_v1` declared.
+  - **CI:** fails on any requested permission or exported component outside a short list.
+  - **Tests:** unit tests (`InboxTest`, `RefreshLimiterTest`), plus a Data Layer test on every emulator's real Play services (`DataLayerDeviceTest`).
 - **Libraries (D6):** play-services-wearable 20.0.1, Wear Compose navigation; no new permissions; the debug-only test activity is kept unexported.
 
 ## 0.1.0-dev (Stage 2: animated sky, merged 28 Nov 2026, PR #3)

@@ -155,3 +155,20 @@ A summary of decisions and work, newest last.
 - All workflows passed on `b715be0`: 180 tests, lint 0 errors, all five emulators PASS (80 of 80 round-fit checks OK, Back and swipe-right on all five, bezel on both 480 px images, on-device Moon test), signing gate 1 passed.
 - **Paused for Shane's visual review** as he asked: the screenshots from that run (all screens and data states on all five emulators, plus recordings) were sent as a review page. The phone link (Data Layer listener) and the rest of Stage 3 wait for his review.
 
+## 2 Dec 2026: Stage 3 continues: the phone link
+
+**Shane (29 Nov):** approved the visual milestone ("They look amazing, and I'm very happy with the Moon and the overall visual design") and authorised the rest of Stage 3, then the private beta APK with Linux Mint instructions.
+
+**Shane (30 Nov – 2 Dec):** paused for the Sun and Moon investigation; then approved the correction.
+- The phone link continues in parallel, kept separate from the sky correction (`claude/stage-3-astro`) so each can be reviewed and tested on its own.
+
+**Done on `claude/stage-3-weather-app`:**
+- the phone link as the approved proposal described:
+  - the listener, Inbox, PhoneLink, refresh limit and capabilities;
+  - the start-up read and "Try again";
+- the manifest safeguards in CI;
+- unit tests and the emulator Data Layer test;
+- `docs/DATA_LAYER.md`.
+
+Created By Shane BlackbuRn
+
