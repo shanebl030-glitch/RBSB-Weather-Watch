@@ -37,7 +37,11 @@ class SnapshotConditionsTest {
     @Test fun dayAndNightFollowTheSamplesOwnTimeAndSunTimes() {
         assertEquals(1.0, cond("clear-day").daylight, 0.0)          // 10:00, sunrise 05:58, sunset 20:21
         assertEquals(0.0, cond("clear-night").daylight, 0.0)        // 23:00
-        assertEquals(0.0, cond("polar-night").daylight, 0.0)        // no sunrise or sunset: isDay = false
+        // polar-night (Tromso): the Sun never rises, but at the sample's moment it is only about 1
+        // degree down: real civil twilight, not full night (0.7.3: from the Sun's altitude, not isDay)
+        val pn = samples.getValue("polar-night").snapshot
+        assertTrue(!SkyPositions.at(Instant.ofEpochMilli(pn.fetchedAt), pn.place.latitude, pn.place.longitude).sun.up)
+        assertTrue(cond("polar-night").daylight < 0.5 && cond("polar-night").twilight > 0.5)
         assertTrue(cond("clear-day").southern)
         assertTrue(!cond("snow-northern").southern)
     }
@@ -52,7 +56,8 @@ class SnapshotConditionsTest {
             val c = conditionsFromSnapshot(s, at)
             assertEquals("age $ageH h", live.phaseAngle, c.moonPhaseAngle!!, 1e-9)
             assertEquals("age $ageH h", live.elongation / 360.0, c.moonAge, 1e-9)
-            assertEquals("age $ageH h", live.brightLimb, c.moonLimb, 1e-9)
+            // the bright limb as seen from the ground (0.7.3), worked out live too
+            assertEquals("age $ageH h", SkyPositions.at(Instant.ofEpochMilli(at), s.place.latitude, s.place.longitude).brightLimb, c.moonLimb, 1e-9)
         }
         assertEquals(0.0, phaseAngleFromIllumination(1.0), 1e-9)       // full (kept for the fallback)
         assertEquals(180.0, phaseAngleFromIllumination(0.0), 1e-9)     // new
