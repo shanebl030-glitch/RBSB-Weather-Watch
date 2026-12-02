@@ -219,6 +219,7 @@ The script was tested locally against a simulated adb:
 - two watches.
 
 The emulator workflow now runs the script against each emulator's real adb.
+
 **Time-lapse for review (2 Dec):** a new test draws the round sky every 15 minutes over a whole day: Auckland on 2 Dec, and Tromsø on 21 Jun with the midnight Sun. It uses the real scene code with the NASA Moon, partly cloudy with a south-west wind. The frames go into the CI log so they can be joined into short videos for Shane. The test fails if the Sun jumps between frames, apart from Tromsø's one crossing behind the viewer.
 
 Created By Shane BlackbuRn
