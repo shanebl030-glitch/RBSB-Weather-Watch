@@ -2,7 +2,7 @@
 
 RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
-The sky is the app's first screen. It draws the full live sky on the watch from a weather snapshot: wind-driven cloud layers, rain and splashes, drizzle, snow, fog, lightning, the Sun's arc, the Moon in its real phase and tilt, stars, and day/night fades. Until Stage 3 connects the phone, it shows the Stage 1 sample data, always labelled **SAMPLE DATA**.
+The sky is the app's first screen. It draws the full live sky on the watch from a weather snapshot: wind-driven cloud layers, rain and splashes, drizzle, snow, fog, lightning, the Sun and Moon at their real positions (looking towards the equator, the whole horizon across the round screen: `docs/SKY_PROJECTION.md`), the Moon in its real phase and tilt, stars, and day/night fades. Until Stage 3 connects the phone, it shows the Stage 1 sample data, always labelled **SAMPLE DATA**.
 
 ## Where the code comes from
 
@@ -31,8 +31,8 @@ The screen shows the place, a large temperature, the conditions and today's high
 ## The Moon (approved decision 1, option C)
 
 - **Phase and illumination** come from the snapshot. The phase angle the renderer needs is worked out from the lit fraction.
-- **Position and tilt** are calculated live on the watch with the copied Moon code: up or down, altitude, place on its arc, the parallactic angle and the bright-limb direction. So the sky stays right as the data ages.
-- **Rise and set** come from the snapshot when they span the moment shown; otherwise they're calculated.
+- **Position and tilt** are calculated live on the watch (`SkyPositions.kt`, from Android 0.7.3): azimuth and altitude seen from the ground, the parallactic angle and the bright-limb direction. The Moon is placed from them and lit as it really appears, carried through the round projection. So the sky stays right as the data ages.
+- **Rise and set** are shown on the Moon screen (from the snapshot when they span the moment shown; otherwise calculated). They no longer place the Moon in the sky.
 - **The Moon texture** is NASA's (512 px). The credit is on the About page: *Moon imagery: NASA's Scientific Visualization Studio, CGI Moon Kit (LRO LROC WAC and LOLA data)*.
 
 **Checked:** in the clear-night sample (23:00 in Auckland) the Moon is 13° below the horizon, so none is drawn. In the fog sample it is 14° up, and in the polar-night sample 9° up. The desktop app's `moon.py`, which the watch's Moon code ports line by line, gives the same results, and a test keeps them.

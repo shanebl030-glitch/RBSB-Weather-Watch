@@ -9,10 +9,12 @@
 //  - package name;
 //  - quality levels (Quality.kt): [quality] scales the numbers of clouds, drops, flakes, stars and
 //    splashes (HIGH = the phone's own detail), with minimums so every effect stays at every level;
-//    changing the level rebuilds the scene.
+//    changing the level rebuilds the scene;
+//  - 0.7.3 Sun and Moon correction (sky(), round) copied from Android 0.7.3; the watch sets round = true.
 package io.github.shanebl030glitch.rbsbweather.scene
 
 import androidx.compose.ui.graphics.Color
+import io.github.shanebl030glitch.rbsbweather.data.SkyPositions
 import java.util.Random
 import kotlin.math.exp
 import kotlin.math.max
@@ -44,6 +46,35 @@ class SceneEngine(private val seed: Int = 7, var clock: () -> Long = System::cur
     var height = 0; private set
     /** False: a still picture (fades are instant, nothing moves). */
     var animations = true
+    /** True on a round screen (Galaxy Watch): the Sun and Moon are fitted to the circle (SkyProjection.placeRound). */
+    var round = false
+
+    /**
+     * Where the Sun and Moon are for the scene's clock (live, playback or a widget frame), worked
+     * out at most once per second of that clock, or the placeholder positions of a sky with no place.
+     * lat: the place's latitude (its sign sets the facing direction).
+     */
+    class SkyState(val lat: Double, val sun: SkyPositions.Body, val moon: SkyPositions.Body, val brightLimb: Double, val parallactic: Double,
+                   val phaseAngle: Double?)
+    private var skyKey: Triple<Long, Double, Double>? = null
+    private var skyLast: SkyState? = null
+
+    fun sky(): SkyState {
+        val c = cond
+        val lat = c.latitude; val lon = c.longitude
+        fun placeholder() = SkyState(1.0, SkyPositions.Body(c.sunAzimuth, c.sunAltitude), SkyPositions.Body(c.moonAzimuth, c.moonAltitude),
+            c.moonLimb, c.moonRotation ?: (if (c.southern) 180.0 else 0.0), c.moonPhaseAngle)
+        if (lat == null || lon == null) return placeholder()
+        val sec = Math.floorDiv(clock(), 1000L)
+        val last = skyLast
+        if (last != null && skyKey?.let { it.first == sec && it.second == lat && it.third == lon } == true) return last
+        val key = Triple(sec, lat, lon)
+        val n = try { SkyPositions.at(java.time.Instant.ofEpochMilli(sec * 1000), lat, lon) } catch (e: Exception) { return placeholder() }
+        val st = SkyState(lat, n.sun, n.moon, n.brightLimb, n.parallactic, if (c.moonPhaseAngle != null) n.phaseAngle else null)
+        skyKey = key; skyLast = st
+        return st
+    }
+
 
     /** Detail level (watch change). Changing it rebuilds clouds and particles for the new detail. */
     var quality: Quality = Quality.HIGH

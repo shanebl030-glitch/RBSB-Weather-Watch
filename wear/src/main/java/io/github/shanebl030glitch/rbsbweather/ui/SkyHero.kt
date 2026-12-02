@@ -66,13 +66,19 @@ import kotlin.math.min
 
 /**
  * The animated sky for [cond], filling its box. [active]: animate now (on screen, in front).
- * [animate]: the phone's "animations" setting; off draws a still sky.
+ * [animate]: the phone's "animations" setting; off draws a still sky. [nowMs]: the moment shown
+ * (the real time, or a debug sample's own moment); the Sun and Moon are placed for it and move on
+ * from it in real time. Found in the Stage 3 screenshots: the scene clock was always the real
+ * time while a sample's sky was for its own moment, so sample skies showed no Sun or Moon.
  */
 @Composable
-fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: Modifier = Modifier, dim: Float = 0f) {
+fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: Modifier = Modifier, dim: Float = 0f,
+                nowMs: Long? = null) {
     val ctx = LocalContext.current
     remember { try { MoonRender.init(ctx.applicationContext.assets) } catch (e: Exception) { }; true }
-    val engine = remember { SceneEngine(seed = 7) }
+    val engine = remember { SceneEngine(seed = 7).apply { round = true } }
+    val offset = remember(nowMs) { if (nowMs == null) 0L else nowMs - System.currentTimeMillis() }
+    engine.clock = { System.currentTimeMillis() + offset }
     val controller = remember { QualityController() }
     val power = remember { ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager }
     val lifecycle = LocalLifecycleOwner.current
@@ -141,11 +147,12 @@ fun SkyHero(
     onWarnings: () -> Unit,
     onSkyTap: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    nowMs: Long? = null,
 ) {
     val narrow = Round.narrow()
     val h = LocalConfiguration.current.screenHeightDp.dp
     Box(modifier.testTag("sky").pointerInput(onSkyTap != null) { if (onSkyTap != null) detectTapGestures(onTap = { onSkyTap() }) }) {
-        AnimatedSky(cond, active, animate, dim = if (lines.freshness == Freshness.EXPIRED) 0.35f else if (lines.freshness == Freshness.VERY_STALE) 0.2f else 0f)
+        AnimatedSky(cond, active, animate, dim = if (lines.freshness == Freshness.EXPIRED) 0.35f else if (lines.freshness == Freshness.VERY_STALE) 0.2f else 0f, nowMs = nowMs)
         // top band
         Box(Modifier.align(Alignment.TopCenter).padding(top = h * 0.125f).widthIn(max = h * 0.72f)) {
             when {
@@ -191,7 +198,8 @@ enum class NoDataReason { WAITING, PHONE_APP_NEEDED, NO_PHONE }
 
 @Composable
 fun NoDataHero(reason: NoDataReason, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
-    val still = remember { Conditions(Kind.CLEAR, 0.0, daylight = 0.0, moonUp = false) }   // a plain night sky: no Moon behind the words
+    // a plain night sky: no Sun or Moon behind the words (both placed below the horizon)
+    val still = remember { Conditions(Kind.CLEAR, 0.0, daylight = 0.0, sunAltitude = -30.0, moonAltitude = -30.0) }
     Box(modifier.testTag("noData")) {
         AnimatedSky(still, active = false, animate = false, dim = 0.45f)
         Column(Modifier.fillMaxSize().padding(horizontal = 30.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {

@@ -155,6 +155,28 @@ A summary of decisions and work, newest last.
 - All workflows passed on `b715be0`: 180 tests, lint 0 errors, all five emulators PASS (80 of 80 round-fit checks OK, Back and swipe-right on all five, bezel on both 480 px images, on-device Moon test), signing gate 1 passed.
 - **Paused for Shane's visual review** as he asked: the screenshots from that run (all screens and data states on all five emulators, plus recordings) were sent as a review page. The phone link (Data Layer listener) and the rest of Stage 3 wait for his review.
 
+## 30 Nov – 2 Dec 2026: the Sun and Moon correction
+
+**Shane (30 Nov):** the Sun and Moon looked astronomically wrong on his phone and widget, and both rose on the left. He asked for an investigation across all four products before any change, and for the Watch work to pause meanwhile.
+
+**Found:**
+- **Root cause:** the fixed rise-left arc, shared by every product: a mirror image south of the equator, with the Sun and Moon never placed relative to each other.
+- **Also found on the watch:** the sample skies showed no Sun or Moon (the scene ran on the real clock while a sample's sky is for its own moment).
+
+**Shane (2 Dec):** approved the correction:
+- the true-sky Moon and the whole horizon;
+- Android, then Watch, then Desktop;
+- the phone link continuing in parallel;
+- the corrected sky in the private beta;
+- the astronomy kept separate from the phone link, so each can be reviewed on its own.
+
+**Done on `claude/stage-3-astro` (from `97af52d`):**
+- copied Android 0.7.3's sky code and fitted it to the round screen;
+- fixed the sample clock;
+- tests, documentation (`docs/SKY_PROJECTION.md`, `SKY.md`, user guide).
+
+**Wrap fix (2 Dec):** reviewing the first round sky pictures found a faint copy of the Sun's glow at the far edge for an Auckland December sunrise (65° from the seam). The copy was tested against the glow's width; it is now drawn only while the disc overlaps the seam and fades in. Ported from Android commit 88f4ddd, with its test (`noCopyAtTheFarSideWhileTheDiscIsClearOfTheSeam`).
+
 ## 2 Dec 2026: Stage 3 continues: the phone link
 
 **Shane (29 Nov):** approved the visual milestone ("They look amazing, and I'm very happy with the Moon and the overall visual design") and authorised the rest of Stage 3, then the private beta APK with Linux Mint instructions.
@@ -171,6 +193,19 @@ A summary of decisions and work, newest last.
 - `docs/DATA_LAYER.md`.
 
 **Phone link checks (2 Dec):** first CI run: one unit test expected the wrong rejection reason for `bad-timezone` (the shared contract says `BAD_FORMAT`); fixed in the test. On all five emulators the real Data Layer delivered to the listener service about 100 ms after writing, and the start-up read found the stored item. The on-device test then failed on its own fixture (a snapshot sent before it was fetched, which the encoder correctly refuses); fixed in the test.
+
+## 2 Dec 2026: the private beta branch
+
+**Shane (2 Dec, 16:14):** continue. Before the beta:
+- finish the Android stability investigation;
+- send short screen recordings;
+- combine the Watch sky correction and the phone link on a separate beta branch, and run the complete tests and CI on it;
+- confirm the Moon texture, movement, cloud drift and playback;
+- then the development-signed beta APK with its SHA-256 checksum, beginner Linux Mint instructions and a real-watch checklist.
+
+He doesn't want to uninstall Android 0.7.2 or risk his settings and places. The watch beta stays testable with clearly labelled sample data. No merges, public releases or production signing without his approval.
+
+**Done:** `claude/stage-3-beta` made from `claude/stage-3-weather-app` (1614fca) with `claude/stage-3-astro` (106feaf) merged in. The only conflict was this transcript (both sections kept). Neither branch is merged into main.
 
 Created By Shane BlackbuRn
 

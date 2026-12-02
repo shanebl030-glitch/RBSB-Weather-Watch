@@ -63,7 +63,7 @@ class RenderTest {
             val e = SceneEngine(seed = 5).apply { quality = q }
             val (k, i) = classify(code)
             e.setSize(432, 432)
-            e.setConditions(Conditions(k, i, daylight = daylight, sunProgress = 0.4, moonProgress = 0.6))
+            e.setConditions(Conditions(k, i, daylight = daylight))
             repeat(5) { e.advance(0.2) }
             assertTrue("code $code $q", colours(render(e)) > 3)
         }
@@ -95,14 +95,15 @@ class RenderTest {
         assertEquals(0.0, wrong.cloudFade, 0.0)
     }
 
-    @Test fun sunAndMoonFollowTheirArcs() {
+    @Test fun sunAndMoonDrawnWhereTheyAre() {
+        // a sky without a place: the placeholder positions (the real ones are SkyProjectionTest's)
         val drawn = Drawn()
-        val e = SceneEngine(clock = { 0L })
-        e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunProgress = 0.5, moonUp = true, moonProgress = 0.25))
+        val e = SceneEngine(clock = { 0L }).apply { round = true }
+        e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunAltitude = 70.0, moonAltitude = 20.0))
         render(e, drawn = drawn)
-        assertNotNull(drawn.sun); assertNotNull(drawn.moon)
+        assertNotNull(drawn.sun); assertNotNull(drawn.moon); assertNotNull(drawn.moonLitAngle)
         assertTrue(drawn.sun!!.second < drawn.moon!!.second)
-        e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunProgress = 0.5, moonUp = false))
+        e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, moonAltitude = -5.0))
         render(e, drawn = drawn)
         assertEquals(null, drawn.moon)
     }
@@ -124,7 +125,7 @@ class RenderTest {
         fun sunCentre(underSun: (DrawScope.() -> Unit)?, overlay: (DrawScope.() -> Unit)?): Int {
             val drawn = Drawn()
             val e = SceneEngine(clock = { 0L }).apply { animations = false }
-            e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunProgress = 0.3))
+            e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunAltitude = 40.0))
             val b = render(e, drawn = drawn, underSun = underSun, overlay = overlay)
             val (x, y) = drawn.sun!!.let { it.first.toInt() to it.second.toInt() }
             return b.getPixel(x, y)

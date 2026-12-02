@@ -4,6 +4,37 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## 0.1.0-dev private beta (branch `claude/stage-3-beta`, not merged)
+
+The two Stage 3 branches put together for Shane's private beta, each still reviewable on its own:
+- `claude/stage-3-weather-app`: the phone link (Data Layer listener, start-up read, refresh requests);
+- `claude/stage-3-astro`: the Sun and Moon where they really are, and the sample-clock fix.
+
+The beta is the development build: package `io.github.shanebl030glitch.rbsbweather.dev`, signed with the shared public test key, version 0.1.0-dev+debug. It installs on the watch only; the phone's RBSB-Weather 0.7.2 is not touched. Until the phone app sends weather (Android 0.8.0), it shows the built-in sample weather, always labelled **SAMPLE DATA**.
+
+Created By Shane BlackbuRn
+
+## 0.1.0-dev (Stage 3: the Sun and Moon correction, on `claude/stage-3-astro`)
+
+Shane found (30 Nov 2026) that the Sun and Moon were astronomically wrong in every RBSB-Weather. The correction was approved on 2 Dec 2026: Android 0.7.3 first, then the Watch, then Desktop 2.5.2. It is on its own branch, stacked on Stage 3, so it can be reviewed apart from the phone link. The version is unchanged.
+
+- **The Sun and Moon at their real positions:**
+  - looking towards the equator, with the whole horizon across the round screen;
+  - rising on the right in the Southern Hemisphere and on the left in the Northern;
+  - with the seasons, and with polar day and night;
+  - wrapping smoothly at the edge behind you: the copy at the far side is drawn only while the disc overlaps the seam, fading in (the first round pictures showed a faint glow copy at the far edge for an Auckland sunrise well clear of it).
+  - Copied from Android 0.7.3 (`SkyPositions.kt`, `SkyProjection.kt`, the Sun and Moon drawing); the watch fits the projection to the circle.
+- **The Moon lit as it really appears,** carried through the round projection. Its phase stays live, with the snapshot as the fallback (D10).
+- **The Moon's parallax** (seen from the ground): up to 1° lower than before.
+- **Daylight and twilight come from the Sun's real altitude;** cloud and rain drift use the same facing.
+- **Fixed: sample skies showed no Sun or Moon.** The scene ran on the real clock, but a sample's sky is for its own moment. The sky now runs on the moment shown. Real phone data was not affected.
+- **Tests:**
+  - the shared reference (`sky_reference.json`, identical in all three repositories), with placements for the round 450 px screen and Moon turns;
+  - the projection, including round-screen checks;
+  - the lit side measured from the rendered Moon on the round screen;
+  - round pictures of 50 fixed moments (printed in the CI log);
+  - the old fixed-arc tests replaced.
+
 ## 0.1.0-dev (Stage 3: the weather app, in progress on `claude/stage-3-weather-app`)
 
 Approved 28 Nov 2026 with decisions D1 to D10. The version is unchanged. Not merged.
