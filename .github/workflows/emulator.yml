@@ -143,6 +143,21 @@ jobs:
             io.github.shanebl030glitch.rbsbweather.dev.test/androidx.test.runner.AndroidJUnitRunner > emu-out/datalayer.txt 2>&1 || true
           adb exec-out run-as $PKG cat files/datalayer/results.txt 2>/dev/null | sed 's/^/DATA LAYER /' || true
           if grep -q "OK (1 test)" emu-out/datalayer.txt; then echo "ON-DEVICE DATA LAYER TEST: PASS"; else tail -40 emu-out/datalayer.txt; echo "ON-DEVICE DATA LAYER TEST: FAIL"; SMOKE=1; fi
+          # The beta installer Shane will run on Linux Mint (scripts/beta), against this emulator's real adb:
+          # check, install over the existing app (settings kept), remove, then install fresh.
+          echo "EMULATOR APK SHA256: $(sha256sum "$APP" | cut -d' ' -f1)"
+          B=$(mktemp -d); cp "$APP" "$B/rbsb-weather-watch_0.1.0-dev_debug.apk"; cp scripts/beta/install-watch-beta.sh "$B/"
+          (cd "$B" && sha256sum rbsb-weather-watch_0.1.0-dev_debug.apk > SHA256SUMS)
+          echo "== beta installer (the watch's characteristics: $(adb shell getprop ro.build.characteristics | tr -d '\r'))"
+          BI=PASS
+          bash "$B/install-watch-beta.sh" --check || BI=FAIL
+          bash "$B/install-watch-beta.sh" || BI=FAIL
+          adb shell pm list packages | grep -qx "package:$PKG" || BI=FAIL
+          bash "$B/install-watch-beta.sh" --uninstall || BI=FAIL
+          adb shell pm list packages | grep -qx "package:$PKG" && BI=FAIL
+          bash "$B/install-watch-beta.sh" || BI=FAIL
+          adb shell pm list packages | grep -qx "package:$PKG" || BI=FAIL
+          echo "BETA INSTALLER: $BI"; [ "$BI" = PASS ] || SMOKE=1
           exit $SMOKE
       - name: Screenshots in the log (artifacts are not readable from the review environment)
         if: always()

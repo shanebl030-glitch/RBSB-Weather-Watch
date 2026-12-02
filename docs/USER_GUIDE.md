@@ -65,11 +65,15 @@ Galaxy Watch6 / Watch6 Classic and every newer Galaxy Watch generation, decided 
 
 ## Installing a development build
 
-Development builds are only for testing. They install as a separate app (`...rbsbweather.dev`) and do not replace a future release. Full step-by-step instructions for Linux Mint come with the private beta at the end of Stage 3.
+Development builds are only for testing. They install as a separate app (`...rbsbweather.dev`) on the watch only, and never touch the phone or a future release.
 
-1. On the watch: **Settings → About watch → Software information**, tap **Software version** until developer mode turns on.
+- Step-by-step instructions for Linux Mint: `docs/BETA_INSTALL.md`. The helper script `scripts/beta/install-watch-beta.sh` checks the checksum, only ever talks to a watch, and only installs or removes the beta.
+- What to check on a real watch: `docs/REAL_WATCH_CHECKLIST.md`.
+
+In short:
+1. On the watch: **Settings → About watch → Software**, tap **Software version** five times.
 2. **Settings → Developer options**: turn on **ADB debugging** and **Wireless debugging**.
-3. On your computer: pair with **Wireless debugging → Pair new device** and `adb pair <ip>:<port>`, then `adb connect <ip>:<port>`.
-4. Check the file: `sha256sum -c SHA256SUMS`, then `adb install rbsb-weather-watch_0.1.0-dev_debug.apk`.
+3. On your computer: `adb pair <ip>:<pairing port>` (from **Pair new device**), then `adb connect <ip>:<port>` (from the main Wireless debugging screen).
+4. `bash install-watch-beta.sh` in the folder with the APK and `SHA256SUMS`.
 
-To remove it: `adb uninstall io.github.shanebl030glitch.rbsbweather.dev`.
+To remove it: `bash install-watch-beta.sh --uninstall`.

@@ -171,6 +171,13 @@ jobs:
           mkdir -p out
           cp wear/build/outputs/apk/debug/*.apk out/rbsb-weather-watch_0.1.0-dev_debug.apk
           cd out && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
+      - name: The private beta APK in the log (branch claude/stage-3-beta only; artifacts are not readable from the review environment)
+        if: github.ref_name == 'claude/stage-3-beta'
+        run: |
+          cd out
+          echo "BETA-APK-BEGIN rbsb-weather-watch_0.1.0-dev_debug.apk $(stat -c %s rbsb-weather-watch_0.1.0-dev_debug.apk) $(sha256sum rbsb-weather-watch_0.1.0-dev_debug.apk | cut -d' ' -f1)"
+          base64 -w 4000 rbsb-weather-watch_0.1.0-dev_debug.apk
+          echo "BETA-APK-END"
       - uses: actions/upload-artifact@v4
         with:
           name: rbsb-weather-watch-debug-apk

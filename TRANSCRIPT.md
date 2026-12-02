@@ -207,5 +207,18 @@ He doesn't want to uninstall Android 0.7.2 or risk his settings and places. The 
 
 **Done:** `claude/stage-3-beta` made from `claude/stage-3-weather-app` (1614fca) with `claude/stage-3-astro` (106feaf) merged in. The only conflict was this transcript (both sections kept). Neither branch is merged into main.
 
+**Beta installer and guides:** added `docs/BETA_INSTALL.md`, `docs/REAL_WATCH_CHECKLIST.md` and `scripts/beta/install-watch-beta.sh`.
+
+The script was tested locally against a simulated adb:
+- a phone only: refused, nothing installed;
+- a phone and a watch: installed on the watch only;
+- update, then uninstall;
+- an unauthorised watch;
+- a wrong checksum: nothing installed;
+- an adb older than version 30;
+- two watches.
+
+The emulator workflow now runs the script against each emulator's real adb.
+
 Created By Shane BlackbuRn
 

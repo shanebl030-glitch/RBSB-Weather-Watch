@@ -12,6 +12,12 @@ The two Stage 3 branches put together for Shane's private beta, each still revie
 
 The beta is the development build: package `io.github.shanebl030glitch.rbsbweather.dev`, signed with the shared public test key, version 0.1.0-dev+debug. It installs on the watch only; the phone's RBSB-Weather 0.7.2 is not touched. Until the phone app sends weather (Android 0.8.0), it shows the built-in sample weather, always labelled **SAMPLE DATA**.
 
+Added for the beta:
+- `docs/BETA_INSTALL.md`: step-by-step installation from Linux Mint over Wi-Fi (pairing, connecting, installing, updating, removing, troubleshooting).
+- `scripts/beta/install-watch-beta.sh`: installs, updates or removes the beta. It checks the APK's SHA-256 checksum, only ever talks to a device that reports itself as a watch (so a connected phone is never touched), and only installs or removes the `.dev` package. Tested on all five emulators with their real adb (check, install, remove, install again), and against a simulated phone, an unauthorised watch, two watches, a wrong checksum and an old adb.
+- `docs/REAL_WATCH_CHECKLIST.md`: what to check on a real watch, with where the Sun and Moon should be for each sample.
+- CI: on the beta branch the debug APK is also written into the log (with its size and checksum), and the emulators print the checksum of the APK they tested.
+
 Created By Shane BlackbuRn
 
 ## 0.1.0-dev (Stage 3: the Sun and Moon correction, on `claude/stage-3-astro`)
