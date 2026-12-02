@@ -71,6 +71,23 @@ jobs:
               for i in range(0, len(b), 4000): print(b[i:i+4000])
               print("SCREENSHOT-END")
           PY
+      - name: Sky time-lapse frames, in the log (small, for review videos)
+        if: always()
+        run: |
+          ls wear/build/sky-timelapse/*/*.png > /dev/null 2>&1 || exit 0
+          python3 -m pip install --quiet pillow 2>/dev/null || pip install --quiet --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for path in sorted(glob.glob("wear/build/sky-timelapse/*/*.png")):
+              im = Image.open(path).convert("RGB").resize((300, 300), Image.LANCZOS)
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=80)
+              b = base64.b64encode(buf.getvalue()).decode()
+              name = os.path.basename(os.path.dirname(path)) + "__" + os.path.basename(path)
+              print(f"SCREENSHOT-BEGIN {name} 300x300")
+              for i in range(0, len(b), 4000): print(b[i:i+4000])
+              print("SCREENSHOT-END")
+          PY
       - name: Sync samples are up to date (regenerated and compared)
         run: |
           python3 sync/samples/make_samples.py
