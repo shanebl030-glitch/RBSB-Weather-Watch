@@ -177,5 +177,7 @@ A summary of decisions and work, newest last.
 
 **Wrap fix (2 Dec):** reviewing the first round sky pictures found a faint copy of the Sun's glow at the far edge for an Auckland December sunrise (65° from the seam). The copy was tested against the glow's width; it is now drawn only while the disc overlaps the seam and fades in. Ported from Android commit 88f4ddd, with its test (`noCopyAtTheFarSideWhileTheDiscIsClearOfTheSeam`).
 
+**Time-lapse for review (2 Dec):** a new test draws the round sky every 15 minutes over a whole day: Auckland on 2 Dec, and Tromsø on 21 Jun with the midnight Sun. It uses the real scene code with the NASA Moon, partly cloudy with a south-west wind. The frames go into the CI log so they can be joined into short videos for Shane. The test fails if the Sun jumps between frames, apart from Tromsø's one crossing behind the viewer.
+
 Created By Shane BlackbuRn
 
