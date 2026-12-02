@@ -252,5 +252,16 @@ No merges, public publishing or production key.
 - the privacy policy, the Play guide, and the listing assets;
 - step 1 of the account setup sent to Shane.
 
+**Shane (20:19):** decided not to register a Google Play developer account (he doesn't want to pay fees); stop the Play work. Claude stopped: nothing was registered, uploaded or published, and this branch's CI runs were cancelled. A proposal for a free graphical Linux Mint installer followed.
+
+**Shane (20:24): RBSB-Weather Watch is on hold.** The installation and distribution process is too complicated, and he won't pay Google to distribute a private beta. Everything is kept as it is, with nothing deleted, merged or published:
+- `claude/stage-3-astro`: the Sun and Moon correction;
+- `claude/stage-3-weather-app`: the phone link;
+- `claude/stage-3-beta`: both combined, and the ADB beta (0.1.0-dev+debug, SHA-256 e9398e9a…218ac7);
+- `claude/stage-3-play-beta`: this branch, the stopped Google Play work;
+- `claude/moon-verification`.
+
+To revisit when a simpler, free installation method is available. Focus moves to releasing RBSB-Weather Desktop 2.5.2 and Android 0.7.3.
+
 Created By Shane BlackbuRn
 
