@@ -222,5 +222,35 @@ The emulator workflow now runs the script against each emulator's real adb.
 
 **Time-lapse for review (2 Dec):** a new test draws the round sky every 15 minutes over a whole day: Auckland on 2 Dec, and Tromsø on 21 Jun with the midnight Sun. It uses the real scene code with the NASA Moon, partly cloudy with a south-west wind. The frames go into the CI log so they can be joined into short videos for Shane. The test fails if the Sun jumps between frames, apart from Tromsø's one crossing behind the viewer.
 
+## 2 Dec 2026 (evening): the Google Play beta
+
+**Shane (20:04):** installing over ADB was too frustrating (Wear Installer 2, wireless debugging, pairing). He asked for an investigation of Google Play internal testing.
+
+**Claude:** checked Google's current documents and recommended internal testing on the Wear OS track, under its own `.dev` package, with a Google-generated signing key and a separate upload key. Explained the costs (US$25, identity verification), that the 12-tester rule only applies to public releases, and that the phone link needs the phone beta in the same Play app.
+
+**Shane (20:06), approved:**
+1. a personal developer account;
+2. a Google-generated signing key with an upload key he controls;
+3. labelled samples in the private, non-debuggable beta (D2 amended);
+4. manual uploads at first.
+
+He also asked to:
+- keep Android 0.7.2 untouched;
+- keep the design, Moon and astronomy;
+- keep the phone and watch betas compatible for the Data Layer;
+- keep samples out of production;
+- verify Google's current requirements;
+- keep the privacy policy accurate;
+- keep the testing standards;
+- be guided through the account setup one step at a time.
+
+No merges, public publishing or production key.
+
+**Done on `claude/stage-3-play-beta` (from `claude/stage-3-beta`):**
+- the beta build type, the CI checks, the beta on the emulators, and the protected bundle workflow;
+- the upload-key script (tested locally: password rules, never overwrites, fingerprint, base64 round trip);
+- the privacy policy, the Play guide, and the listing assets;
+- step 1 of the account setup sent to Shane.
+
 Created By Shane BlackbuRn
 

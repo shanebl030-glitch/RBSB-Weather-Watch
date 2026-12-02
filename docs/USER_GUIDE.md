@@ -49,9 +49,9 @@ The Moon is the same NASA lunar imagery as RBSB-Weather Desktop and Android, lit
 
 Times are shown in the place's own time. When your watch is set to a different time zone, a short label is added (for example "14:05 NZDT", or "UTC+13" where the watch has no short name for the zone).
 
-## Sample data (development builds only)
+## Sample data (development and private beta builds only)
 
-- With no phone data yet, development builds show the Stage 1 samples, labelled **SAMPLE DATA · 1/18** on the sky.
+- With no phone data yet, development builds and the private Google Play beta show the Stage 1 samples, labelled **SAMPLE DATA · 1/18** on the sky.
 - Tap the sky to move to the next sample. About shows which sample it is.
 - Release builds never contain or show sample weather.
 
@@ -63,7 +63,17 @@ About shows the version, the place, the weather provider and when the weather wa
 
 Galaxy Watch6 / Watch6 Classic and every newer Galaxy Watch generation, decided by Wear OS capabilities rather than model numbers. Galaxy Watch FE is unsupported but not blocked.
 
-## Installing a development build
+## Installing the private beta (Google Play)
+
+The private beta installs from Google Play like any other watch app, for the testers on Shane's list.
+
+1. On your phone, open the tester invitation link and tap **Accept invite** (once).
+2. Install **RBSB-Weather Watch (beta)** from the Play Store on the watch, or from the phone's Play Store under "Install on more devices".
+3. Updates come automatically from Google Play.
+
+It's a separate app (`…rbsbweather.dev`): RBSB-Weather on your phone is not touched. Set-up and details: `docs/PLAY_BETA.md`.
+
+## Installing a development build with ADB (developers; the fallback)
 
 Development builds are only for testing. They install as a separate app (`...rbsbweather.dev`) on the watch only, and never touch the phone or a future release.
 

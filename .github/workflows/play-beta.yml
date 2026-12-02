@@ -1,0 +1,105 @@
+# The private Google Play beta bundle (internal testing; approved by Shane on 2 Dec 2026).
+#
+# Runs only when a tag named watch-play-beta-* is pushed, and only after Shane approves the
+# protected "play-beta" environment (it holds his UPLOAD key, which he created and controls; see
+# docs/PLAY_BETA.md). It builds the beta bundle signed with that upload key and checks it:
+#   - every unit test passes;
+#   - the bundle is signed with the upload key, and NOT with the public test key or with the
+#     production key (the run stops if it is);
+#   - package ...rbsbweather.dev, not debuggable, beta version code, the labelled samples.
+# The bundle is then attached to this run for Shane to download and upload to Play Console by hand.
+# Nothing is uploaded to Google Play and nothing is published by this workflow.
+# Created By Shane BlackbuRn
+name: Google Play beta bundle
+
+on:
+  push:
+    tags: ["watch-play-beta-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: Build and check the beta bundle for Google Play
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: play-beta
+    env:
+      TEST_CERT: a9618b324c0ed08d0850953843fe7d6ea4aef6353ccaaffc3e6e53ad4a36e87c
+      PROD_CERT: 02f6fc5fb6aed7bc036d51bb95f05de73d3ba7571f5b9665711efbb5dc7a2a60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      - name: The upload key is set up
+        env:
+          KEYSTORE_B64: ${{ secrets.RBSB_UPLOAD_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.RBSB_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RBSB_UPLOAD_KEY_ALIAS }}
+        run: |
+          for v in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS; do
+            [ -n "${!v}" ] || { echo "The play-beta environment is missing a secret ($v). See docs/PLAY_BETA.md, step 3."; exit 1; }
+          done
+          umask 077
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.p12"
+          CERT=$(keytool -list -v -keystore "$RUNNER_TEMP/upload.p12" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" \
+                 | grep -m1 "SHA256:" | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "Upload certificate SHA-256: $CERT"
+          [ -n "$CERT" ] || { echo "Couldn't read the upload key (wrong password or alias?)"; exit 1; }
+          [ "$CERT" != "$TEST_CERT" ] || { echo "REFUSED: that is the public test key, not an upload key"; exit 1; }
+          [ "$CERT" != "$PROD_CERT" ] || { echo "REFUSED: that is the production key. The beta must use a separate upload key."; exit 1; }
+          echo "UPLOAD_CERT=$CERT" >> "$GITHUB_ENV"
+
+      - name: Unit tests (the same suite as every build)
+        run: ./gradlew --no-daemon :sync:test :wear:testDebugUnitTest
+
+      - name: Build the beta bundle, signed with the upload key
+        env:
+          RBSB_UPLOAD_STORE_FILE: ${{ runner.temp }}/upload.p12
+          RBSB_UPLOAD_STORE_PASSWORD: ${{ secrets.RBSB_UPLOAD_STORE_PASSWORD }}
+          RBSB_UPLOAD_KEY_ALIAS: ${{ secrets.RBSB_UPLOAD_KEY_ALIAS }}
+          RBSB_UPLOAD_KEY_PASSWORD: ${{ secrets.RBSB_UPLOAD_KEY_PASSWORD || secrets.RBSB_UPLOAD_STORE_PASSWORD }}
+        run: ./gradlew --no-daemon :wear:bundleBeta :wear:assembleBeta :wear:assembleDebug :wear:assembleRelease
+
+      - name: Check the bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          AAB=$(ls wear/build/outputs/bundle/beta/*.aab | head -1)
+          SIGNED=$(keytool -printcert -jarfile "$AAB" | grep -m1 "SHA256:" | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "Bundle signed by: $SIGNED"
+          [ "$SIGNED" = "$UPLOAD_CERT" ] || { echo "The bundle is not signed with the upload key"; exit 1; }
+          [ "$SIGNED" != "$TEST_CERT" ] && [ "$SIGNED" != "$PROD_CERT" ] || { echo "REFUSED: wrong key"; exit 1; }
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          URL=$(gh api repos/google/bundletool/releases/latest --jq '.assets[] | select(.name | endswith(".jar")) | .browser_download_url' | head -1)
+          curl -sSL -o /tmp/bundletool.jar "$URL"
+          python3 scripts/check-beta.py --aapt "$AAPT" \
+            --debug "$(ls wear/build/outputs/apk/debug/*.apk | head -1)" \
+            --beta "$(ls wear/build/outputs/apk/beta/*.apk | head -1)" \
+            --release "$(ls wear/build/outputs/apk/release/*.apk | head -1)" \
+            --bundle "$AAB" --bundletool /tmp/bundletool.jar
+          CODE=$(java -jar /tmp/bundletool.jar dump manifest --bundle "$AAB" --xpath /manifest/@android:versionCode)
+          mkdir -p out
+          cp "$AAB" "out/rbsb-weather-watch_0.1.0-beta_${CODE}.aab"
+          cd out && sha256sum *.aab > SHA256SUMS && cat SHA256SUMS
+          echo "READY FOR PLAY CONSOLE: rbsb-weather-watch_0.1.0-beta_${CODE}.aab (version code $CODE)"
+
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rbsb-weather-watch-play-beta-bundle
+          path: out/
+          retention-days: 14

@@ -29,13 +29,14 @@ jobs:
       - name: SDK platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - name: Build
-        run: ./gradlew --no-daemon :wear:assembleDebug :wear:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon :wear:assembleDebug :wear:assembleDebugAndroidTest :wear:assembleBeta
       - uses: actions/upload-artifact@v4
         with:
           name: wear-debug-apk
           path: |
             wear/build/outputs/apk/debug/*.apk
             wear/build/outputs/apk/androidTest/debug/*.apk
+            wear/build/outputs/apk/beta/*.apk
           retention-days: 3
 
   wear:
@@ -158,6 +159,10 @@ jobs:
           bash "$B/install-watch-beta.sh" || BI=FAIL
           adb shell pm list packages | grep -qx "package:$PKG" || BI=FAIL
           echo "BETA INSTALLER: $BI"; [ "$BI" = PASS ] || SMOKE=1
+          # The private Google Play beta build (non-debuggable, labelled samples): the same code Google
+          # Play will deliver (there signed by Google instead of the public test key used here).
+          BETAAPK=$(find apk -name 'wear-beta.apk' | head -1)
+          bash scripts/emulator/beta-smoke.sh "$BETAAPK" emu-out || SMOKE=1
           exit $SMOKE
       - name: Screenshots in the log (artifacts are not readable from the review environment)
         if: always()

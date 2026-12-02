@@ -20,6 +20,9 @@ android {
         versionName = "0.1.0-dev"
         // On-device tests on the emulators (Moon parity and memory; Data Layer from Stage 3).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Built-in sample weather, always labelled SAMPLE DATA: development and private beta builds
+        // only (decision D2, amended by Shane on 2 Dec 2026 for the Google Play beta). Never in release.
+        buildConfigField("boolean", "SAMPLE_DATA", "false")
     }
 
     signingConfigs {
@@ -31,6 +34,19 @@ android {
             keyAlias = "rbsbtest"
             keyPassword = "rbsbtest"
         }
+        // Shane's Google Play UPLOAD key for the private beta (docs/PLAY_BETA.md). It only proves an
+        // upload came from him; Google Play signs what testers get with its own key. It is never in
+        // the repository: only the protected "play-beta" workflow provides it, from GitHub secrets.
+        // It is not the production key, and that workflow refuses a bundle signed with it.
+        val uploadStore = System.getenv("RBSB_UPLOAD_STORE_FILE")
+        if (!uploadStore.isNullOrBlank()) {
+            create("playUpload") {
+                storeFile = file(uploadStore)
+                storePassword = System.getenv("RBSB_UPLOAD_STORE_PASSWORD")
+                keyAlias = System.getenv("RBSB_UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("RBSB_UPLOAD_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -39,11 +55,29 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "+debug"
             signingConfig = signingConfigs.getByName("sharedDebug")
+            buildConfigField("boolean", "SAMPLE_DATA", "true")
         }
         getByName("release") {
             isMinifyEnabled = false
             // No signingConfig: release APKs come out unsigned and are signed only by the
             // protected release workflow (a later stage). The public debug key is never used.
+        }
+        // The private Google Play beta (internal testing, approved 2 Dec 2026; docs/PLAY_BETA.md):
+        // the release code, NOT debuggable (Play refuses debuggable uploads), the same ...rbsbweather.dev
+        // package as development builds (the matching phone beta will use it too, for the Data Layer),
+        // and the labelled sample weather until the phone sends real weather.
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "+beta"
+            isDebuggable = false
+            isMinifyEnabled = false
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "SAMPLE_DATA", "true")
+            // Signed with the upload key in the protected Play workflow; otherwise with the public test
+            // key, so CI can install it on the emulators. A test-key bundle is never for Google Play:
+            // the Play workflow checks the certificate before it hands a bundle over.
+            signingConfig = signingConfigs.findByName("playUpload") ?: signingConfigs.getByName("sharedDebug")
         }
     }
 
@@ -60,8 +94,10 @@ android {
     }
     sourceSets {
         // Sample data: the Stage 1 valid snapshots, copied in at build time (one source of truth).
-        // Debug builds only (Stage 3 decision D2): a release APK never contains or shows sample weather.
+        // Debug and private beta builds only (Stage 3 decision D2, amended 2 Dec 2026): a release APK
+        // never contains or shows sample weather.
         getByName("debug").assets.srcDir(layout.buildDirectory.dir("generated/sampleAssets"))
+        getByName("beta").assets.srcDir(layout.buildDirectory.dir("generated/sampleAssets"))
         // Moon parity helpers shared by the Robolectric and on-device tests, and the Desktop
         // reference pictures (test resources) as on-device test assets (Moon decisions D7 to D10).
         getByName("test").java.srcDir("src/sharedTest/java")
@@ -115,7 +151,8 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
 
-// Copies sync/samples/snapshot/valid/*.json into the debug build's assets as samples/*.json (decision D2).
+// Copies sync/samples/snapshot/valid/*.json into the debug and beta builds' assets as samples/*.json
+// (decision D2 as amended on 2 Dec 2026). Release builds never get them (CI checks the release APK).
 val copySampleAssets by tasks.registering(Sync::class) {
     from(rootProject.file("sync/samples/snapshot/valid")) { include("*.json") }
     into(layout.buildDirectory.dir("generated/sampleAssets/samples"))
@@ -130,5 +167,23 @@ tasks.withType<Test>().configureEach {
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+// Version codes for the Google Play beta: Play needs a higher one for every upload. Beta builds use
+// 1,100,000,000 + the minutes since 1 Jan 2026 (UTC) when built, so every build is higher than the
+// last, in their own range (the phone app is in the tens, release watch builds from 1,000,100).
+// RBSB_BETA_VERSION_CODE overrides it (to rebuild an exact bundle). Fits Android's limit until
+// about the year 3900.
+fun betaVersionCode(): Int {
+    System.getenv("RBSB_BETA_VERSION_CODE")?.toIntOrNull()?.let { return it }
+    val start = java.time.Instant.parse("2026-01-01T00:00:00Z")
+    val minutes = java.time.Duration.between(start, java.time.Instant.now()).toMinutes()
+    return (1_100_000_000L + minutes).toInt()
+}
+androidComponents {
+    onVariants(selector().withBuildType("beta")) { variant ->
+        val code = betaVersionCode()
+        variant.outputs.forEach { it.versionCode.set(code) }
     }
 }

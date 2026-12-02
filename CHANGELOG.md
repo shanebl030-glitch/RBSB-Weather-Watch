@@ -4,6 +4,33 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## 0.1.0-dev Google Play beta (branch `claude/stage-3-play-beta`, not merged)
+
+Shane found installing the beta over ADB and wireless debugging too hard (2 Dec 2026). He approved Google Play internal testing instead, so the beta installs and updates from the Play Store like any other watch app. Built on `claude/stage-3-beta`. The app's design, NASA Moon textures and the Sun and Moon correction are unchanged.
+
+### Added
+- **The `beta` build type,** for Google Play:
+  - the release code, **not debuggable**;
+  - package `io.github.shanebl030glitch.rbsbweather.dev`, version `0.1.0-dev+beta`;
+  - version code 1,100,000,000 + minutes since 1 Jan 2026, so every upload is higher;
+  - the labelled sample weather (decision D2, amended by Shane on 2 Dec 2026).
+  - It is signed with Shane's **upload key** only in the protected `play-beta` workflow. Google Play signs what testers get with a Google-generated key; **the production key is not used**, and the workflow stops if it's given it or the public test key.
+- **`BuildConfig.SAMPLE_DATA`** decides whether samples are shown: true for debug and beta, **false for release**. Debug launch options (screens, sample choice) stay debug-only.
+- **CI:**
+  - builds and lints the beta;
+  - `scripts/check-beta.py` checks the beta is not debuggable, has the `.dev` package (needed by the phone beta for the Data Layer), the beta version code, target SDK 36 and the 18 samples, and that the **release APK contains no sample data**;
+  - the beta bundle is checked with Google's bundletool;
+  - each emulator installs the beta build itself and checks it opens with the labelled samples and a tap moves to the next sample (`scripts/emulator/beta-smoke.sh`).
+- **`.github/workflows/play-beta.yml`:** runs only for a `watch-play-beta-*` tag and only after Shane approves the `play-beta` environment. It runs the unit tests, signs and checks the bundle, and attaches it for Shane to upload by hand. It uploads and publishes nothing.
+- **`scripts/beta/make-upload-key.sh`:** makes Shane's upload key on his computer. It never overwrites a key, asks for a 12-character password, and prints the fingerprint and backup steps.
+- **Docs:**
+  - `docs/PLAY_BETA.md`: the decisions, phone-link compatibility, the steps, and the texts and Data safety answers for Play Console;
+  - `docs/PRIVACY.md`: the privacy policy, matching what the app really does (no internet or location permission, no collection; weather only from the user's own phone);
+  - the Play icon and Wear OS screenshots in `docs/play/`;
+  - user guide updated; the ADB guide is now the fallback.
+
+Created By Shane BlackbuRn
+
 ## 0.1.0-dev private beta (branch `claude/stage-3-beta`, not merged)
 
 The two Stage 3 branches put together for Shane's private beta, each still reviewable on its own:

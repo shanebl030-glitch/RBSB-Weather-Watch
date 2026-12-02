@@ -1,6 +1,8 @@
-# RBSB-Weather Watch private beta: installing it from Linux Mint
+# RBSB-Weather Watch private beta: installing it from Linux Mint with ADB (fallback)
 
 Created By Shane BlackbuRn
+
+> **Since 2 Dec 2026 the private beta comes through Google Play internal testing** (`docs/PLAY_BETA.md`): install and update it from the Play Store, with no ADB. This ADB route is kept only as a fallback for development builds.
 
 This puts the private beta of RBSB-Weather Watch on your Galaxy Watch, from a computer running Linux Mint, over Wi-Fi. It takes about 15 minutes the first time and 1 minute for later updates. Nothing here needs a cable.
 

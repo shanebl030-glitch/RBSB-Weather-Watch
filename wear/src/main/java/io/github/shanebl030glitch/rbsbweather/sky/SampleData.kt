@@ -1,7 +1,7 @@
 // Stage 2 sample data: the Stage 1 valid snapshots (sync/samples/snapshot/valid), copied into the
 // app's assets at build time, decoded with the shared sync module exactly as real phone data will
-// be in Stage 3. Shown in debug and release builds until Stage 3, always labelled "Sample data"
-// (approved Stage 2 decision 2). Created By Shane BlackbuRn
+// be in Stage 3. Always labelled "SAMPLE DATA". Since Stage 3 (decision D2, amended 2 Dec 2026)
+// only in development (debug) and private beta builds, never in release builds. Created By Shane BlackbuRn
 package io.github.shanebl030glitch.rbsbweather.sky
 
 import io.github.shanebl030glitch.rbsbweather.sync.Decoded

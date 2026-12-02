@@ -48,8 +48,10 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
         if (debug.clock12) stored.copy(clock = ClockFormat.H12) else stored
     }
 
-    // Debug builds only: the Stage 1 samples when no real data has arrived (always labelled).
-    val samples = remember { if (BuildConfig.DEBUG) SampleData.load(ctx.assets) else emptyList() }
+    // Development and private beta builds only (BuildConfig.SAMPLE_DATA; decision D2 as amended on
+    // 2 Dec 2026): the Stage 1 samples when no real data has arrived, always labelled SAMPLE DATA.
+    // Release builds have no sample files and SAMPLE_DATA false (both checked in CI).
+    val samples = remember { if (BuildConfig.SAMPLE_DATA) SampleData.load(ctx.assets) else emptyList() }
     var sampleIndex by remember { mutableIntStateOf(samples.indexOfFirst { it.name == debug.sample }.coerceAtLeast(0)) }
     val useSample = real == null && samples.isNotEmpty() && debug.noData == null
 
@@ -128,7 +130,7 @@ private fun statusLines(s: Snapshot, st: SyncSettings, nowMs: Long, phone: Phone
     val zone = WeatherView.zone(s)
     val fetched = Units.clockAt(s.fetchedAt, zone, ZoneId.systemDefault(), st.clock)
     return listOfNotNull(
-        sampleName?.let { "Sample data (debug build): $it" },
+        sampleName?.let { "Sample data (${if (BuildConfig.DEBUG) "debug" else "beta"} build): $it" },
         place,
         "${s.provider} · fetched $fetched",
         WeatherView.ageText(WeatherView.ageMs(s, nowMs)),
