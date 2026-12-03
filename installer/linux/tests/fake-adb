@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# A simulated adb for the installer's tests. State lives in $FA (a folder).
+# Devices: $FA/dev/<serial> holds "kind model sdk" (kind = watch|phone); $FA/state/<serial> = device|unauthorized
+# The watch listens at $FA/watch_addr; pairing makes $FA/paired. Installed apps: $FA/pkgs/<serial>/<pkg> = versionName
+# Behaviour switches: $FA/pair_result (ok|wrong), $FA/install_result (Success|<error text>|sleep), $FA/version
+echo "$*" >> "$FA/calls"
+S=""; if [ "$1" = "-s" ]; then S="$2"; shift 2; fi
+case "$1" in
+  version) echo "Android Debug Bridge version 1.0.41"; echo "Version $(cat "$FA/version" 2>/dev/null || echo 34.0.4)-debian"; exit 0 ;;
+  start-server|kill-server) exit 0 ;;
+  devices) echo "List of devices attached"; for f in "$FA"/state/*; do [ -f "$f" ] && echo "$(basename "$f")	$(cat "$f")"; done; exit 0 ;;
+  connect)
+    a="$2"; w=$(cat "$FA/watch_addr" 2>/dev/null)
+    if [ -f "$FA/phone_addr" ] && [ "$a" = "$(cat "$FA/phone_addr")" ]; then echo "connected to $a"; echo device > "$FA/state/$a"; echo "phone Galaxy-A22 33" > "$FA/dev/$a"; exit 0; fi
+    if [ "$a" = "$w" ] && [ -f "$FA/paired" ]; then echo "connected to $a"; echo device > "$FA/state/$a"; cp "$FA/watch_spec" "$FA/dev/$a"; exit 0; fi
+    if [ "$a" = "$w" ]; then echo "failed to connect to '$a': Connection refused"; exit 1; fi
+    echo "failed to connect to '$a': No route to host"; exit 1 ;;
+  disconnect) rm -f "$FA/state/$2" "$FA/dev/$2"; echo "disconnected $2"; exit 0 ;;
+  pair)
+    if [ "$(cat "$FA/pair_result" 2>/dev/null)" = wrong ]; then echo "Failed: Wrong password or connection was dropped."; exit 1; fi
+    if [ "$2" = "$(cat "$FA/pair_addr" 2>/dev/null)" ]; then touch "$FA/paired"; echo "Successfully paired to $2 [guid=adb-R9XX-abc]"; exit 0; fi
+    echo "Failed: Unable to start pairing client."; exit 1 ;;
+  shell)
+    shift; spec=$(cat "$FA/dev/$S" 2>/dev/null); read -r kind model sdk <<<"$spec"
+    case "$*" in
+      "getprop ro.build.characteristics") [ "$kind" = watch ] && echo "nosdcard,watch" || echo "phone"; exit 0 ;;
+      "getprop ro.product.model") echo "$model"; exit 0 ;;
+      "getprop ro.build.version.sdk") echo "$sdk"; exit 0 ;;
+      "dumpsys package "*) p="${@: -1}"; [ -f "$FA/pkgs/$S/$p" ] && { echo "Packages:"; echo "    versionName=$(cat "$FA/pkgs/$S/$p")"; }; exit 0 ;;
+      "am start"*) echo "Starting: Intent"; echo "$S" > "$FA/opened"; exit 0 ;;
+      "settings put global adb_wifi_enabled 0") echo off > "$FA/wifi_debug"; exit 0 ;;
+      true) exit 0 ;;
+    esac; exit 0 ;;
+  install)
+    r=$(cat "$FA/install_result" 2>/dev/null || echo Success)
+    apk="${*: -1}"
+    if [ "$r" = sleep ]; then sleep 30; exit 1; fi
+    echo "Performing Streamed Install"
+    if [ "$r" = Success ]; then mkdir -p "$FA/pkgs/$S"; v=$(basename "$apk" | sed 's/^rbsb-weather-watch_\([^_]*\)_.*/\1/'); case "$apk" in *debug*) p=io.github.shanebl030glitch.rbsbweather.dev;; *) p=io.github.shanebl030glitch.rbsbweather;; esac
+      echo "$v" > "$FA/pkgs/$S/$p"; echo "$S $apk" >> "$FA/installs"; echo Success; echo Success > "$FA/install_result.next"; exit 0; fi
+    echo "adb: failed to install $apk: Failure [$r]"; [ -f "$FA/install_result.after_uninstall" ] && cp "$FA/install_result.after_uninstall" "$FA/install_result"; exit 1 ;;
+  uninstall) if [ -f "$FA/pkgs/$S/$2" ]; then rm -f "$FA/pkgs/$S/$2"; echo "$S $2" >> "$FA/uninstalls"; echo Success; else echo "Failure [DELETE_FAILED_INTERNAL_ERROR]"; fi; exit 0 ;;
+esac
+echo "fake adb: unhandled: $*" >&2; exit 1

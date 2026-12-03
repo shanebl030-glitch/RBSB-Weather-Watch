@@ -4,6 +4,24 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Linux Mint installer 1.0.0 (branch `claude/watch-installer`, not merged)
+
+Approved by Shane on 4 Dec 2026 as step 1 of the Stage 3 completion plan: a free, simple graphical installer, so the Watch can be installed without Google Play and without the command-line problems of the first beta attempt. Nothing in the watch app changed.
+
+- `installer/linux/rbsb-watch-installer`: a windowed installer (zenity) for Linux Mint 22 or newer.
+  - Install or update, Check the connection, Remove, Turn off Wireless debugging, Help, Show the log, About ("Created By Shane BlackbuRn").
+  - Finds the watch on the Wi-Fi by itself (Avahi), or asks for the port only; pairs with the 6-digit code; refuses anything that isn't a watch, so a phone is never touched.
+  - Checks the APK against `SHA256SUMS` before installing; finds the APK in Downloads or Desktop by itself.
+  - Plain-English messages for: wrong code, different Wi-Fi networks, watch asleep or Wireless debugging off, damaged APK, missing checksum, a build signed with a different key (offers remove and reinstall), an older version, storage full, an old watch, an old adb, timeouts.
+  - Confirms the installed version afterwards, then opens the app on the watch.
+  - Keeps a log (`~/.local/state/rbsb-watch-installer/installer.log`); the pairing code is never written to it.
+- Packaged as `rbsb-watch-installer_1.0.0_all.deb` with a Menu entry, icon and man page; apt installs adb, zenity and avahi-utils with it. Lintian clean.
+- `installer/linux/INSTALLER_GUIDE.md`: the beginner guide, with a troubleshooting table.
+- Tests: 21 scenarios against a simulated watch; a keyboard-driven walkthrough of the real windows; a new **Linux installer** CI workflow that also installs, updates, checks and removes the real beta APK with real adb on Wear OS 4 and Wear OS 6 emulators.
+- Not yet tested: wireless pairing with a real watch (an emulator can't do it), and the exact Samsung menu names on the Watch6 Classic.
+
+Created By Shane BlackbuRn
+
 ## 0.1.0-dev private beta (branch `claude/stage-3-beta`, not merged)
 
 The two Stage 3 branches put together for Shane's private beta, each still reviewable on its own:

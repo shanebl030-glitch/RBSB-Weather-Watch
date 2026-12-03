@@ -224,3 +224,25 @@ The emulator workflow now runs the script against each emulator's real adb.
 
 Created By Shane BlackbuRn
 
+
+
+## 4 Dec 2026: Stage 3 resumed, the Linux Mint installer first
+
+Desktop 2.5.2 and Android 0.7.3 are released. Shane resumed the Watch and approved this order:
+1. a free graphical Linux Mint installer, proven by installing the existing beta on his watch before Stage 3 is merged;
+2. test phone-delivered updates on his real watch (the watch install-updates permission approved for testing only, with signature and checksum checks);
+3. complete Stage 3 and prepare the PR;
+4. the Android 0.8.0 phone-to-watch sync proposal;
+5. Stage 4 (always-on display, battery) before the first official Watch release;
+6. Stage 5 (Tile) after it.
+
+His devices: Galaxy Watch6 Classic 43 mm (SM-R950), Galaxy A22, Linux Mint. The installer must be "as simple and user-friendly as possible, with clear instructions, automatic connection checks and useful error messages". No Google Play fees, production signing, merges or releases without his approval.
+
+**Done:** the installer on `claude/watch-installer` (from `claude/stage-3-beta`).
+- Linux Mint 22's adb can't find watches by itself (no mDNS), so the installer uses Avahi.
+- Testing the real windows found that zenity 4 ignores Enter in radio lists and forms; the menu became a plain list and the address and code became separate boxes. Typing just the port is accepted.
+- The pairing code is masked in the log.
+- 21 scenarios, the real-window walkthrough, and a CI workflow with real adb on Wear OS 4 and 6 emulators.
+- Honest limit: wireless pairing needs his real watch.
+
+Created By Shane BlackbuRn

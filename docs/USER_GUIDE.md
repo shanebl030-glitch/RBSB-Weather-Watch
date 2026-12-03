@@ -67,13 +67,11 @@ Galaxy Watch6 / Watch6 Classic and every newer Galaxy Watch generation, decided 
 
 Development builds are only for testing. They install as a separate app (`...rbsbweather.dev`) on the watch only, and never touch the phone or a future release.
 
-- Step-by-step instructions for Linux Mint: `docs/BETA_INSTALL.md`. The helper script `scripts/beta/install-watch-beta.sh` checks the checksum, only ever talks to a watch, and only installs or removes the beta.
+**The easy way (recommended): the RBSB-Weather Watch Installer for Linux Mint.** A free program with windows and buttons, no typing of commands. It finds the watch on your Wi-Fi, pairs with it, checks the APK's checksum, installs or updates the app, opens it on the watch, and explains any problem in plain English. Install `rbsb-watch-installer_1.0.0_all.deb` (double-click it), then open **RBSB-Weather Watch Installer** from the Menu. Full guide: `installer/linux/INSTALLER_GUIDE.md`.
+
+On the watch, once only: **Settings → About watch → Software information**, tap **Software version** several times; then **Settings → Developer options**: turn on **ADB debugging** and **Wireless debugging**. The installer shows these steps too, and tells you when to tap **Pair new device**.
+
+The installer can also check the connection, remove the app, and turn Wireless debugging off again when you've finished.
+
+- The older command-line way still works: `docs/BETA_INSTALL.md` and `scripts/beta/install-watch-beta.sh`.
 - What to check on a real watch: `docs/REAL_WATCH_CHECKLIST.md`.
-
-In short:
-1. On the watch: **Settings → About watch → Software**, tap **Software version** five times.
-2. **Settings → Developer options**: turn on **ADB debugging** and **Wireless debugging**.
-3. On your computer: `adb pair <ip>:<pairing port>` (from **Pair new device**), then `adb connect <ip>:<port>` (from the main Wireless debugging screen).
-4. `bash install-watch-beta.sh` in the folder with the APK and `SHA256SUMS`.
-
-To remove it: `bash install-watch-beta.sh --uninstall`.

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# A scripted stand-in for zenity. Dialogs that need an answer take the next line of $FZ/answers
+# ("<exit code>|<output>"); info/warning/error/progress/text-info answer by themselves.
+# Every dialog is recorded in $FZ/shown as "<type>: <first line of text>".
+type=""; text=""
+for a in "$@"; do case "$a" in --info|--warning|--error|--question|--list|--entry|--forms|--file-selection|--progress|--text-info) type="${a#--}";; --text=*) text="${a#--text=}";; esac; done
+echo "$type: $(printf '%s' "$text" | head -1)" >> "$FZ/shown"
+[ "$type" = error ] && printf '%s\n----\n' "$text" >> "$FZ/errors"
+case "$type" in
+  progress) cat >/dev/null; exit 0 ;;
+  info|warning|text-info|error) exit 0 ;;
+esac
+line=$(head -1 "$FZ/answers" 2>/dev/null); sed -i '1d' "$FZ/answers" 2>/dev/null
+if [ -z "$line" ]; then echo "fake zenity: no answer left for $type: $text" >> "$FZ/shown"; exit 1; fi
+rc="${line%%|*}"; out="${line#*|}"; [ -n "$out" ] && printf '%s\n' "$out"; exit "$rc"

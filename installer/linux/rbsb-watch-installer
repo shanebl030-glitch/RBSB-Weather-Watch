@@ -1,0 +1,543 @@
+#!/usr/bin/env bash
+# RBSB-Weather Watch Installer for Linux Mint
+#
+# A graphical tool that installs, updates or removes RBSB-Weather Watch on a Samsung Galaxy Watch
+# over Wi-Fi: it finds the watch, pairs with it, checks the APK, installs it and opens it, with a
+# window for every step and a plain explanation for every problem. No terminal needed.
+#
+# Safety:
+#   - an APK is only installed if its SHA-256 matches the SHA256SUMS file sent with it;
+#   - it only talks to devices that report themselves as a watch; a phone is never touched, so
+#     RBSB-Weather on your phone can't be affected even if the phone is plugged in;
+#   - it only installs or removes RBSB-Weather Watch (io.github.shanebl030glitch.rbsbweather and
+#     its .dev beta), never anything else;
+#   - nothing is uploaded anywhere; a log of every step stays on this computer.
+#
+# Created By Shane BlackbuRn
+
+set -u
+VERSION="1.0.0"
+APP="RBSB-Weather Watch Installer"
+PKG_RELEASE="io.github.shanebl030glitch.rbsbweather"
+PKG_BETA="io.github.shanebl030glitch.rbsbweather.dev"
+MAIN_ACTIVITY="io.github.shanebl030glitch.rbsbweather.MainActivity"
+MIN_SDK=33          # Wear OS 4 (Galaxy Watch6 and newer)
+ADB="${RBSB_ADB:-adb}"
+ZENITY="${RBSB_ZENITY:-zenity}"
+AVAHI="${RBSB_AVAHI:-avahi-browse}"
+STATE_DIR="${RBSB_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/rbsb-watch-installer}"
+CONF_DIR="${RBSB_CONF_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/rbsb-watch-installer}"
+LOG="$STATE_DIR/installer.log"
+INSTALL_TIMEOUT="${RBSB_INSTALL_TIMEOUT:-300}"
+W=""            # the watch's adb serial once connected
+WMODEL=""
+APK=""
+APK_SHA=""
+
+case "${1:-}" in
+  --version) echo "$APP $VERSION"; exit 0 ;;
+  --help|-h) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
+mkdir -p "$STATE_DIR" "$CONF_DIR"
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+log "=== $APP $VERSION started (adb: $(command -v "$ADB" || echo missing))"
+
+# ---------------------------------------------------------------- windows ---------------------------
+Z() { "$ZENITY" --title="$APP" "$@" 2>/dev/null; }
+info()  { Z --info --width=520 --no-markup --text="$1"; }
+warn()  { Z --warning --width=520 --no-markup --text="$1"; }
+ask()   { Z --question --width=520 --no-markup --ok-label="${2:-Yes}" --cancel-label="${3:-No}" --text="$1"; }
+# A problem: what happened, what to do, and where the details are.
+problem() {
+  log "PROBLEM: $1"
+  local b; b=$(Z --error --width=560 --no-markup --ok-label="OK" --extra-button="Show the log" \
+    --text="$1
+
+Details of every step are in the log:
+$LOG")
+  [ "$b" = "Show the log" ] && show_log
+  return 0
+}
+show_log() { Z --text-info --width=760 --height=520 --filename="$LOG" >/dev/null; }
+
+# Run a command with a moving progress bar; its output goes to $OUT and the log.
+OUT=""
+busy() {
+  local text="$1"; shift
+  local tmp; tmp=$(mktemp)
+  local shown="$*"; case " $* " in *" pair "*) shown="${shown% *} ******" ;; esac   # never log the pairing code
+  log "RUN: $shown"
+  ( "$@" >"$tmp" 2>&1; echo "$?" >"$tmp.rc" ) &
+  local pid=$! s=0
+  (
+    while kill -0 "$pid" 2>/dev/null; do echo "# $text   ($s s)"; sleep 1; s=$((s+1)); done
+    echo "100"
+  ) | Z --progress --pulsate --auto-close --no-cancel --width=480 --text="$text" >/dev/null
+  wait "$pid" 2>/dev/null
+  OUT=$(cat "$tmp" 2>/dev/null); local rc; rc=$(cat "$tmp.rc" 2>/dev/null || echo 1)
+  rm -f "$tmp" "$tmp.rc"
+  log "OUT($rc): $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-600)"
+  return "$rc"
+}
+
+# ---------------------------------------------------------------- checks ----------------------------
+check_tools() {
+  if ! command -v "$ADB" >/dev/null 2>&1; then
+    problem "The Android tool 'adb' isn't installed.
+
+Install it from the Software Manager (search for: adb), or reinstall this installer's package, which installs it automatically."
+    return 1
+  fi
+  local v; v=$("$ADB" version 2>/dev/null | sed -n 's/^Version \([0-9]*\).*/\1/p' | head -1)
+  log "adb version: ${v:-unknown}"
+  if [ -n "$v" ] && [ "$v" -lt 30 ] 2>/dev/null; then
+    problem "This computer's adb (version $v) is too old to pair with a watch over Wi-Fi (version 30 or newer is needed).
+
+Linux Mint 22 or newer provides a suitable version. On older Linux Mint, update the system first."
+    return 1
+  fi
+  "$ADB" start-server >/dev/null 2>&1
+  return 0
+}
+
+# (RBSB_MY_IP and RBSB_PORT_OPEN are only for the automated tests)
+my_ip() { [ -n "${RBSB_MY_IP:-}" ] && { echo "$RBSB_MY_IP"; return; }; ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1; }
+same_subnet24() { [ "${1%.*}" = "${2%.*}" ]; }
+port_open() { [ -n "${RBSB_PORT_OPEN:-}" ] && { [ "$RBSB_PORT_OPEN" = yes ]; return; }; timeout 3 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null; }
+
+# ---------------------------------------------------------------- the APK ---------------------------
+sha_from_sums() {   # $1 apk path -> expected sha from SHA256SUMS or <apk>.sha256 next to it
+  local d f; d=$(dirname "$1"); f=$(basename "$1")
+  for s in "$d/SHA256SUMS" "$d/SHA256SUMS.txt" "$1.sha256"; do
+    [ -f "$s" ] || continue
+    awk -v f="$f" '{n=$2; sub(/^\*/,"",n); if (n==f) {print tolower($1); exit}}' "$s"
+  done | head -1
+}
+apk_ok() {   # $1 apk -> sets APK, APK_SHA; checks the checksum
+  local want got
+  want=$(sha_from_sums "$1")
+  if [ -z "$want" ]; then
+    problem "There's no checksum for $(basename "$1").
+
+For your safety, an APK is only installed with the SHA256SUMS file that came with it. Download SHA256SUMS too, into the same folder as the APK, and try again."
+    return 1
+  fi
+  busy "Checking $(basename "$1")..." sha256sum "$1"
+  got=$(printf '%s' "$OUT" | awk '{print tolower($1)}')
+  if [ "$got" != "$want" ]; then
+    problem "$(basename "$1") doesn't match its checksum, so it was not installed.
+
+The download may be incomplete or damaged. Download it again.
+
+Expected: $want
+This file: $got"
+    return 1
+  fi
+  APK="$1"; APK_SHA="$got"; log "APK OK: $APK $got"
+  echo "$(dirname "$1")" > "$CONF_DIR/last-folder"
+  return 0
+}
+find_apk() {
+  local dirs=() d f found=()
+  [ -f "$CONF_DIR/last-folder" ] && dirs+=("$(cat "$CONF_DIR/last-folder")")
+  dirs+=("$(xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME/Downloads")" "$HOME/Downloads" "$HOME/Desktop")
+  for d in "${dirs[@]}"; do
+    [ -d "$d" ] || continue
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      case " ${found[*]-} " in *" $f "*) ;; *) found+=("$f") ;; esac
+    done < <(find "$d" -maxdepth 2 -type f -name 'rbsb-weather-watch*.apk' 2>/dev/null | sort)
+  done
+  if [ "${#found[@]}" -eq 1 ]; then
+    ask "Install this file?
+
+$(basename "${found[0]}")
+in ${found[0]%/*}" "Use this file" "Choose another" && { apk_ok "${found[0]}"; return $?; }
+  elif [ "${#found[@]}" -gt 1 ]; then
+    local rows=() i=0
+    for f in "${found[@]}"; do rows+=("$i" "$(basename "$f")" "${f%/*}"); i=$((i+1)); done
+    local pick; pick=$(Z --list --width=760 --height=360 --text="Several RBSB-Weather Watch files were found. Choose the one to install:" \
+      --column="#" --column="File" --column="Folder" --hide-column=1 --print-column=1 "${rows[@]}") || return 1
+    [ -n "$pick" ] && { apk_ok "${found[$pick]}"; return $?; }
+  fi
+  local chosen; chosen=$(Z --file-selection --title="Choose the RBSB-Weather Watch APK" --file-filter="Watch app (*.apk) | *.apk") || return 1
+  [ -n "$chosen" ] || return 1
+  case "$(basename "$chosen")" in
+    rbsb-weather-watch*.apk) ;;
+    *) problem "$(basename "$chosen") isn't an RBSB-Weather Watch file (their names start with rbsb-weather-watch). Nothing was installed."; return 1 ;;
+  esac
+  apk_ok "$chosen"
+}
+
+# ---------------------------------------------------------------- the watch -------------------------
+is_watch() { "$ADB" -s "$1" shell getprop ro.build.characteristics 2>/dev/null | tr -d '\r' | grep -q watch; }
+ready_devices() { "$ADB" devices 2>/dev/null | tail -n +2 | awk '$2=="device"{print $1}'; }
+unauthorized_devices() { "$ADB" devices 2>/dev/null | tail -n +2 | awk '$2=="unauthorized"{print $1}'; }
+
+pick_connected_watch() {   # sets W if exactly one watch is connected; 2 = several
+  local s watches=()
+  while read -r s; do [ -n "$s" ] && is_watch "$s" && watches+=("$s"); done < <(ready_devices)
+  [ "${#watches[@]}" -eq 0 ] && return 1
+  if [ "${#watches[@]}" -gt 1 ]; then
+    local rows=() m
+    for s in "${watches[@]}"; do m=$("$ADB" -s "$s" shell getprop ro.product.model 2>/dev/null | tr -d '\r'); rows+=("$s" "${m:-?}"); done
+    W=$(Z --list --width=560 --height=320 --text="More than one watch is connected. Choose yours:" --column="Address" --column="Model" "${rows[@]}") || return 2
+    [ -n "$W" ] || return 2
+  else
+    W="${watches[0]}"
+  fi
+  WMODEL=$("$ADB" -s "$W" shell getprop ro.product.model 2>/dev/null | tr -d '\r')
+  case "$WMODEL" in SM-R*) WMODEL="Galaxy Watch ($WMODEL)" ;; "") WMODEL="watch" ;; esac
+  log "watch: $W ($WMODEL)"
+  return 0
+}
+
+discover() {   # $1 service type -> "ip port" lines found with Avahi
+  command -v "$AVAHI" >/dev/null 2>&1 || return 0
+  timeout 6 "$AVAHI" -rpt "$1" 2>/dev/null | awk -F';' '$1=="=" && $3=="IPv4" {print $8, $9}' | sort -u
+}
+
+watch_steps() {
+  info "On your Galaxy Watch, turn on Wireless debugging (once):
+
+1.  Settings > Connections > Wi-Fi: turn Wi-Fi On (not Auto) and join the same Wi-Fi network as this computer.
+
+2.  Settings > About watch > Software information: tap 'Software version' several times, until 'Developer mode turned on' appears.
+
+3.  Settings > Developer options: turn on 'ADB debugging', then 'Wireless debugging'. Allow it on this network if the watch asks.
+
+Keep the watch near the router, with its screen awake, while installing.
+
+Click OK when Wireless debugging is on."
+}
+
+explain_connect_failure() {   # $1 ip, $2 port, $3 adb output
+  local me; me=$(my_ip)
+  if [ -n "$me" ] && ! same_subnet24 "$1" "$me"; then
+    problem "The watch ($1) and this computer ($me) seem to be on different networks.
+
+Connect both to the same Wi-Fi network (not a guest network), then try again."
+  elif ! port_open "$1" "$2"; then
+    problem "Nothing answers at $1:$2.
+
+- Check the numbers: use the IP address and port shown under Wireless debugging on the watch (not the pairing screen).
+- Wireless debugging switches itself off when the watch leaves Wi-Fi or switches to Bluetooth. Turn it on again; the port number changes each time.
+- Make sure Wi-Fi on the watch is On, not Auto."
+  else
+    problem "The watch didn't accept the connection.
+
+$3
+
+Turn Wireless debugging off and on again on the watch, then try again."
+  fi
+}
+
+ask_address() {   # $1 prompt, $2 suggestion -> echoes ip:port; 1 = cancelled, 2 = not an address
+  local a; a=$(Z --entry --width=520 --text="$1" --entry-text="${2:-}") || return 1
+  a=$(printf '%s' "$a" | tr -d ' \t')
+  if ! printf '%s' "$a" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{2,5}$'; then
+    problem "\"$a\" isn't an address with a port. It looks like 192.168.1.23:41235 (numbers, a colon, then the port)."
+    return 2
+  fi
+  printf '%s' "$a"
+}
+
+pair_watch() {   # $1 the watch's IP if known; asks for the pairing address and code, pairs; 0 = paired
+  local sug="" a code pip="" pport=""
+  info "Pair this computer with the watch (only needed the first time):
+
+On the watch, in Wireless debugging, tap 'Pair new device'. It shows a 6-digit pairing code and an IP address and port.
+
+Keep that screen open, then click OK."
+  read -r pip pport < <(discover _adb-tls-pairing._tcp | head -1) || true
+  [ -n "${pip:-}" ] && sug="$pip:$pport"
+  local prompt="The pairing screen shows 'IP address & Port'. Type it here, or just the port (the number after the colon):"
+  [ -z "${1:-}" ] && prompt="The pairing screen shows 'IP address & Port'. Type it here:"
+  a=$(Z --entry --width=560 --text="$prompt" --entry-text="$sug") || return 1
+  a=$(printf '%s' "$a" | tr -d ' \t')
+  # just the port: the pairing screen uses the same IP address as the watch
+  if [ -n "${1:-}" ] && printf '%s' "$a" | grep -Eq '^:?[0-9]{2,5}$'; then a="$1:${a#:}"; fi
+  if ! printf '%s' "$a" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{2,5}$'; then
+    problem "\"$a\" isn't an address with a port. Use the IP address and port from the pairing screen, e.g. 192.168.1.23:37199."
+    return 1
+  fi
+  code=$(Z --entry --width=520 --text="Type the 6-digit pairing code shown on the watch:") || return 1
+  code=$(printf '%s' "$code" | tr -d ' \t')
+  if ! printf '%s' "$code" | grep -Eq '^[0-9]{6}$'; then
+    problem "The pairing code is 6 digits; \"$code\" isn't. Look at the watch's pairing screen and try again."
+    return 1
+  fi
+  busy "Pairing with the watch..." timeout 30 "$ADB" pair "$a" "$code"
+  case "$OUT" in
+    *"Successfully paired"*) log "paired with $a"; return 0 ;;
+    *"Wrong password"*|*"wrong password"*)
+      problem "The pairing code didn't match.
+
+Codes change every time the pairing screen opens, and stop working when it closes. Open 'Pair new device' again and use the new code."; return 1 ;;
+    *) explain_connect_failure "${a%:*}" "${a##*:}" "$OUT"; return 1 ;;
+  esac
+}
+
+connect_to() {   # $1 ip:port -> 0 when a watch is connected there
+  busy "Connecting to the watch at $1..." timeout 20 "$ADB" connect "$1"
+  sleep 1
+  case "$OUT" in
+    *"connected to"*|*"already connected"*) ;;
+    *) return 1 ;;
+  esac
+  if "$ADB" devices | grep -q "^${1}[[:space:]]*unauthorized"; then
+    info "Look at your watch: it asks whether to allow debugging from this computer.
+
+Tick 'Always allow from this computer' and tap Allow, then click OK here."
+    sleep 1
+  fi
+  return 0
+}
+
+connect_watch() {   # leaves W set to a connected watch, or returns 1
+  W=""
+  pick_connected_watch; local r=$?
+  [ $r -eq 0 ] && return 0
+  [ $r -eq 2 ] && return 1
+
+  # A known watch, found on the network by itself (paired before)
+  local ip port
+  while read -r ip port; do
+    [ -n "$ip" ] || continue
+    connect_to "$ip:$port" && pick_connected_watch && return 0
+  done < <(discover _adb-tls-connect._tcp)
+
+  local first=1
+  while :; do
+    [ $first -eq 1 ] && watch_steps
+    first=0
+    local sug=""; read -r ip port < <(discover _adb-tls-connect._tcp | head -1) || true
+    [ -n "${ip:-}" ] && sug="$ip:$port"
+    local a ar; a=$(ask_address "Under Wireless debugging the watch shows 'IP address & Port'.
+Type it here:" "${sug:-$(cut -d: -f1 "$CONF_DIR/last-watch" 2>/dev/null)}"); ar=$?
+    [ $ar -eq 1 ] && return 1
+    if [ $ar -eq 0 ]; then
+    echo "$a" > "$CONF_DIR/last-watch"
+    if connect_to "$a"; then
+      if pick_connected_watch; then return 0; fi
+      if "$ADB" devices | grep -q "^${a}[[:space:]]*unauthorized"; then
+        problem "The watch hasn't allowed this computer yet.
+
+On the watch, tap Allow (tick 'Always allow from this computer'). If no question appeared, turn Wireless debugging off and on, then try again."
+      elif "$ADB" -s "$a" shell true 2>/dev/null && ! is_watch "$a"; then
+        "$ADB" disconnect "$a" >/dev/null 2>&1
+        problem "$a is not a watch, so nothing will be installed there. (Phones are never touched.)
+
+Use the address shown on the watch."
+        return 1
+      fi
+    else
+      case "$OUT" in
+        *"failed to authenticate"*|*"pair"*|*"Connection refused"*|*"cannot connect"*|*"failed to connect"*)
+          if port_open "${a%:*}" "${a##*:}"; then
+            # The port answers but won't let us in: this computer isn't paired yet.
+            pair_watch "${a%:*}" && connect_to "$a" && pick_connected_watch && return 0
+          else
+            explain_connect_failure "${a%:*}" "${a##*:}" "$OUT"
+          fi ;;
+        *) explain_connect_failure "${a%:*}" "${a##*:}" "$OUT" ;;
+      esac
+    fi
+    fi
+    ask "Try connecting again?" "Try again" "Back to the menu" || return 1
+  done
+}
+
+check_watch() {   # the watch is new enough; echoes nothing
+  local sdk; sdk=$("$ADB" -s "$W" shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')
+  log "watch sdk: $sdk"
+  if [ -n "$sdk" ] && [ "$sdk" -lt "$MIN_SDK" ] 2>/dev/null; then
+    problem "This watch ($WMODEL) runs an older Wear OS (Android API $sdk). RBSB-Weather Watch needs Wear OS 4 or newer: Galaxy Watch6 and later."
+    return 1
+  fi
+  return 0
+}
+installed_version() {   # $1 package
+  "$ADB" -s "$W" shell dumpsys package "$1" 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1
+}
+apk_package_guess() {   # from the file name: debug builds are the .dev beta
+  case "$(basename "$APK")" in *debug*|*dev*) echo "$PKG_BETA" ;; *) echo "$PKG_RELEASE" ;; esac
+}
+
+# ---------------------------------------------------------------- actions ---------------------------
+do_install() {
+  check_tools || return
+  find_apk || return
+  connect_watch || return
+  check_watch || return
+  local pkg before; pkg=$(apk_package_guess); before=$(installed_version "$pkg")
+  local verb="Installing"; [ -n "$before" ] && verb="Updating (now $before; its settings are kept)"
+  ask "$verb RBSB-Weather Watch on $WMODEL:
+
+$(basename "$APK")
+SHA-256 checked: ${APK_SHA:0:16}...
+
+This takes about a minute over Wi-Fi. Continue?" "Install" "Cancel" || return
+  busy "$verb RBSB-Weather Watch on the watch... (about a minute over Wi-Fi)" timeout "$INSTALL_TIMEOUT" "$ADB" -s "$W" install -r "$APK"
+  local rc=$?
+  case "$OUT" in
+    *Success*) ;;
+    *INSTALL_FAILED_UPDATE_INCOMPATIBLE*|*"signatures do not match"*)
+      if ask "The watch already has a copy of RBSB-Weather Watch signed with a different key, so it can't be updated in place.
+
+Remove that copy and install this one? The watch app's own settings will be reset (your phone isn't affected)." "Remove and install" "Cancel"; then
+        busy "Removing the old copy..." "$ADB" -s "$W" uninstall "$pkg"
+        busy "Installing RBSB-Weather Watch..." timeout "$INSTALL_TIMEOUT" "$ADB" -s "$W" install "$APK"
+        case "$OUT" in *Success*) ;; *) problem "The watch didn't accept the APK.
+
+$OUT"; return ;; esac
+      else return; fi ;;
+    *INSTALL_FAILED_VERSION_DOWNGRADE*)
+      problem "The watch has a newer version ($before) than this file. Nothing was changed. Use the newest file, or remove the app first (menu: Remove)."; return ;;
+    *INSUFFICIENT_STORAGE*)
+      problem "The watch is out of storage space. Remove some apps or music from the watch, then try again."; return ;;
+    *OLDER_SDK*|*NO_MATCHING_ABIS*)
+      problem "This watch can't run this app (it needs Wear OS 4 or newer on a 64-bit watch)."; return ;;
+    *)
+      if [ $rc -eq 124 ]; then
+        problem "The install took too long and was stopped. The Wi-Fi connection to the watch is probably weak.
+
+Bring the watch close to the router, keep its screen awake, and try again."
+      else
+        problem "The install didn't finish: the connection to the watch dropped, or the watch refused it.
+
+$OUT
+
+Check that Wireless debugging is still on, then try again."
+      fi
+      return ;;
+  esac
+  local after; after=$(installed_version "$pkg")
+  if [ -z "$after" ]; then problem "The watch said Success, but the app can't be found on it. Try again."; return; fi
+  log "installed $pkg $after on $WMODEL"
+  "$ADB" -s "$W" shell am start -n "$pkg/$MAIN_ACTIVITY" >/dev/null 2>&1
+  info "Done: RBSB-Weather Watch $after is installed on your $WMODEL and open on the watch.
+
+When you've finished, choose 'Turn off Wireless debugging on the watch' in the menu. It saves battery, and you can turn it on again next time."
+}
+
+do_check() {
+  check_tools || return
+  connect_watch || return
+  check_watch || return
+  local b r; b=$(installed_version "$PKG_BETA"); r=$(installed_version "$PKG_RELEASE")
+  info "Connected to your watch: $WMODEL ($W).
+
+RBSB-Weather Watch beta: ${b:-not installed}
+RBSB-Weather Watch: ${r:-not installed}
+
+Everything needed for installing works."
+}
+
+do_remove() {
+  check_tools || return
+  connect_watch || return
+  local b r rows=()
+  b=$(installed_version "$PKG_BETA"); r=$(installed_version "$PKG_RELEASE")
+  [ -n "$b" ] && rows+=(FALSE "$PKG_BETA" "RBSB-Weather Watch beta $b")
+  [ -n "$r" ] && rows+=(FALSE "$PKG_RELEASE" "RBSB-Weather Watch $r")
+  if [ "${#rows[@]}" -eq 0 ]; then info "RBSB-Weather Watch isn't installed on this watch. Nothing to remove."; return; fi
+  local pkg; pkg=$(Z --list --radiolist --width=600 --height=300 --text="Remove which app from $WMODEL?
+(Only from the watch. Your phone isn't affected.)" --column="" --column="Package" --column="App" --hide-column=2 --print-column=2 "${rows[@]}") || return
+  [ -n "$pkg" ] || return
+  ask "Remove it from the watch? Its watch settings are deleted too." "Remove" "Cancel" || return
+  busy "Removing from the watch..." "$ADB" -s "$W" uninstall "$pkg"
+  case "$OUT" in *Success*) info "Removed from the watch. Nothing else on the watch or your phone was changed." ;;
+    *) problem "The watch didn't confirm the removal.
+
+$OUT" ;; esac
+}
+
+do_wifi_off() {
+  check_tools || return
+  pick_connected_watch || { info "No watch is connected right now. To turn Wireless debugging off by hand: on the watch, Settings > Developer options > Wireless debugging."; return; }
+  ask "Turn off Wireless debugging on $WMODEL now?
+
+This disconnects this computer. Next time, turn it on again on the watch (Settings > Developer options); you won't need to pair again." "Turn it off" "Cancel" || return
+  "$ADB" -s "$W" shell settings put global adb_wifi_enabled 0 >/dev/null 2>&1
+  "$ADB" disconnect "$W" >/dev/null 2>&1
+  log "wireless debugging turned off on $W"
+  info "Wireless debugging is off on the watch."
+}
+
+do_help() {
+  Z --text-info --width=720 --height=560 --filename=<(cat <<'EOF'
+RBSB-Weather Watch Installer: help
+
+WHAT YOU NEED
+- Your Galaxy Watch and this computer on the same Wi-Fi network.
+- The watch app file (rbsb-weather-watch_....apk) and its SHA256SUMS file, in the same folder
+  (for example Downloads).
+
+FIRST TIME ON THE WATCH
+1. Settings > Connections > Wi-Fi: On (not Auto), on the same network as this computer.
+2. Settings > About watch > Software information: tap "Software version" several times,
+   until "Developer mode turned on" appears.
+3. Settings > Developer options: turn on "ADB debugging", then "Wireless debugging".
+4. The installer asks for the pairing code: on the watch, Wireless debugging > Pair new device.
+   Pairing is needed only once per computer.
+
+NEXT TIMES
+Turn on Wireless debugging on the watch, open the installer, choose Install or update.
+It finds the watch by itself when it can; otherwise type the IP address and port the watch shows.
+
+IF SOMETHING GOES WRONG
+- "Nothing answers": Wireless debugging switched off, or the port changed. Turn it on again
+  and use the new IP address and port.
+- "Different networks": put the watch and computer on the same Wi-Fi (not a guest network).
+- "Pairing code didn't match": open "Pair new device" again; every code works only once.
+- The install stops halfway: bring the watch near the router and keep its screen awake.
+- Every step is written to the log (menu: Show the log). Send it to Claude if you need help.
+
+WHEN YOU'RE DONE
+Choose "Turn off Wireless debugging on the watch". It saves battery.
+
+SAFETY
+Only files whose SHA-256 matches their SHA256SUMS are installed. Only devices that report
+themselves as a watch are used: your phone is never touched. Nothing is uploaded.
+
+Created By Shane BlackbuRn
+EOF
+) >/dev/null
+}
+
+do_about() {
+  info "$APP $VERSION
+
+Installs, updates and removes RBSB-Weather Watch on a Samsung Galaxy Watch over Wi-Fi.
+
+Created By Shane BlackbuRn"
+}
+
+# ---------------------------------------------------------------- main menu -------------------------
+command -v "$ZENITY" >/dev/null 2>&1 || { echo "zenity is needed: sudo apt install zenity"; exit 1; }
+while :; do
+  choice=$(Z --list --width=600 --height=520 --text="What would you like to do? Choose one, then click Continue." \
+    --column="Action" --hide-header --ok-label="Continue" --cancel-label="Close" \
+    "Install or update RBSB-Weather Watch" \
+    "Check the connection to the watch" \
+    "Remove RBSB-Weather Watch from the watch" \
+    "Turn off Wireless debugging on the watch" \
+    "Help" \
+    "Show the log" \
+    "About") || break
+  [ -z "$choice" ] && { info "Choose one of the actions in the list (click it), then click Continue."; continue; }
+  log "menu: $choice"
+  case "$choice" in
+    "Install or update"*) do_install ;;
+    "Check the connection"*) do_check ;;
+    "Remove"*) do_remove ;;
+    "Turn off"*) do_wifi_off ;;
+    "Help") do_help ;;
+    "Show the log") show_log ;;
+    "About") do_about ;;
+  esac
+done
+log "closed"
+exit 0
