@@ -19,3 +19,5 @@ signing.properties
 rbsb-release*
 # Throwaway keys made by the signing probe workflow must never be committed
 probe-keys/
+__pycache__/
+*.pyc
