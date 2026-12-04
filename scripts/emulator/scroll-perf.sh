@@ -35,6 +35,13 @@ gfx() {   # key lines of gfxinfo since the last reset
   p50=$(grep -m1 "50th percentile" "$OUT/gfx-$1.txt" | grep -oE '[0-9]+ms'); p90=$(grep -m1 "90th percentile" "$OUT/gfx-$1.txt" | grep -oE '[0-9]+ms')
   p95=$(grep -m1 "95th percentile" "$OUT/gfx-$1.txt" | grep -oE '[0-9]+ms'); p99=$(grep -m1 "99th percentile" "$OUT/gfx-$1.txt" | grep -oE '[0-9]+ms')
   p "$1.frames" "${total:-?}"; p "$1.janky" "${jank:-?}"; p "$1.frametime" "p50=${p50:-?} p90=${p90:-?} p95=${p95:-?} p99=${p99:-?}"
+  # where the slow frames come from: the app's own work (UI thread: composition, layout) or drawing
+  local why=""
+  for k in "Missed Vsync" "High input latency" "Slow UI thread" "Slow bitmap uploads" "Slow issue draw commands" "Frame deadline missed"; do
+    why="$why ${k// /_}=$(grep -m1 "Number $k:" "$OUT/gfx-$1.txt" | grep -oE '[0-9]+$')"
+  done
+  p "$1.causes" "${why# }"
+  p "$1.gpu" "$(grep -m1 -E '^ *GPU (50th|HISTOGRAM)|50th gpu percentile' "$OUT/gfx-$1.txt" | sed 's/^ *//' | cut -c1-60)"
 }
 
 # 1. idle on Hourly/Daily (the sky is off screen, the icons are showing)
