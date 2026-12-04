@@ -90,8 +90,8 @@ The samples are dated 28 Nov 2026, so the Sun and Moon are for each sample's dat
 
 | # | Steps | Expected | Result |
 |---|---|---|---|
-| 8.1 | Install installer 1.0.1 (double-click the .deb). On the watch turn Wireless debugging on, then in the installer: **Check the connection to the watch** | "Connected to your watch: Galaxy Watch (SM-R950)" and "beta: 0.1.0-dev+debug", with **Install now** | |
-| 8.2 | Click **Install now**, then **Install** | "Update (now 0.1.0-dev+debug; its settings are kept)", then Done; the app opens | |
+| 8.1 | Install installer 1.0.1 (double-click the .deb). On the watch turn Wireless debugging on, then in the installer: **Check the connection to the watch** | "Connected to your watch: Galaxy Watch (SM-R950)" and "beta: 0.1.0-dev+debug", with **Install now** | **Pass (4 Dec, Shane)** |
+| 8.2 | Click **Install now**, then **Install** | "Update (now 0.1.0-dev+debug; its settings are kept)", then Done; the app opens | **Pass (4 Dec, Shane)** |
 | 8.3 | Installer → **Turn off Wireless debugging on the watch** | Confirmed off; Developer options shows Wireless debugging off | |
 
 ## What to send back

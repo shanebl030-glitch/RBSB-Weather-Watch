@@ -18,6 +18,19 @@ Code tested: `d8911ef` on `claude/stage-2-animated-sky`, the final Stage 2 code 
 
 The commit before the review fix, `40d7bb5`, also passed all six runs (pull request: Build and test `46089810618`, emulators `46089810652`, Signing gate 1 `46089810649`). This report was then updated in a documentation-only commit, which the pull request shows passing the same workflows.
 
+## Real device: Linux Mint installer (4 Dec 2026)
+
+Tested by Shane on his own devices: Linux Mint (adb 34.0.4-debian) and a Galaxy Watch6 Classic 43 mm (SM-R950), with the beta APK `rbsb-weather-watch_0.1.0-dev_debug.apk` (SHA-256 e9398e9a…218ac7).
+
+| What | Result |
+|---|---|
+| Installer 1.0.0: first install of the beta (Check the connection with pairing, then Install or update) | **PASS**. The app runs on the watch. Earlier attempts the same evening failed with `failed to connect` / `Unable to start pairing client` (the watch's ports weren't reachable at that moment; see CHANGELOG) |
+| Installer 1.0.1: Check the connection, then Install now (checklist 8.1, 8.2) | **PASS**: connection check and installation over the existing beta worked perfectly |
+| Checklist 8.3 (turn off Wireless debugging from the installer) | not reported yet |
+| Checklist sections 2 to 7 (app behaviour, sky, Sun and Moon, Moon, phone status, battery) | **not yet tested** on the real watch |
+
+Not covered by this: wireless pairing on other networks or routers, and other watch models.
+
 ## Tested (GitHub Actions)
 
 Actual output, Build and test (pull request run `46091229437`):
