@@ -10,10 +10,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -152,18 +154,44 @@ fun DrawScope.weatherIcon(r: Rect, code: Int?, isDay: Boolean, t: Double, windy:
 }
 
 /** A small animated icon (forecast rows), 12 frames a second like the desktop's. */
+/**
+ * One clock for every animated icon on a screen (performance, 5 Dec 2026). Before, each icon ran its
+ * own loop that asked for every display frame even though it changes only 12 times a second; with
+ * 13 icons in Hourly and Daily the watch drew constantly, also while scrolling. The clock ticks
+ * 12 times a second with a plain delay between ticks (no frame requests in between), pauses where
+ * it is when [running] is false (while the list scrolls), and carries on from there, so the icons
+ * look exactly as before. Icons read it while drawing, so a tick redraws them without recomposing.
+ */
+val LocalIconClock = staticCompositionLocalOf<State<Float>?> { null }
+
+@Composable
+fun rememberIconClock(running: Boolean): State<Float> {
+    val t = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        val base = t.floatValue
+        val start = withFrameNanos { it }
+        while (true) {
+            delay(ICON_TICK_MS)
+            withFrameNanos { now -> t.floatValue = base + (now - start) / 1e9f }
+        }
+    }
+    return t
+}
+
+const val ICON_TICK_MS = 83L                 // about 12 updates a second, as the icons always had
+
 @Composable
 fun AnimatedWeatherIcon(code: Int?, isDay: Boolean = true, size: Dp = 34.dp, phase: Double = 0.0, animate: Boolean = true,
                         windy: Boolean = false, modifier: Modifier = Modifier) {
-    var t by remember { mutableFloatStateOf(phase.toFloat()) }
-    LaunchedEffect(animate) {
-        if (!animate) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        var last = 0L
-        while (true) withFrameNanos { now ->
-            if (now - last >= 83_000_000L) { last = now; t = phase.toFloat() + (now - start) / 1e9f }
-        }
+    // own layer: moving the list only moves the picture; it is redrawn only when its time changes
+    val box = modifier.size(size).graphicsLayer()
+    val shared = LocalIconClock.current
+    if (!animate) {
+        Canvas(box) { weatherIcon(Rect(1f, 1f, this.size.width - 1, this.size.height - 1), code, isDay, phase, windy) }
+        return
     }
-    Canvas(modifier.size(size)) { weatherIcon(Rect(1f, 1f, this.size.width - 1, this.size.height - 1), code, isDay, t.toDouble(), windy) }
+    val clock = shared ?: rememberIconClock(running = true)          // a screen without a shared clock: its own (same timing)
+    Canvas(box) { weatherIcon(Rect(1f, 1f, this.size.width - 1, this.size.height - 1), code, isDay, phase + clock.value, windy) }
 }
 

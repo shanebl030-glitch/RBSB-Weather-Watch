@@ -35,6 +35,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -109,7 +110,9 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
             }
         }
     }
-    Canvas(modifier.fillMaxSize().background(Color.Black)) {
+    // Own layer (performance, 5 Dec 2026): scrolling only moves the finished picture; the scene is
+    // drawn again only for a new animation frame. Before, every scroll frame redrew the whole sky.
+    Canvas(modifier.fillMaxSize().graphicsLayer().background(Color.Black)) {
         frame                                            // redraw on each animation frame
         val t0 = System.nanoTime()
         // First frame: the weather before the size, so the sky opens as itself (no fade from the

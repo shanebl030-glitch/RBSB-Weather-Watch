@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -41,7 +42,9 @@ import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.scrollAway
 import io.github.shanebl030glitch.rbsbweather.AboutInfo
 import io.github.shanebl030glitch.rbsbweather.data.Freshness
+import io.github.shanebl030glitch.rbsbweather.scene.LocalIconClock
 import io.github.shanebl030glitch.rbsbweather.scene.conditionsFromSnapshot
+import io.github.shanebl030glitch.rbsbweather.scene.rememberIconClock
 import io.github.shanebl030glitch.rbsbweather.sky.SkyStats
 import io.github.shanebl030glitch.rbsbweather.sync.Snapshot
 import io.github.shanebl030glitch.rbsbweather.sync.SyncSettings
@@ -84,7 +87,13 @@ fun HomeScreen(
     val moon = remember(snapshot, settings, nowMs / 60_000) { MoonInfoBuilder.build(snapshot, nowMs, settings.clock) }
     val animate = settings.animations
     val side = Round.side()
+    // Performance, 5 Dec 2026: while the list moves (finger or bezel), the sky and the icons hold
+    // still and carry on from the same moment when it stops, so all the watch's time goes to the
+    // scrolling. At rest they look and move exactly as before.
+    val scrolling = listState.isScrollInProgress
+    val iconClock = rememberIconClock(running = animate && !scrolling)
 
+    CompositionLocalProvider(LocalIconClock provides iconClock) {
     Scaffold(
         timeText = { TimeText(modifier = Modifier.scrollAway(listState)) },
         positionIndicator = { if (!skyShown) PositionIndicator(lazyListState = listState) },
@@ -96,7 +105,7 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item(key = "sky") {
-                SkyHero(cond, lines, active = skyShown, animate = animate, sampleLine = sampleLine,
+                SkyHero(cond, lines, active = skyShown && !scrolling, animate = animate, sampleLine = sampleLine,
                     onWarnings = {
                         if (warnings.size == 1) onOpen("warning/${android.net.Uri.encode(warnings[0].id)}")
                         else scope.launch { listState.animateScrollToItem(HOME_SECTIONS.indexOf("warnings")) }
@@ -162,6 +171,7 @@ fun HomeScreen(
                 }
             }
         }
+    }
     }
 }
 

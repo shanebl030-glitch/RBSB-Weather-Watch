@@ -4,6 +4,26 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Smoother scrolling, and sunrise and sunset (branch `claude/watch-perf`, not merged)
+
+From Shane's first tests with live weather on his Galaxy Watch6 Classic (5 Dec 2026): scrolling lagged, and sunrise and sunset weren't on the first screen. The approved design, the NASA Moon and the astronomy are unchanged.
+
+### Performance
+- **The animated weather icons share one clock.** Each icon used to run its own loop that asked for every display frame, though it changes only 12 times a second. Hourly and Daily show 13 of them (the "All 48 hours" screen 48), so the watch drew constantly, scrolling or not. Now one clock ticks 12 times a second with nothing in between, and the icons are redrawn without recomposing.
+- **The sky and the icons hold still while the list moves** (finger or bezel), and carry on from the same moment when it stops. At rest they look and move as before.
+- **The sky has its own layer.** Before, every scroll frame drew the whole sky scene again (clouds, rain, Sun, Moon); now scrolling only moves the finished picture. The icons have their own layers too.
+- **The edge fade no longer uses an off-screen buffer.** It faded the list's own pixels, which redrew the whole list into extra memory every frame. It is now the screen's black drawn over the top and bottom edges: the same picture on the black background.
+- **The bezel answers at once.** Turns used to queue up as separate 140 ms animations, so fast turning lagged behind the hand. Now each turn adds to one target and the list glides there, starting on the next frame.
+- Measured before and after on the same Wear OS 6 emulator (432 px, rotating bezel): `.github/workflows/perf.yml`, `scripts/emulator/scroll-perf.sh`.
+
+### Added
+- **Sunrise and sunset in the Now section** of the first screen (today's, from the forecast's day, so still right with older readings). In polar day or night: "Sun · Up all day" or "Down all day". They are still in the day and Moon screens too.
+
+### Documentation
+- **7 days of forecast**, not 10: the phone's weather providers give 7 days, and Shane is happy with 7 (5 Dec 2026). The sync format still allows up to 10. Checklist and guides changed to match.
+
+Created By Shane BlackbuRn
+
 ## Stage 3 review: version 0.1.3-dev (branch `claude/watch-installer`, not merged)
 
 - Version **0.1.3-dev** (code 1000103). Shane's watch has 0.1.2-dev from the Phase B update test, and Android won't install an older version over a newer one, so the next beta from Stage 3 must be higher. The build check, the version test and the beta file names follow it.

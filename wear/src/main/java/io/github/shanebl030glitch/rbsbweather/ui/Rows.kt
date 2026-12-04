@@ -83,7 +83,22 @@ object Rows {
             n.pressure?.let { add(Detail("Pressure", Units.fmtPressure(it))) }
             n.precipitation?.let { add(Detail(if (n.source == NowSource.FORECAST_HOUR) "Rain this hour" else "Rain now", Units.fmtPrecip(it, st.precipitationUnit))) }
             n.wind?.speed?.let { add(Detail("Wind", "${Units.fmtWind(it, st.windUnit)} ${Units.compass(n.wind.direction)}".trim())) }
+            addAll(sunDetails(s, st, nowMs))
         }
+    }
+
+    /**
+     * Today's sunrise and sunset at the place (Shane, 5 Dec 2026: they weren't on the first screen).
+     * From the forecast's day, so they stay right however old the readings are. In polar day or
+     * night there are none: "Sun · Up all day" or "Down all day". Nothing when today isn't in the data.
+     */
+    fun sunDetails(s: Snapshot, st: SyncSettings, nowMs: Long): List<Detail> {
+        val day = WeatherView.today(s, nowMs) ?: return emptyList()
+        fun t(x: String?) = x?.let { try { Units.clock(LocalDateTime.parse(it), st.clock) } catch (e: Exception) { null } }
+        val rise = t(day.sunrise); val set = t(day.sunset)
+        if (rise == null && set == null)
+            return listOf(Detail("Sun", if (isDayAt(s, WeatherView.localNow(s, nowMs))) "Up all day" else "Down all day"))
+        return listOf(Detail("Sunrise", rise ?: "None today"), Detail("Sunset", set ?: "None today"))
     }
 
     fun nowTitle(s: Snapshot, st: SyncSettings, nowMs: Long): String {

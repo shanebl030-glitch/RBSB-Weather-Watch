@@ -1,0 +1,71 @@
+# Scrolling performance, before and after (5 Dec 2026): the build on Shane's watch (7f053fa,
+# 0.1.3-dev) and this branch, measured one after the other on the same Wear OS 6 emulator
+# (432 px with a rotating bezel, like the SM-R950). scripts/emulator/scroll-perf.sh.
+# Created By Shane BlackbuRn
+name: Scrolling performance
+
+on:
+  push:
+    branches: ["claude/watch-perf"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+      BASE: 7f053fa
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: SDK
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          yes | "$SDK" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          { "$SDK" --list 2>/dev/null; "$SDK" --list --channel=3 2>/dev/null; } \
+            | grep -oE "system-images;android-36(\.[0-9]+)?;[a-z0-9_-]*wear[a-z0-9_-]*;x86_64" | sort -u > imgs.txt
+          IMG=$(head -1 imgs.txt); [ -n "$IMG" ] || { echo "no Wear OS 6 image"; exit 1; }
+          echo "IMG=$IMG" >> "$GITHUB_ENV"
+          CH=""; "$SDK" --list 2>/dev/null | grep -q "$IMG" || CH="--channel=3"
+          yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
+      - name: Build both (the watch's current build, and this branch)
+        run: |
+          ./gradlew --no-daemon -q :wear:assembleDebug && cp wear/build/outputs/apk/debug/wear-debug.apk after.apk
+          git worktree add ../base "$BASE"
+          (cd ../base && ./gradlew --no-daemon -q :wear:assembleDebug) && cp ../base/wear/build/outputs/apk/debug/wear-debug.apk before.apk
+          sha256sum before.apk after.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure, before then after, then before again (checks the emulator stayed steady)
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; mkdir -p "$ANDROID_AVD_HOME"
+          DEV=$("$AVDM" list device -c | grep -m1 -i "wearos_large_round" || "$AVDM" list device -c | grep -m1 -i round)
+          echo no | "$AVDM" create avd -n watch -k "$IMG" -d "$DEV" --force
+          CFG="$ANDROID_AVD_HOME/watch.avd/config.ini"
+          sed -i '/^hw.lcd.width/d;/^hw.lcd.height/d;/^hw.lcd.density/d;/^hw.rotaryInput/d;/^hw.ramSize/d' "$CFG"
+          printf 'hw.lcd.width=432\nhw.lcd.height=432\nhw.lcd.density=320\nhw.rotaryInput=yes\nhw.ramSize=2048\n' >> "$CFG"
+          mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
+          export ADB_VENDOR_KEYS="$HOME/.android/adbkey"; adb kill-server || true; adb start-server
+          emulator -avd watch -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > emulator.log 2>&1 &
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
+          sleep 45
+          bash scripts/emulator/scroll-perf.sh before.apk before perf-out/before | tee -a perf.txt
+          bash scripts/emulator/scroll-perf.sh after.apk after perf-out/after | tee -a perf.txt
+          bash scripts/emulator/scroll-perf.sh before.apk before-again perf-out/before2 | tee -a perf.txt
+          echo "=== SUMMARY"; sort -k3,3 -k2,2 perf.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: perf-out, path: perf-out, retention-days: 7 }

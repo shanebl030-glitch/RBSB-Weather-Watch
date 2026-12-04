@@ -115,6 +115,29 @@ class ScreenTextTest {
         assertEquals("Forecast for 15:00", Rows.nowTitle(s, st, s.fetchedAt + 5 * HOUR))
     }
 
+    @Test fun nowDetailsShowTodaysSunriseAndSunset() {
+        val s = sample("clear-day")
+        val today = WeatherView.today(s, s.fetchedAt)!!
+        val want = listOf(Detail("Sunrise", Units.clock(java.time.LocalDateTime.parse(today.sunrise!!), st.clock)),
+            Detail("Sunset", Units.clock(java.time.LocalDateTime.parse(today.sunset!!), st.clock)))
+        assertEquals(want, Rows.nowDetails(s, st, s.fetchedAt).takeLast(2))
+        // still there with old data: they come from the forecast's day, not the current readings
+        assertEquals(want, Rows.nowDetails(s, st, s.fetchedAt + 5 * HOUR).takeLast(2))
+        // the phone's clock setting
+        val h12 = st.copy(clock = io.github.shanebl030glitch.rbsbweather.sync.ClockFormat.H12)
+        assertEquals(Units.clock(java.time.LocalDateTime.parse(today.sunrise!!), h12.clock), Rows.sunDetails(s, h12, s.fetchedAt)[0].value)
+        // polar day or night: no times, one line
+        val polar = s.copy(daily = s.daily.map { it.copy(sunrise = null, sunset = null) })
+        val p = Rows.sunDetails(polar, st, s.fetchedAt)
+        assertEquals(1, p.size); assertEquals("Sun", p[0].label)
+        assertTrue(p[0].value == "Up all day" || p[0].value == "Down all day")
+        // only one of the two today
+        val half = s.copy(daily = s.daily.map { it.copy(sunset = null) })
+        assertEquals("None today", Rows.sunDetails(half, st, s.fetchedAt)[1].value)
+        // nothing when today isn't in the data
+        assertTrue(Rows.sunDetails(s.copy(daily = emptyList()), st, s.fetchedAt).isEmpty())
+    }
+
     @Test fun windNextHoursOnlyWithHourlyWind() {
         val noHourly = sample("clear-day").let { it.copy(hourly = it.hourly.map { h -> h.copy(wind = null) }) }
         assertTrue(Rows.wind(noHourly, st, noHourly.fetchedAt).nextHours.isEmpty())   // 0.7.2 sends no hourly wind

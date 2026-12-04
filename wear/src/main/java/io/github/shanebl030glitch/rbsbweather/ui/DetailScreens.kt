@@ -38,6 +38,7 @@ import io.github.shanebl030glitch.rbsbweather.data.WeatherView
 import io.github.shanebl030glitch.rbsbweather.scene.AnimatedWeatherIcon
 import io.github.shanebl030glitch.rbsbweather.sync.Snapshot
 import io.github.shanebl030glitch.rbsbweather.sync.SyncSettings
+import io.github.shanebl030glitch.rbsbweather.scene.rememberIconClock
 import java.time.LocalDate
 import java.time.format.TextStyle as DateStyle
 import java.util.Locale
@@ -47,6 +48,9 @@ import java.util.Locale
 fun DetailList(tag: String, content: ScalingLazyListScope.() -> Unit) {
     val state = rememberScalingLazyListState()   // the title starts near the top, the next item centred
     val side = Round.side()
+    // one clock for the screen's animated icons, holding still while the list moves (performance, 5 Dec 2026)
+    val iconClock = rememberIconClock(running = !state.isScrollInProgress)
+    androidx.compose.runtime.CompositionLocalProvider(io.github.shanebl030glitch.rbsbweather.scene.LocalIconClock provides iconClock) {
     Scaffold(
         timeText = { TimeText(modifier = Modifier.scrollAway(state)) },
         positionIndicator = { PositionIndicator(scalingLazyListState = state) },
@@ -58,6 +62,7 @@ fun DetailList(tag: String, content: ScalingLazyListScope.() -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             content = content,
         )
+    }
     }
 }
 

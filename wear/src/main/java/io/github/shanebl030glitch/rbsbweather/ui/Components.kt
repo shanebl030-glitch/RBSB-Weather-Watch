@@ -2,15 +2,12 @@
 // compass, the real Moon picture and rotary (bezel or crown) scrolling. Created By Shane BlackbuRn
 package io.github.shanebl030glitch.rbsbweather.ui
 
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -57,8 +54,11 @@ import kotlin.math.sin
 
 /**
  * Bezel or crown scrolling for a list. Turns arrive through Compose (when the list has focus) and
- * through the activity's fallback (RotaryInput); quick turns are added together and scrolled in
- * one smooth movement, so nothing is lost and the list doesn't jump.
+ * through the activity's fallback (RotaryInput). Performance, 5 Dec 2026: turns used to queue up as
+ * separate 140 ms animations, one after another, so fast turning lagged behind the hand. Now every
+ * turn adds to one target and the list glides towards it, starting on the next frame: a third of
+ * the way each frame (about 95% within 8 frames), in one continuous scroll, and the rest is
+ * dropped at either end of the list.
  */
 @Composable
 fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modifier {
@@ -68,10 +68,17 @@ fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modif
         if (!active) return@LaunchedEffect
         try { focus.requestFocus() } catch (e: Exception) { }
         launch { for (px in RotaryInput.events) pending.trySend(px) }
-        for (px in pending) {
-            var total = px
-            while (true) total += pending.tryReceive().getOrNull() ?: break
-            state.animateScrollBy(total, tween(durationMillis = 140, easing = LinearOutSlowInEasing))
+        while (true) {
+            var remaining = pending.receive()                     // wait for a turn
+            state.scroll {
+                while (kotlin.math.abs(remaining) >= 0.5f) {
+                    while (true) remaining += pending.tryReceive().getOrNull() ?: break
+                    withFrameNanos { }
+                    val step = if (kotlin.math.abs(remaining) < 2f) remaining else remaining * ROTARY_CHASE
+                    val used = scrollBy(step)
+                    remaining = if (kotlin.math.abs(used) < kotlin.math.abs(step) * 0.5f) 0f else remaining - step   // at an end
+                }
+            }
         }
     }
     return this
@@ -80,19 +87,24 @@ fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modif
         .focusable()
 }
 
+/** How much of the remaining bezel distance is scrolled each frame. */
+const val ROTARY_CHASE = 0.34f
+
 /**
  * Fades list content out towards the top and bottom of the round screen, where the circle cuts
  * rows short, so text reaches the edge softly instead of being clipped mid-letter.
+ * Performance, 5 Dec 2026: drawn as the screen's black over the edges instead of fading the list's
+ * own pixels in an off-screen buffer, which redrew the whole list into extra memory every frame.
+ * On the black background the result is the same picture.
  */
-fun Modifier.edgeFade(enabled: Boolean = true, fraction: Float = 0.14f): Modifier = if (!enabled) this else this
-    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+fun Modifier.edgeFade(enabled: Boolean = true, fraction: Float = 0.14f, background: Color = Color.Black): Modifier = if (!enabled) this else this
     .drawWithContent {
         drawContent()
         val band = size.height * fraction
-        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = band),
-            size = androidx.compose.ui.geometry.Size(size.width, band), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - band, endY = size.height),
-            topLeft = Offset(0f, size.height - band), size = androidx.compose.ui.geometry.Size(size.width, band), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to background, 1f to background.copy(alpha = 0f), startY = 0f, endY = band),
+            size = androidx.compose.ui.geometry.Size(size.width, band))
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to background.copy(alpha = 0f), 1f to background, startY = size.height - band, endY = size.height),
+            topLeft = Offset(0f, size.height - band), size = androidx.compose.ui.geometry.Size(size.width, band))
     }
 
 /** One forecast hour: time, icon, temperature, rain chance (and amount when it rains). */
