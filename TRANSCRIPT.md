@@ -256,3 +256,15 @@ Found: in Mint 22's adb that pairing message means no network connection could b
 18:00 Shane installed it successfully: **Check the connection to the watch**, followed the windows, then **Install or update RBSB-Weather Watch**. RBSB-Weather runs on his Galaxy Watch6 Classic (SM-R950). He asked for the procedure to be documented, whether the check should run automatically before installing, and the real-watch checklist. Stage 3 merge and Android 0.8.0 stay on hold until his testing and approval.
 
 Created By Shane BlackbuRn
+
+## 4 Dec 2026 (18:08): plan approved, Phase A
+
+Shane approved Phases A to D with conditions:
+- Phase A: installer 1.0.1 with 1.0.0 kept as fallback; correct the emulator size after checking the SM-R950's specification; the remaining checklist with clear instructions and expected results.
+- Phase B: update feasibility with mandatory checksum, package, version and signing-key checks, user confirmation, data kept; a local install doesn't prove phone delivery; Linux Mint stays the free fallback.
+- Phase C: PR and report, no merge without approval.
+- Phase D: Android `.dev` build with the test key, beside the untouched production 0.7.3; background refresh 30/60/120 min (default 60); keep the 45-minute ageing indicator; outdated warning at 3 h, clear warning at 12 h; manual refresh on both with rate limiting; send the latest weather when the watch reconnects.
+
+**Phase A done:** installer 1.0.1 (connect first, Install now after Check, Diagnose in the menu and the .deb), 24 scenarios, the real-window walkthrough, upgrade and fallback tested; SM-R950 confirmed as 432 × 432 px and the emulators corrected; checklist rewritten.
+
+Created By Shane BlackbuRn

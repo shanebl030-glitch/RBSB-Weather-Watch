@@ -12,7 +12,6 @@ P=$!
 snap() { sleep 2.5; import -window root "$OUTDIR/$1.png"; }
 key() { xdotool key --clearmodifiers "$@"; }
 snap 1-menu; key Return
-snap 2-confirm-file; key Return
 sleep 2; snap 3-watch-steps; key Return
 snap 4-address; xdotool type --delay 30 "192.168.1.50:40001"; key Return
 sleep 3; snap 5-pair-intro; key Return

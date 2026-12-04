@@ -1,4 +1,4 @@
-.TH RBSB-WATCH-INSTALLER 1 "December 2026" "1.0.0" "User Commands"
+.TH RBSB-WATCH-INSTALLER 1 "December 2026" "1.0.1" "User Commands"
 .SH NAME
 rbsb-watch-installer \- install RBSB-Weather Watch on a Galaxy Watch over Wi-Fi
 .SH SYNOPSIS
@@ -8,12 +8,15 @@ rbsb-watch-installer \- install RBSB-Weather Watch on a Galaxy Watch over Wi-Fi
 A graphical tool that installs, updates or removes RBSB-Weather Watch on a Samsung Galaxy Watch
 over Wi-Fi (wireless debugging). It finds and pairs with the watch, installs an APK only when its
 SHA-256 matches the SHA256SUMS file sent with it, never uses a device that is not a watch, and
-explains every problem in plain words. Start it from the menu: RBSB-Weather Watch Installer.
+explains every problem in plain words. "Diagnose a connection problem" runs
+.BR rbsb-watch-diagnose (1)
+in a Terminal window. Start it from the menu: RBSB-Weather Watch Installer.
 .SH FILES
 .TP
 .I ~/.local/state/rbsb-watch-installer/installer.log
 A log of every step (no passwords or pairing codes).
 .SH SEE ALSO
+.BR rbsb-watch-diagnose (1),
 /usr/share/doc/rbsb-watch-installer/INSTALLER_GUIDE.md
 .SH AUTHOR
 Created By Shane BlackbuRn.

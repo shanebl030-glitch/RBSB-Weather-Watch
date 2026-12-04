@@ -7,7 +7,9 @@ V=$(sed -n 's/^VERSION="\(.*\)"/\1/p' rbsb-watch-installer)
 echo "Scenario tests"; bash tests/run-tests.sh | tail -1
 R=$(mktemp -d); P="$R/pkg"
 install -Dm755 rbsb-watch-installer "$P/usr/bin/rbsb-watch-installer"
+install -Dm755 rbsb-watch-diagnose "$P/usr/bin/rbsb-watch-diagnose"
 install -d "$P/usr/share/man/man1"; gzip -9n < rbsb-watch-installer.1 > "$P/usr/share/man/man1/rbsb-watch-installer.1.gz"; chmod 644 "$P/usr/share/man/man1/rbsb-watch-installer.1.gz"
+gzip -9n < rbsb-watch-diagnose.1 > "$P/usr/share/man/man1/rbsb-watch-diagnose.1.gz"; chmod 644 "$P/usr/share/man/man1/rbsb-watch-diagnose.1.gz"
 install -Dm644 rbsb-watch-installer.desktop "$P/usr/share/applications/rbsb-watch-installer.desktop"
 for s in 48 128 256; do install -Dm644 "icons/rbsb-watch-installer-$s.png" "$P/usr/share/icons/hicolor/${s}x${s}/apps/rbsb-watch-installer.png"; done
 D="$P/usr/share/doc/rbsb-watch-installer"; install -d "$D"
@@ -31,7 +33,7 @@ Version: $V
 Architecture: all
 Maintainer: Shane BlackbuRn <shanebl030-glitch@users.noreply.github.com>
 Installed-Size: $SIZE
-Depends: adb (>= 1:30), zenity, avahi-utils, iproute2, xdg-user-dirs
+Depends: adb (>= 1:30), zenity, avahi-utils, iproute2, xdg-user-dirs, python3, iputils-ping
 Section: utils
 Priority: optional
 Homepage: https://github.com/shanebl030-glitch/RBSB-Weather-Watch

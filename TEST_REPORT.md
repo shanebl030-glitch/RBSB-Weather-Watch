@@ -2,6 +2,8 @@
 
 RBSB-Weather for Galaxy Watch 0.1.0-dev. Created By Shane BlackbuRn
 
+> **Correction (4 Dec 2026):** the emulator labelled "480 px rotary (Watch6 Classic)" matches the **47 mm** Watch6 Classic. Shane's 43 mm SM-R950 is 1.3 inches, 432 × 432 px (Samsung's specifications). The 432 px Wear OS 4 emulator covered that screen size, but without the bezel. From now on the Wear OS 6 rotary emulator is 432 px, labelled for the SM-R950, and the Wear OS 5 rotary emulator (480 px) is labelled for the 47 mm. The results below are unchanged; they are what ran.
+
 Results are split into **tested** (run and passed), **inferred** (follows from what was tested, not run directly) and **not yet tested**.
 
 # Stage 2: animated sky (in review)

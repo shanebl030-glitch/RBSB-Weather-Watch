@@ -10,7 +10,7 @@ on the same Wi-Fi network.
 
 ## 1. Install the installer (once)
 
-1. Download `rbsb-watch-installer_1.0.0_all.deb`.
+1. Download `rbsb-watch-installer_1.0.1_all.deb`. (Version 1.0.0 is kept as a known-good fallback: double-click its .deb to go back to it.)
 2. Double-click it, then click **Install Package**, and type your Linux password if asked.
    - This also installs the three tools it needs from Linux Mint's own software sources: `adb`,
      `zenity` and `avahi-utils`.
@@ -44,17 +44,25 @@ If the installer can't connect, run the connection diagnostic (section 6 below).
 
 ## 4. Install
 
-1. Open **RBSB-Weather Watch Installer**, choose **Install or update RBSB-Weather Watch**, and
-   click **Continue**.
-2. **File:** it finds the app in Downloads and checks it. Click **Use this file**.
-3. **Address:** the watch's Wireless debugging screen shows **IP address & Port**, for example
-   `192.168.1.50:41235`. Type it and press Enter.
-4. **First time only, pairing:**
+The recommended way, proven on a Galaxy Watch6 Classic (SM-R950):
+
+1. Open **RBSB-Weather Watch Installer**, choose **Check the connection to the watch**, and click
+   **Continue**.
+2. **Address:** the watch's Wireless debugging screen shows **IP address & Port**, for example
+   `192.168.1.50:41235`. Type it and press Enter. (Often it finds the watch by itself.)
+3. **First time only, pairing:**
    1. On the watch, tap **Pair new device**. It shows a 6-digit code and another port.
    2. Type that **port** (or the whole address) and press Enter.
    3. Type the **6-digit code** and press Enter.
-5. **Install:** click **Install**. It takes about a minute. The app then opens on the watch.
-6. **When you're done:** choose **Turn off Wireless debugging on the watch**. It saves battery.
+4. The window says **Connected to your watch: Galaxy Watch (SM-R950)**. Click **Install now**.
+5. **Install:** the next window shows the watch, the file found in Downloads and its checked
+   SHA-256. Click **Install** (or **Choose another file**). It takes about a minute, then the app
+   opens on the watch.
+
+**Install or update RBSB-Weather Watch** in the menu does the same in one go: it connects first,
+then shows the same Install window.
+
+**When you're done:** choose **Turn off Wireless debugging on the watch**. It saves battery.
 
 **Next time,** for example for an update: turn on Wireless debugging on the watch and open the
 installer. It usually finds the watch by itself, with no address or code needed. Updates keep the
@@ -62,11 +70,7 @@ watch app's settings.
 
 ### Proven on a real watch (4 Dec 2026)
 
-Installed on a Galaxy Watch6 Classic 43 mm (SM-R950) from Linux Mint with this order:
-1. **Check the connection to the watch**: follow the windows (pair with the 6-digit code the first time).
-2. **Install or update RBSB-Weather Watch**: confirm, wait about a minute.
-
-Pairing is remembered, so after the first time step 1 is optional.
+First installed on a Galaxy Watch6 Classic 43 mm (SM-R950) with installer 1.0.0: **Check the connection to the watch** (pairing), then **Install or update RBSB-Weather Watch**. Pairing is remembered afterwards.
 
 ## 5. If something goes wrong
 
@@ -86,7 +90,7 @@ help, send it to Claude. It contains no passwords, and nothing is uploaded anywh
 
 ## 6. If it can't connect: the connection diagnostic
 
-Open a Terminal and run `bash ~/Downloads/rbsb-watch-diagnose` (or `rbsb-watch-diagnose` once the installer package includes it). It tests each step in turn: adb on this computer, this computer's network, whether the watch announces itself, whether the watch's address is on the same network, whether its ports answer, then adb itself. It ends with **WHERE IT FAILS** and what to do, and saves the report to `~/rbsb-watch-diagnosis.txt` (without the pairing code). It changes nothing.
+In the installer's menu choose **Diagnose a connection problem** (it opens in a Terminal window), or run `rbsb-watch-diagnose` in a Terminal. It tests each step in turn: adb on this computer, this computer's network, whether the watch announces itself, whether the watch's address is on the same network, whether its ports answer, then adb itself. It ends with **WHERE IT FAILS** and what to do, and saves the report to `~/rbsb-watch-diagnosis.txt` (without the pairing code). It changes nothing.
 
 ## Safety
 

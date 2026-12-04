@@ -51,9 +51,9 @@ jobs:
       matrix:
         include:
           - { label: "Wear OS 4 (API 33) 432px, like an un-updated Watch6", api: "33", px: 432, rotary: "no" }
-          - { label: "Wear OS 5 (API 34) 480px rotary, like Watch7 or Ultra at launch", api: "34", px: 480, rotary: "yes" }
+          - { label: "Wear OS 5 (API 34) 480px rotary, like Watch6 Classic 47 mm", api: "34", px: 480, rotary: "yes" }
           - { label: "Wear OS 6 (API 36) 438px, like Watch8", api: "36", px: 438, rotary: "no" }
-          - { label: "Wear OS 6 (API 36) 480px rotary, like Watch6 Classic", api: "36", px: 480, rotary: "yes" }
+          - { label: "Wear OS 6 (API 36) 432px rotary, like Watch6 Classic 43 mm (SM-R950)", api: "36", px: 432, rotary: "yes" }
           - { label: "Newest Wear OS image 498px, like Ultra2", api: "newest", px: 498, rotary: "no" }
     steps:
       - uses: actions/checkout@v4

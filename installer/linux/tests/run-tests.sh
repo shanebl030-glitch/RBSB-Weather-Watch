@@ -40,93 +40,93 @@ MENU_INSTALL="0|Install or update RBSB-Weather Watch"; CLOSE="1|"
 
 # 1. First time: type the address, not paired yet -> pairing -> install -> opened
 setup
-answers "$MENU_INSTALL" "0|" "0|$WATCH" "0|37000" "0|123456" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "0|$WATCH" "0|37000" "0|123456" "0|" "$CLOSE"
 run
 check "first install: pair, install, open" "! grep -q 123456 '$HOME/.local/state/rbsb-watch-installer/installer.log'" installed "[ -f '$FA/paired' ]" "grep -q '$WATCH' '$FA/opened'" "shown 'info: Done: RBSB-Weather Watch 0.1.0-dev'" "shown 'Pair this computer'" "[ \$(cat $T/rc) = 0 ]"
 
 # 2. Next time: paired before, the watch is found on the network by itself; update keeps settings
 setup; touch "$FA/paired"; echo "192.168.1.50 40001" > "$FA/avahi__adb-tls-connect__tcp"
 mkdir -p "$FA/pkgs/$WATCH"; echo "0.0.9-dev" > "$FA/pkgs/$WATCH/io.github.shanebl030glitch.rbsbweather.dev"
-answers "$MENU_INSTALL" "0|" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "0|" "$CLOSE"
 run
-check "update: found automatically, no address or code typed" installed "shown 'info: Done: RBSB-Weather Watch'" "shown 'question: Updating (now 0.0.9-dev'" "! shown 'Pair this computer'" "! shown 'entry:'" "grep -q 'install -r' '$FA/calls'"
+check "update: found automatically, no address or code typed" installed "shown 'info: Done: RBSB-Weather Watch'" "shown 'question: Connected to Galaxy Watch (SM-R950)'" "grep -q 'asked: Update (now 0.0.9-dev' '$HOME/.local/state/rbsb-watch-installer/installer.log'" "! shown 'Pair this computer'" "! shown 'entry:'" "grep -q 'install -r' '$FA/calls'"
 
 # 3. Wrong pairing code -> clear message, nothing installed, back to the menu
 setup; echo wrong > "$FA/pair_result"
-answers "$MENU_INSTALL" "0|" "0|$WATCH" "0|192.168.1.50:37000" "0|111111" "1|" "$CLOSE"
+answers "$MENU_INSTALL" "0|$WATCH" "0|192.168.1.50:37000" "0|111111" "1|" "$CLOSE"
 run
 check "wrong pairing code" "! installed" "errors_say 'pairing code didn.t match'"
 
 # 4. Watch on a different network
 setup; export RBSB_MY_IP="10.0.0.5"; export RBSB_PORT_OPEN="no"
-answers "$MENU_INSTALL" "0|" "0|$WATCH" "1|" "$CLOSE"
+answers "$MENU_INSTALL" "0|$WATCH" "1|" "$CLOSE"
 run
 check "different networks" "! installed" "errors_say 'different networks'"
 
 # 5. Nothing answers at the address (wireless debugging off / port changed)
 setup; export RBSB_PORT_OPEN="no"
-answers "$MENU_INSTALL" "0|" "0|$WATCH" "1|" "$CLOSE"
+answers "$MENU_INSTALL" "0|$WATCH" "1|" "$CLOSE"
 run
 check "nothing answers" "! installed" "errors_say 'Nothing answers'" "errors_say 'port number changes'"
 
 # 6. Damaged download: checksum mismatch -> nothing installed, no connection attempted
-setup; echo "extra" >> "$HOME/Downloads/$APKNAME"
-answers "$MENU_INSTALL" "0|" "$CLOSE"
+setup; echo "extra" >> "$HOME/Downloads/$APKNAME"; connected_watch
+answers "$MENU_INSTALL" "$CLOSE"
 run
-check "damaged APK refused" "! installed" "errors_say 'match its checksum'" "! grep -q '^connect' '$FA/calls'"
+check "damaged APK refused" "! installed" "errors_say 'match its checksum'" "! grep -q 'install' '$FA/calls'"
 
 # 7. No SHA256SUMS -> refused
-setup; rm "$HOME/Downloads/SHA256SUMS"
-answers "$MENU_INSTALL" "0|" "$CLOSE"
+setup; rm "$HOME/Downloads/SHA256SUMS"; connected_watch
+answers "$MENU_INSTALL" "$CLOSE"
 run
 check "no checksum file refused" "! installed" "errors_say 'no checksum'"
 
 # 8. The phone's address typed by mistake -> refused, phone untouched
 setup; echo "192.168.1.30:5555" > "$FA/phone_addr"
-answers "$MENU_INSTALL" "0|" "0|192.168.1.30:5555" "$CLOSE"
+answers "$MENU_INSTALL" "0|192.168.1.30:5555" "$CLOSE"
 run
 check "phone address refused" "! installed" "errors_say 'is not a watch'" "! grep -q '^-s 192.168.1.30:5555 install' '$FA/calls'" "! grep -q 'uninstall' '$FA/calls'"
 
 # 9. A phone plugged in by USB and the watch connected: only the watch is used
 setup; connected_watch; echo device > "$FA/state/R58N123PHONE"; echo "phone Galaxy-A22 33" > "$FA/dev/R58N123PHONE"
-answers "$MENU_INSTALL" "0|" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "0|" "$CLOSE"
 run
 check "phone plugged in: watch only" installed "shown 'info: Done: RBSB-Weather Watch'" "! grep -q 'R58N123PHONE install' '$FA/calls'" "! grep -q '^-s R58N123PHONE \(install\|uninstall\|shell am\|shell settings\)' '$FA/calls'"
 
 # 10. Two watches connected -> asked which
 setup; connected_watch; echo device > "$FA/state/192.168.1.51:40002"; echo "watch SM-R930 34" > "$FA/dev/192.168.1.51:40002"
-answers "$MENU_INSTALL" "0|" "0|$WATCH" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "0|$WATCH" "0|" "$CLOSE"
 run
 check "two watches: choose one" installed "shown 'info: Done: RBSB-Weather Watch'" "shown 'More than one watch'" "! grep -q '192.168.1.51:40002 install' '$FA/calls'"
 
 # 11. A copy signed with another key on the watch -> offered remove + install
 setup; connected_watch; echo "INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match" > "$FA/install_result"
 mkdir -p "$FA/pkgs/$WATCH"; echo "0.1.0-dev" > "$FA/pkgs/$WATCH/io.github.shanebl030glitch.rbsbweather.dev"; echo Success > "$FA/install_result.after_uninstall"
-answers "$MENU_INSTALL" "0|" "0|" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "0|" "0|" "$CLOSE"
 run
 check "different key: remove and reinstall" installed "shown 'info: Done: RBSB-Weather Watch'" "grep -q 'uninstall io.github.shanebl030glitch.rbsbweather.dev' '$FA/calls'" "shown 'signed with a different key'"
 
 # 12. Newer version on the watch
 setup; connected_watch; echo "INSTALL_FAILED_VERSION_DOWNGRADE" > "$FA/install_result"
-answers "$MENU_INSTALL" "0|" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "0|" "$CLOSE"
 run
 check "downgrade refused" "errors_say 'newer version'"
 
 # 13. Watch storage full
 setup; connected_watch; echo "INSTALL_FAILED_INSUFFICIENT_STORAGE" > "$FA/install_result"
-answers "$MENU_INSTALL" "0|" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "0|" "$CLOSE"
 run
 check "storage full" "errors_say 'out of storage'"
 
 # 14. Install hangs (weak Wi-Fi) -> stopped with an explanation
 setup; connected_watch; echo sleep > "$FA/install_result"; export RBSB_INSTALL_TIMEOUT=3
-answers "$MENU_INSTALL" "0|" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "0|" "$CLOSE"
 run
 check "install timeout explained" "! installed" "errors_say 'took too long'"
 
 # 15. Old watch (Wear OS 3)
 setup; echo "watch SM-R870 30" > "$FA/watch_spec"; connected_watch
-answers "$MENU_INSTALL" "0|" "$CLOSE"
+answers "$MENU_INSTALL" "$CLOSE"
 run
 check "old watch refused" "! installed" "errors_say 'Wear OS 4 or newer'"
 
@@ -144,9 +144,9 @@ check "turn off wireless debugging" "[ \"\$(cat '$FA/wifi_debug' 2>/dev/null)\" 
 
 # 18. Check the connection
 setup; connected_watch
-answers "0|Check the connection to the watch" "$CLOSE"
+answers "0|Check the connection to the watch" "1|" "$CLOSE"
 run
-check "check connection" "shown 'info: Connected to your watch: Galaxy Watch (SM-R950)'" "! installed"
+check "check connection" "shown 'question: Connected to your watch: Galaxy Watch (SM-R950)'" "! installed"
 
 # 19. adb too old (Linux Mint 21)
 setup; echo 29.0.6 > "$FA/version"
@@ -156,7 +156,7 @@ check "old adb explained" "errors_say 'too old'" "! installed"
 
 # 20. Address typed wrongly
 setup
-answers "$MENU_INSTALL" "0|" "0|192.168.1.50" "1|" "$CLOSE"
+answers "$MENU_INSTALL" "0|192.168.1.50" "1|" "$CLOSE"
 run
 check "badly typed address" "errors_say 'isn.t an address with a port'" "! installed"
 
@@ -166,6 +166,26 @@ setup; cp "$HOME/Downloads/$APKNAME" "$HOME/Downloads/rbsb-weather-watch_0.0.9-d
 answers "$MENU_INSTALL" "0|1" "0|" "$CLOSE"
 run
 check "several APKs: choose one" installed "shown 'info: Done: RBSB-Weather Watch'" "shown 'Several RBSB-Weather Watch files'" "grep -q 'install -r .*0.1.0-dev_debug.apk' '$FA/calls'"
+
+# 22. Check the connection, then "Install now" straight from its window (no second connection)
+setup; connected_watch
+answers "0|Check the connection to the watch" "0|" "0|" "$CLOSE"
+run
+check "check, then install now" installed "shown 'question: Connected to your watch'" "shown 'info: Done: RBSB-Weather Watch'" "[ \$(grep -c '^connect' '$FA/calls') = 0 ]"
+
+# 23. "Choose another file" in the confirmation window -> file chooser -> install that file
+setup; connected_watch; mkdir -p "$HOME/Other/sub/apk"; cp "$HOME/Downloads/$APKNAME" "$HOME/Downloads/SHA256SUMS" "$HOME/Other/sub/apk/"
+answers "$MENU_INSTALL" "1|Choose another file" "0|$HOME/Other/sub/apk/$APKNAME" "0|" "$CLOSE"
+run
+check "choose another file" installed "shown 'file-selection:'" "grep -q 'install -r .*Other/sub/apk/$APKNAME' '$FA/calls'"
+
+# 24. Diagnose a connection problem -> the diagnostic opens in a Terminal window
+setup; printf '#!/bin/sh\necho "$@" > "%s/terminal"\n' "$T" > "$T/fake-terminal"; chmod +x "$T/fake-terminal"
+export RBSB_TERMINAL="$T/fake-terminal"
+answers "0|Diagnose a connection problem" "$CLOSE"
+run; sleep 1
+check "diagnose opens in a terminal" "grep -q 'rbsb-watch-diagnose' '$T/terminal'" "shown 'info: The connection diagnostic has opened'"
+unset RBSB_TERMINAL
 
 echo
 echo "SCENARIOS: $PASS passed, $FAIL failed"

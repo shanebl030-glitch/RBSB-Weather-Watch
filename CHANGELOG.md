@@ -4,6 +4,21 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Linux Mint installer 1.0.1 (branch `claude/watch-installer`, not merged)
+
+Phase A of the plan approved on 4 Dec 2026. Installer 1.0.0 is kept as the known-good fallback (installing its .deb goes back to it; tested).
+
+- **Install connects first.** One confirmation window then says "Connected to Galaxy Watch (SM-R950)", names the file and its folder, shows the checked SHA-256, and offers **Install**, **Cancel** or **Choose another file**. The separate "Install this file?" question is gone (one click fewer). A damaged APK or a missing SHA256SUMS is still refused before anything is installed.
+- **Check the connection** ends with **Install now**, which installs straight away over the same connection.
+- **Diagnose a connection problem** in the menu: opens `rbsb-watch-diagnose` in a Terminal window. The diagnostic is now in the .deb (`/usr/bin/rbsb-watch-diagnose`, with a man page); the package also depends on `python3` and `iputils-ping` for it.
+- "Nothing answers" messages now mention Samsung's **Turn off automatic Wi-Fi** and the diagnostic.
+- The log records each confirmation and its answer.
+- Tests: 24 scenarios (3 new: Check then Install now, Choose another file, Diagnose). Several existing scenarios had been passing with a leftover scripted click; corrected. The real-window walkthrough was updated and passes. Tested here: 1.0.0 → 1.0.1 upgrade with apt, the scenarios against the installed copy, then going back to 1.0.0.
+- **Emulator sizes corrected:** the SM-R950 is 1.3", 432 × 432 px (the 47 mm is 480 × 480). The Wear OS 6 rotary emulator is now 432 px, labelled for the SM-R950; the Wear OS 5 rotary one (480 px) is labelled for the 47 mm. The installer's CI emulators are now 432 px. TEST_REPORT.md has a correction note; its earlier results are unchanged.
+- `docs/REAL_WATCH_CHECKLIST.md` rewritten: every check has steps, an expected result and a result column; section 8 tests installer 1.0.1 on the watch.
+
+Created By Shane BlackbuRn
+
 ## Linux Mint installer: proven on a real watch, and a connection diagnostic (4 Dec 2026, not merged)
 
 - **First real-watch install succeeded** on Shane's Galaxy Watch6 Classic 43 mm (SM-R950) with installer 1.0.0: **Check the connection to the watch** (following the windows, pairing), then **Install or update RBSB-Weather Watch**. The beta runs on the watch. A free install, without Google Play. Earlier attempts that evening failed with `failed to connect` and `Failed: Unable to start pairing client`.

@@ -96,14 +96,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Create the watch emulator (480 px, like the Watch6 Classic 43 mm)
+      - name: Create the watch emulator (432 px, like the Watch6 Classic 43 mm, SM-R950)
         run: |
           AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; mkdir -p "$ANDROID_AVD_HOME"
           DEV=$("$AVDM" list device -c | grep -m1 -i "wearos_large_round" || "$AVDM" list device -c | grep -m1 -i round)
           echo no | "$AVDM" create avd -n watch -k "$IMG" -d "$DEV" --force
           CFG="$ANDROID_AVD_HOME/watch.avd/config.ini"
           sed -i '/^hw.lcd.width/d;/^hw.lcd.height/d;/^hw.lcd.density/d;/^hw.ramSize/d' "$CFG"
-          printf 'hw.lcd.width=480\nhw.lcd.height=480\nhw.lcd.density=320\nhw.ramSize=2048\n' >> "$CFG"
+          printf 'hw.lcd.width=432\nhw.lcd.height=432\nhw.lcd.density=320\nhw.ramSize=2048\n' >> "$CFG"
       - name: Boot, then run the installer with real adb
         run: |
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"

@@ -2,43 +2,47 @@
 
 Created By Shane BlackbuRn
 
-For the private beta (0.1.0-dev+debug) on Shane's Galaxy Watch6 Classic 43 mm (SM-R950), installed on 4 Dec 2026 with the RBSB-Weather Watch Installer 1.0.0 for Linux Mint. Everything below has passed on five Wear OS emulators (432 to 498 px, Wear OS 4 to 6). **The emulators can't check** a real watch's speed, battery, bezel, screen colours or always-on behaviour, which is what this list is for.
+For the private beta (0.1.0-dev+debug) on Shane's **Galaxy Watch6 Classic 43 mm (SM-R950, 1.3", 432 × 432 px, rotating bezel)**. Installed on 4 Dec 2026 with the RBSB-Weather Watch Installer for Linux Mint.
 
-Tick each line, note anything odd, and photograph only what looks wrong. Note the watch's software version (**Settings → About watch → Software information**).
+The emulators already passed everything they can check (five Wear OS emulators, Wear OS 4 to 6). This list covers what only the real watch can show: speed, battery, the bezel, the screen, and behaviour over time.
 
-## 1. Installing (done 4 Dec 2026)
+**How to use it:** do the steps, compare with **Expected**, and tick **Pass** or write what you saw. Photograph only something that looks wrong. About 30 minutes, plus one idle hour for battery (sections 1 to 7); section 8 is a quick timing check. The beta shows **sample weather** until Android 0.8.0; that is expected.
 
-The procedure that worked on the SM-R950:
-1. Open **RBSB-Weather Watch Installer** from the Menu.
-2. Choose **Check the connection to the watch** and follow the windows (pairing code the first time).
-3. Choose **Install or update RBSB-Weather Watch**.
-4. Confirm; the installer checks the SHA-256, installs and opens the app.
+Before starting: write down the watch's software version (**Settings → About watch → Software information → Software version**) and its battery %.
 
-- [x] Installed with the graphical installer, and the app runs on the watch.
-- [ ] **RBSB-Weather** is in the watch's app list and opens from there too.
-- [ ] Your Samsung watch face is unchanged.
-- [ ] **Phone check:** on the Galaxy A22, RBSB-Weather 0.7.3 (Menu → About), its settings and saved places are all as before.
-- [ ] Installer **Check the connection** again later: it shows "RBSB-Weather Watch beta: 0.1.0-dev+debug".
+## 1. Installation (done)
+
+| # | Check | Expected | Result |
+|---|---|---|---|
+| 1.1 | Installed with the graphical installer: Check the connection, then Install or update | The app runs on the watch | **Pass (4 Dec)** |
+| 1.2 | Open the watch's app list (press Home) | **RBSB-Weather** is listed and opens from there | |
+| 1.3 | Look at your watch face | Unchanged | |
+| 1.4 | On the Galaxy A22, open RBSB-Weather → Menu → About, then your saved places and a widget | Still 0.7.3, settings, places and widgets as before | |
 
 ## 2. Opening and moving around
 
-- [ ] The app opens on the sky in under about 2 seconds, with **SAMPLE DATA · 1/18** shown.
-- [ ] Turning the bezel (or crown) scrolls smoothly through Now, Hourly, Daily, Wind, Warnings, Moon and About. Swiping up works too.
-- [ ] Swipe right and the Back key both go back; from the sky they leave the app to your watch face.
-- [ ] Tapping a day, a warning, "All 48 hours" and the Moon opens their details.
-- [ ] No text is cut off at the round edge, and no text overlaps other text. Sample 18 ("largest") has deliberately long nonsense text to test this: it should shrink or end with "…", not spill out.
+| # | Steps | Expected | Result |
+|---|---|---|---|
+| 2.1 | Open RBSB-Weather from the app list | The sky appears within about 2 seconds, with **SAMPLE DATA · 1/18** | |
+| 2.2 | Turn the **bezel** slowly both ways | Scrolls smoothly through Now, Hourly, Daily, Wind, Warnings, Moon and About, and back | |
+| 2.3 | Swipe up and down on the screen | Same screens as 2.2 | |
+| 2.4 | Tap a day in Daily, a warning, "All 48 hours", and the Moon | Each opens its details; swipe right (or Back) returns | |
+| 2.5 | From the sky, swipe right or press Back | Leaves the app to your watch face | |
+| 2.6 | Look at every screen's edges. Tap the sky until **18/18 (largest)**, then scroll through | No text cut off by the round edge, nothing overlapping; the deliberately long text on sample 18 shrinks or ends with "…" | |
 
 ## 3. The live sky
 
-- [ ] Tap the sky to step through all 18 samples. Each one says **SAMPLE DATA · n/18**.
-- [ ] The animation is smooth: clouds drift, rain falls, snow falls, fog moves, lightning flashes on the thunder sample, stars twinkle at night.
-- [ ] **About** shows the sky's speed, for example "Sky: High · 30.0 fps". Note the number for clear-day, rain-night-warnings and thunder-warning. The target is 30 fps; a little lower is fine if it looks smooth.
-- [ ] Scroll down from the sky, or let the watch dim: the sky stops moving (this saves battery). Scroll back up and it moves again.
-- [ ] Always-on display (if you use it): when the watch dims inside the app, you see a still, dark sky, not a moving one.
+| # | Steps | Expected | Result |
+|---|---|---|---|
+| 3.1 | On the sky, tap repeatedly through all 18 samples | Each shows **SAMPLE DATA · n/18**; clouds drift, rain and snow fall, fog moves, lightning on the thunder sample, stars twinkle at night | |
+| 3.2 | Open sample 1 (clear-day), wait 10 s, scroll to **About** | A line like "Sky: High · 30.0 fps". Write the number: ____ | |
+| 3.3 | Repeat 3.2 for rain-night-warnings (5) and thunder-warning (6) | About 30 fps; a little lower is fine if it looks smooth. Write: ____ / ____ | |
+| 3.4 | Scroll down from the sky, then back up | The sky stops moving when off screen, and moves again when back | |
+| 3.5 | Let the watch dim inside the app (always-on display, if you use it) | A still, dark sky, not a moving one | |
 
 ## 4. Sun and Moon (the corrected sky)
 
-The samples are from 28 Nov 2026, so the Sun and Moon are those of each sample's date and time, not tonight's sky. Where they should be, on a round screen looking towards the equator:
+The samples are dated 28 Nov 2026, so the Sun and Moon are for each sample's date and time, not tonight. Positions are on the round screen looking towards the equator:
 
 | Sample (n/18) | Place, local time | Sun | Moon |
 |---|---|---|---|
@@ -50,42 +54,47 @@ The samples are from 28 Nov 2026, so the Sun and Moon are those of each sample's
 | 8 snow-northern | Oslo, 28 Nov 13:00 | 8° up in the SSW: **near the centre, low**, faint through the snow cloud | not shown |
 | 6 thunder-warning | Brisbane, 28 Nov 16:00 | 30° up in the W: **left, low-middle** | not shown |
 
-Each sample's clock runs on from when you open it, so the Sun creeps slowly (about one disc-width in 10 minutes).
+| # | Steps | Expected | Result |
+|---|---|---|---|
+| 4.1 | Check 3 or 4 samples from the table (tap the sky to step through) | Sun and Moon roughly where the table says | |
+| 4.2 | Leave clear-day (1) open for 5 minutes, touching the screen now and then | The Sun moves smoothly left and slightly up, with no jumps | |
+| 4.3 | Watch the clouds on an Auckland sample, then on Oslo snow (8) | South-west wind: clouds drift **right** on Auckland, Wellington and Brisbane samples, **left** on Oslo and Tromsø | |
 
-- [ ] The Sun and Moon are roughly where the table says, for the samples you check.
-- [ ] Leave clear-day open for 5 minutes (the watch stays on while you touch it now and then): the Sun moves smoothly to the left and up a little, with no jumps.
-- [ ] Every sample has a south-west wind, blowing towards the north-east. So clouds (and rain) drift **to the right** on the Auckland, Wellington and Brisbane samples (looking north, east is on the right). They drift **to the left** on the Oslo snow and Tromsø samples (looking south, east is on the left).
+## 5. The NASA Moon
 
-## 5. The Moon
+| # | Steps | Expected | Result |
+|---|---|---|---|
+| 5.1 | Scroll to the **Moon** screen | The realistic NASA Moon with craters and maria (not a smooth grey disc), its phase name and "% lit" | |
+| 5.2 | Tap the Moon picture | Full-screen Moon, sharp, with fine detail along the shadow edge | |
+| 5.3 | With an Auckland sample | A waning gibbous Moon, about 85% lit, **lit on the right** (as seen from New Zealand) | |
+| 5.4 | Compare with the Moon in the phone app | Same texture, colour and sharpness (the phone shows tonight's phase, so the phase differs) | |
 
-- [ ] **Moon screen** (scroll down): the realistic NASA Moon, with visible craters and maria (not a smooth grey disc), name and "% lit".
-- [ ] Tap the Moon picture: full-screen Moon, sharp, with fine crater detail at the edge of the shadow.
-- [ ] For the Auckland samples it shows a **waning gibbous Moon (about 85% lit), lit on the right**, as it appears from New Zealand (upside down compared with Northern Hemisphere pictures).
-- [ ] It looks the same as the Moon on your phone's RBSB-Weather (texture, colour, sharpness). The phone shows tonight's Moon, so the phase will differ.
+## 6. Phone status (no live weather until Android 0.8.0)
 
-## 6. Phone and data messages
-
-The phone side (RBSB-Weather for Android 0.8.0) isn't built yet (Android 0.7.3 has no watch link), so the beta can't get real weather yet. That's expected.
-
-- [ ] **About** shows the phone's status (for example that the phone app needs updating), without an error or crash.
-- [ ] Nothing on the phone changes, and no notification about the watch appears on the phone.
+| # | Steps | Expected | Result |
+|---|---|---|---|
+| 6.1 | Scroll to **About** | Shows the phone's status (for example that the phone app needs updating); no error or crash | |
+| 6.2 | Look at the phone after using the watch app | Nothing changed; no notification about the watch | |
 
 ## 7. Battery and reliability
 
-- [ ] Note the watch's battery %. Use the app for 10 minutes (mostly the sky). Note the battery % again. A few % is normal for a live animation; much more is worth reporting.
-- [ ] Leave the app (Back) and wait an hour without opening it. The battery drop should be what you'd see without the app.
-- [ ] Restart the watch (hold the Home and Back keys). The app still opens normally.
-- [ ] Opening and closing the app 10 times quickly: no crash or "isn't responding" message.
-- [ ] When you've finished installing: installer menu **Turn off Wireless debugging on the watch** (saves battery).
+| # | Steps | Expected | Result |
+|---|---|---|---|
+| 7.1 | Note battery %, use the app for 10 minutes (mostly the sky), note it again | A few % is normal for a live animation. Write: ____ % → ____ % | |
+| 7.2 | Leave the app (Back), don't open it for an hour | The same drop as an hour without the app. Write: ____ % → ____ % | |
+| 7.3 | Restart the watch (hold Home and Back, Restart), then open the app | Opens normally | |
+| 7.4 | Open and close the app 10 times quickly | No crash and no "isn't responding" | |
+| 7.5 | Bluetooth back on, phone nearby; open the app | Opens normally; About shows the phone status | |
 
-## 8. Removing (only if you want to)
+## 8. The installer, a second time (quick)
 
-- [ ] Installer menu **Remove RBSB-Weather Watch from the watch** (or on the watch: Settings → Apps → RBSB-Weather → Uninstall) removes it. The watch face and phone are unchanged.
+| # | Steps | Expected | Result |
+|---|---|---|---|
+| 8.1 | Install installer 1.0.1 (double-click the .deb). On the watch turn Wireless debugging on, then in the installer: **Check the connection to the watch** | "Connected to your watch: Galaxy Watch (SM-R950)" and "beta: 0.1.0-dev+debug", with **Install now** | |
+| 8.2 | Click **Install now**, then **Install** | "Update (now 0.1.0-dev+debug; its settings are kept)", then Done; the app opens | |
+| 8.3 | Installer → **Turn off Wireless debugging on the watch** | Confirmed off; Developer options shows Wireless debugging off | |
 
 ## What to send back
 
-- The watch's software version.
-- Any unticked line, with a photo.
-- The fps numbers from step 3 and the battery numbers from step 7.
-
-Created By Shane BlackbuRn
+- The software version, the fps numbers (3.2, 3.3) and the battery numbers (7.1, 7.2).
+- Any check that didn't pass, with a photo if it's visual.
