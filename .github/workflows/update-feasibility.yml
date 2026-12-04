@@ -64,6 +64,15 @@ jobs:
           echo "--- kit"; (cd "$K" && find . -type f | sort | xargs sha256sum)
       - uses: actions/upload-artifact@v4
         with: { name: update-test-kit, path: kit, retention-days: 7 }
+      - name: The watch kit into the log (manual runs only; Claude collects the exact tested files from here)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          cd kit
+          for f in rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk.sha256 rbsb-update-test.sh update-test/*; do
+            echo "KITFILE-BEGIN $f $(stat -c %s "$f") $(sha256sum "$f" | cut -d' ' -f1)"
+            base64 -w 4000 "$f"
+            echo "KITFILE-END $f"
+          done
 
   emulator:
     name: Real installer, ${{ matrix.label }}
