@@ -32,6 +32,16 @@ tap() {   # $1 dump name, $2 regex for the label or resource id -> taps it (scro
   done
   return 1
 }
+our_install() {   # $1 name: taps Install on the app's own confirmation and proves from the watch log it registered
+  local before t; before=$(wlog | grep -c "USER tapped Install")
+  for t in 1 2 3; do
+    tap "$1-try$t" '^Install$' || { echo "  (try $t: no Install button on screen:)"; python3 "$HERE/uitap.py" "$OUT/$1-try$t-0.xml" --list 2>/dev/null | head -8; }
+    sleep 3
+    [ "$(wlog | grep -c "USER tapped Install")" -gt "$before" ] && return 0
+    echo "  (try $t: the tap didn't register; retrying)"; sleep 3
+  done
+  return 1
+}
 failed_checks() { wlog | grep "CHECK $1 " | tail -1 | grep -oE "[A-Z_]+=FAIL" | sed 's/=FAIL//' | sort | tr '\n' ' ' | sed 's/ $//'; }
 
 echo "Wear OS: API $(adb shell getprop ro.build.version.sdk | tr -d '\r'), $(adb shell getprop ro.product.model | tr -d '\r')"
@@ -67,7 +77,7 @@ finding "permission before granting: $(adb shell appops get $PKG REQUEST_INSTALL
 
 # 4. without the permission: refused before Android's installer is involved
 launch --es rbsb.select update-test_0.1.2-dev_good.apk
-tap confirm-no-permission '^Install$' || bad "our confirmation screen didn't appear"
+our_install confirm-no-permission || bad "our Install button didn't respond"
 sleep 4
 wlog | grep -q "INSTALL blocked: 'install unknown apps' not allowed" && ok "without permission: blocked, nothing installed" || bad "without permission: not blocked"
 [ "$(ver)" = "0.1.1-dev+debug" ] && ok "still 0.1.1-dev" || bad "version changed to $(ver)"
@@ -75,7 +85,7 @@ wlog | grep -q "INSTALL blocked: 'install unknown apps' not allowed" && ok "with
 # 5. permission granted (as rbsb-update-test.sh --allow would); then CANCEL Android's confirmation
 adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
 launch --es rbsb.select update-test_0.1.2-dev_good.apk
-tap confirm-1 '^Install$' || bad "our confirmation screen didn't appear (2)"
+our_install confirm-1 || bad "our Install button didn't respond (2)"
 sleep 6
 dump system-confirm-1; echo "Android's confirmation screen:"; python3 "$HERE/uitap.py" "$OUT/system-confirm-1.xml" --list
 adb shell input swipe 216 330 216 110 300; sleep 2; dump system-confirm-1-scrolled; echo "...after scrolling down:"; python3 "$HERE/uitap.py" "$OUT/system-confirm-1-scrolled.xml" --list
@@ -89,12 +99,12 @@ else bad "no Cancel button found on Android's confirmation screen"; adb shell in
 
 # 6. accept: the update installs and the data is kept
 launch --es rbsb.select update-test_0.1.2-dev_good.apk
-tap confirm-2 '^Install$' || bad "our confirmation screen didn't appear (3)"
+our_install confirm-2 || bad "our Install button didn't respond (3)"
 sleep 6
 if tap system-confirm-2 '(install|update|ok|confirm|yes|.*:id/(button1|ok.*|install.*|positive.*|confirm.*))'; then
   for _ in $(seq 1 15); do [ "$(ver)" = "0.1.2-dev+debug" ] && break; sleep 3; done
   [ "$(ver)" = "0.1.2-dev+debug" ] && ok "updated to 0.1.2-dev through Android's installer" || bad "not updated ($(ver))"
-else bad "no Install/Update button found on Android's confirmation screen"; fi
+else bad "no Install/Update button found on Android's confirmation screen"; python3 "$HERE/uitap.py" "$OUT/system-confirm-2-0.xml" --list 2>/dev/null | head -10; fi
 launch
 M2=$(wlog | sed -n 's/.*LAUNCH 0\.1\.2-dev.* marker=\(M-[0-9a-f]*\).*/\1/p' | head -1)
 [ -n "$M2" ] && [ "$M2" = "$M1" ] && ok "data kept: marker $M2 survived the update" || bad "data marker changed or missing ($M1 -> ${M2:-none})"
