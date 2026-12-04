@@ -26,6 +26,7 @@ def main():
     for n, b in nodes(path):
         for label in (n.get("text", ""), n.get("content-desc", ""), n.get("resource-id", "")):
             if label and rx.fullmatch(label.strip()):
+                print(f"  (tapping {label!r} at {b})", file=sys.stderr)
                 print((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
                 return 0
     return 1

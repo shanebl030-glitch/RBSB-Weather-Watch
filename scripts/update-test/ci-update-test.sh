@@ -98,11 +98,19 @@ if tap system-confirm-1b '(cancel|no|don.t install|not now|.*:id/(button2|cancel
 else bad "no Cancel button found on Android's confirmation screen"; adb shell input keyevent KEYCODE_BACK; sleep 3; fi
 
 # 6. accept: the update installs and the data is kept
+adb logcat -c
 launch --es rbsb.select update-test_0.1.2-dev_good.apk
 our_install confirm-2 || bad "our Install button didn't respond (3)"
 sleep 6
 if tap system-confirm-2 '(install|update|ok|confirm|yes|.*:id/(button1|ok.*|install.*|positive.*|confirm.*))'; then
-  for _ in $(seq 1 15); do [ "$(ver)" = "0.1.2-dev+debug" ] && break; sleep 3; done
+  for n in $(seq 1 12); do
+    [ "$(ver)" = "0.1.2-dev+debug" ] && break
+    sleep 5; dump after-accept-$n >/dev/null 2>&1
+    echo "  after accepting, ${n}x5 s: top=$(adb shell dumpsys activity activities | tr -d '\r' | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -oE '[a-z0-9.]+/[A-Za-z0-9.$]+' | head -1)"
+    python3 "$HERE/uitap.py" "$OUT/after-accept-$n.xml" --list 2>/dev/null | head -5
+  done
+  echo "--- Android's installer log (logcat)"
+  adb logcat -d | grep -iE "PackageInstaller|PackageManager|InstallInstalling|InstallStart|rbsbweather|installd" | tail -60 | sed 's/^/    /' 
   [ "$(ver)" = "0.1.2-dev+debug" ] && ok "updated to 0.1.2-dev through Android's installer" || bad "not updated ($(ver))"
 else bad "no Install/Update button found on Android's confirmation screen"; python3 "$HERE/uitap.py" "$OUT/system-confirm-2-0.xml" --list 2>/dev/null | head -10; fi
 launch
