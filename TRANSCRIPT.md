@@ -268,3 +268,9 @@ Shane approved Phases A to D with conditions:
 **Phase A done:** installer 1.0.1 (connect first, Install now after Check, Diagnose in the menu and the .deb), 24 scenarios, the real-window walkthrough, upgrade and fallback tested; SM-R950 confirmed as 432 × 432 px and the emulators corrected; checklist rewritten.
 
 Created By Shane BlackbuRn
+
+## 4 Dec 2026 (18:49): installer 1.0.1 on the real watch
+
+Shane installed installer 1.0.1 and reported "That worked perfectly" on his Galaxy Watch6 Classic (SM-R950). The rest of the real-watch checklist (sections 2–7) is still to do.
+
+Created By Shane BlackbuRn
