@@ -13,7 +13,9 @@
 set -u
 PKG=io.github.shanebl030glitch.rbsbweather.dev
 HERE="$(cd "$(dirname "$0")" && pwd)"
-KIT="${RBSB_KIT:-$HERE/update-test}"
+# The test files: a folder "update-test" next to this script, or (downloaded one by one) the
+# update-test_* files in the same folder as this script. Only update-test_* files are ever copied.
+if [ -n "${RBSB_KIT:-}" ]; then KIT="$RBSB_KIT"; elif [ -d "$HERE/update-test" ]; then KIT="$HERE/update-test"; else KIT="$HERE"; fi
 LOGOUT="${RBSB_LOGOUT:-$HOME/rbsb-update-test-log.txt}"
 GUI=0
 if [ "${RBSB_NOGUI:-}" != 1 ] && command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then GUI=1; fi
@@ -58,12 +60,13 @@ esac
 case "$ver" in 0.1.1-dev*) ;; *) fail "The watch has RBSB-Weather Watch ${ver:-(not installed)}, not the update-test build 0.1.1-dev.
 
 Install rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk with the RBSB-Weather Watch Installer first." ;; esac
-[ -d "$KIT" ] || fail "The folder 'update-test' isn't next to this script ($KIT)."
+ls "$KIT"/update-test_*.apk >/dev/null 2>&1 || fail "No update-test_*.apk files next to this script ($KIT). Put them in the same folder as rbsb-update-test.sh."
+[ -f "$KIT/KIT-SHA256SUMS" ] || fail "KIT-SHA256SUMS is missing. Download it into the same folder as the test files."
 ( cd "$KIT" && sha256sum --quiet -c KIT-SHA256SUMS ) || fail "The downloaded test files don't match KIT-SHA256SUMS. Download them again."
 A shell run-as "$PKG" true 2>/dev/null || fail "The test app isn't a debug build, so its private folder can't be reached."
 A shell rm -rf /data/local/tmp/rbsb-ut; A shell mkdir -p /data/local/tmp/rbsb-ut
 n=0
-for f in "$KIT"/*.apk "$KIT"/*.sha256; do
+for f in "$KIT"/update-test_*.apk "$KIT"/update-test_*.apk.sha256; do
   [ -f "$f" ] || continue
   echo "copying $(basename "$f")..."; A push "$f" /data/local/tmp/rbsb-ut/ >/dev/null || fail "Copying $(basename "$f") failed. Keep the watch awake and close to the router, and try again."
   n=$((n+1))
