@@ -91,7 +91,7 @@ dump system-confirm-1; echo "Android's confirmation screen:"; python3 "$HERE/uit
 adb shell input swipe 216 330 216 110 300; sleep 2; dump system-confirm-1-scrolled; echo "...after scrolling down:"; python3 "$HERE/uitap.py" "$OUT/system-confirm-1-scrolled.xml" --list
 adb shell input swipe 216 110 216 330 300; sleep 2
 wlog | grep -q "RESULT waiting for the user's confirmation" && ok "Android asked the user to confirm" || bad "Android didn't ask for confirmation"
-if tap system-confirm-1b '(cancel|no|don.t install|not now|.*:id/(button2|cancel.*|negative.*))'; then
+if tap system-confirm-1b '(cancel|no|don.t install|not now|android:id/button2)'; then
   sleep 6
   wlog | grep -q "RESULT CANCELLED" && ok "cancelled by the user: nothing installed" || bad "cancel not reported"
   [ "$(ver)" = "0.1.1-dev+debug" ] && ok "still 0.1.1-dev after cancelling" || bad "changed after cancel: $(ver)"
@@ -102,7 +102,7 @@ adb logcat -c
 launch --es rbsb.select update-test_0.1.2-dev_good.apk
 our_install confirm-2 || bad "our Install button didn't respond (3)"
 sleep 6
-if tap system-confirm-2 '(install|update|ok|confirm|yes|.*:id/(button1|ok.*|install.*|positive.*|confirm.*))'; then
+if tap system-confirm-2 '(install|update|ok|confirm|yes|android:id/button1)'; then
   for n in $(seq 1 12); do
     [ "$(ver)" = "0.1.2-dev+debug" ] && break
     sleep 5; dump after-accept-$n >/dev/null 2>&1
