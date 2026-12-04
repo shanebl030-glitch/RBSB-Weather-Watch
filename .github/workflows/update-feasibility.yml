@@ -1,0 +1,123 @@
+# Phase B: can the watch app install a verified update of itself? (test-only branch, never released)
+# Builds the 0.1.1-dev test build and the six test update files, runs the update checks' unit tests,
+# then runs the whole flow with Android's real installer on Wear OS 4 and Wear OS 6 emulators.
+# Created By Shane BlackbuRn
+name: Update feasibility
+
+on:
+  push:
+    branches: ["claude/update-feasibility"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    name: Build the test build and test files
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Update checks (unit tests)
+        run: ./gradlew --no-daemon :wear:testDebugUnitTest --tests '*UpdateChecksTest*' --tests '*AboutInfoTest*'
+      - name: Build 0.1.1 (test build), 0.1.2, 0.1.0 and a different app
+        run: |
+          set -e; mkdir -p out
+          A=wear/build/outputs/apk/debug/wear-debug.apk
+          ./gradlew --no-daemon -q :wear:assembleDebug;                                cp $A out/test-build.apk
+          ./gradlew --no-daemon -q :wear:assembleDebug -PrbsbPatch=2;                  cp $A out/good.apk
+          ./gradlew --no-daemon -q :wear:assembleDebug -PrbsbPatch=0;                  cp $A out/older.apk
+          ./gradlew --no-daemon -q :wear:assembleDebug -PrbsbPatch=2 -PrbsbOtherPackage; cp $A out/other-app.apk
+      - name: Make the kit (other key, bad and missing checksums)
+        run: |
+          set -e
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          keytool -genkeypair -keystore other.jks -storepass otherkey -keypass otherkey -alias other -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Not the RBSB key" > /dev/null 2>&1
+          "$BT/apksigner" sign --ks other.jks --ks-pass pass:otherkey --out out/other-key.apk out/good.apk
+          K=kit; F=$K/update-test-full; W=$K/update-test; mkdir -p "$F" "$W"
+          cp out/test-build.apk "$K/rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk"
+          (cd "$K" && sha256sum rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk > SHA256SUMS)
+          cp out/good.apk       "$F/update-test_0.1.2-dev_good.apk"
+          cp out/good.apk       "$F/update-test_0.1.2-dev_bad-checksum.apk"
+          cp out/good.apk       "$F/update-test_0.1.2-dev_no-checksum.apk"
+          cp out/other-key.apk  "$F/update-test_0.1.2-dev_other-key.apk"
+          cp out/older.apk      "$F/update-test_0.1.0-dev_older.apk"
+          cp out/other-app.apk  "$F/update-test_0.1.2-dev_other-app.apk"
+          cd "$F"
+          for f in good other-key other-app; do sha256sum "update-test_0.1.2-dev_$f.apk" > "update-test_0.1.2-dev_$f.apk.sha256"; done
+          sha256sum update-test_0.1.0-dev_older.apk > update-test_0.1.0-dev_older.apk.sha256
+          printf '%s  update-test_0.1.2-dev_bad-checksum.apk\n' "$(printf '0%.0s' $(seq 64))" > update-test_0.1.2-dev_bad-checksum.apk.sha256
+          sha256sum ./*.apk ./*.sha256 | sed 's#  \./#  #' > KIT-SHA256SUMS
+          cd - > /dev/null
+          # Shane's watch kit: the good file, a wrong checksum and a different key (smaller to copy over Wi-Fi)
+          for f in update-test_0.1.2-dev_good update-test_0.1.2-dev_bad-checksum update-test_0.1.2-dev_other-key; do cp "$F/$f.apk" "$F/$f.apk.sha256" "$W/"; done
+          (cd "$W" && sha256sum ./*.apk ./*.sha256 | sed 's#  \./#  #' > KIT-SHA256SUMS)
+          cp scripts/update-test/rbsb-update-test.sh "$K/"
+          echo "--- signing certificates"; for a in out/good.apk out/other-key.apk; do echo "$a"; "$BT/apksigner" verify --print-certs "$a" | grep -E "SHA-256 digest"; done
+          echo "--- versions"; for a in out/*.apk; do echo "$a: $("$BT/aapt2" dump badging "$a" | head -1)"; done
+          echo "--- kit"; (cd "$K" && find . -type f | sort | xargs sha256sum)
+      - uses: actions/upload-artifact@v4
+        with: { name: update-test-kit, path: kit, retention-days: 7 }
+
+  emulator:
+    name: Real installer, ${{ matrix.label }}
+    needs: kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: "Wear OS 4 (API 33)", api: "33" }
+          - { label: "Wear OS 6 (API 36)", api: "36" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: update-test-kit, path: kit }
+      - name: SDK packages
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          { "$SDK" --list 2>/dev/null; "$SDK" --list --channel=3 2>/dev/null; } \
+            | grep -oE "system-images;android-[0-9]+(\.[0-9]+)?(-[a-z0-9]+)?;[a-z0-9_-]*wear[a-z0-9_-]*;x86_64" | sort -u > wear-images.txt
+          IMG=$(grep -m1 -E "^system-images;android-${{ matrix.api }}(\.[0-9]+)?;" wear-images.txt || true)
+          [ -n "$IMG" ] || { echo "NO WEAR OS IMAGE for API ${{ matrix.api }}"; exit 1; }
+          echo "IMG=$IMG" >> "$GITHUB_ENV"; echo "Using $IMG"
+          CH=""; "$SDK" --list 2>/dev/null | grep -q "$IMG" || CH="--channel=3"
+          yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Create the watch emulator (432 px, like the SM-R950)
+        run: |
+          AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; mkdir -p "$ANDROID_AVD_HOME"
+          DEV=$("$AVDM" list device -c | grep -m1 -i "wearos_large_round" || "$AVDM" list device -c | grep -m1 -i round)
+          echo no | "$AVDM" create avd -n watch -k "$IMG" -d "$DEV" --force
+          CFG="$ANDROID_AVD_HOME/watch.avd/config.ini"
+          sed -i '/^hw.lcd.width/d;/^hw.lcd.height/d;/^hw.lcd.density/d;/^hw.ramSize/d' "$CFG"
+          printf 'hw.lcd.width=432\nhw.lcd.height=432\nhw.lcd.density=320\nhw.ramSize=2048\n' >> "$CFG"
+      - name: Boot, then run the update test
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
+          export ADB_VENDOR_KEYS="$HOME/.android/adbkey"; adb kill-server || true; adb start-server
+          emulator -avd watch -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > emulator.log 2>&1 &
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; echo "did not boot"; exit 1; }
+          sleep 45
+          adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
+          adb shell svc power stayon true; adb shell input keyevent KEYCODE_WAKEUP
+          OUT=$RUNNER_TEMP/evidence bash scripts/update-test/ci-update-test.sh kit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "update-test-evidence-api${{ matrix.api }}", path: "${{ runner.temp }}/evidence", retention-days: 7 }

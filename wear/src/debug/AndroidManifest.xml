@@ -4,7 +4,25 @@
      (Stage 3 decision D6 safeguard). Release builds never contain it. Created By Shane BlackbuRn -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Phase B feasibility test only (branch claude/update-feasibility, never released or merged):
+         lets the test screen hand a verified update to Android's installer, which still asks the
+         user to confirm. Approved by Shane on 4 Dec 2026 for testing only. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application>
+        <activity
+            android:name=".updatetest.UpdateTestActivity"
+            android:exported="true"
+            android:label="RBSB update test"
+            android:taskAffinity="io.github.shanebl030glitch.rbsbweather.updatetest">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".updatetest.InstallResultReceiver"
+            android:exported="false" />
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="false"

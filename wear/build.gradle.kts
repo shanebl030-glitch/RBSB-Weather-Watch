@@ -16,8 +16,11 @@ android {
         targetSdk = 36                  // Wear OS 6 / Android 16 behaviour (see docs/SDK_LEVELS.md)
         // Watch version codes live in their own range so they can never be confused with the
         // phone app's (14 for 0.7.2): 1_000_000 + major*10_000 + minor*100 + patch.
-        versionCode = 1_000_100
-        versionName = "0.1.0-dev"
+        // Phase B feasibility test: this branch builds 0.1.1-dev; -PrbsbPatch=N builds the test
+        // update files (0.1.2-dev, and 0.1.0-dev as an "older" file).
+        val patch = (project.findProperty("rbsbPatch") as String?)?.toInt() ?: 1
+        versionCode = 1_000_100 + patch
+        versionName = "0.1.$patch-dev"
         // On-device tests on the emulators (Moon parity and memory; Data Layer from Stage 3).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -36,7 +39,8 @@ android {
     buildTypes {
         getByName("debug") {
             // Development builds install beside the real app: ...rbsbweather.dev
-            applicationIdSuffix = ".dev"
+            // -PrbsbOtherPackage builds a "different app" test file for the Phase B checks.
+            applicationIdSuffix = if (project.hasProperty("rbsbOtherPackage")) ".devother" else ".dev"
             versionNameSuffix = "+debug"
             signingConfig = signingConfigs.getByName("sharedDebug")
         }
