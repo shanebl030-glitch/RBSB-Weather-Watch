@@ -56,7 +56,7 @@ It must say `rbsb-weather-watch_0.1.0-dev_debug.apk: OK`. If it says FAILED, the
 1. On the watch: **Settings → About watch → Software** (on some models **Software information**).
 2. Tap **Software version** five times. A message says developer mode is on.
 3. Go back to **Settings**. Near the bottom is a new **Developer options** menu. Open it.
-4. Turn on **ADB debugging** (tap the tick to confirm).
+4. Turn on **ADB debugging** (tap the tick to confirm), and **Turn off automatic Wi-Fi** (Samsung's guide asks for this; without it the watch drops Wi-Fi and Wireless debugging switches off).
 5. Make sure the watch is on your Wi-Fi: **Settings → Connections → Wi-Fi** (the same network as the computer).
 6. Back in **Developer options**, turn on **Wireless debugging**. If the watch asks, choose **Always allow on this network**, then **Allow**.
 

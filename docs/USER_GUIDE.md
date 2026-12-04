@@ -69,7 +69,7 @@ Development builds are only for testing. They install as a separate app (`...rbs
 
 **The easy way (recommended): the RBSB-Weather Watch Installer for Linux Mint.** A free program with windows and buttons, no typing of commands. It finds the watch on your Wi-Fi, pairs with it, checks the APK's checksum, installs or updates the app, opens it on the watch, and explains any problem in plain English. Install `rbsb-watch-installer_1.0.0_all.deb` (double-click it), then open **RBSB-Weather Watch Installer** from the Menu. Full guide: `installer/linux/INSTALLER_GUIDE.md`.
 
-On the watch, once only: **Settings → About watch → Software information**, tap **Software version** several times; then **Settings → Developer options**: turn on **ADB debugging** and **Wireless debugging**. The installer shows these steps too, and tells you when to tap **Pair new device**.
+On the watch, once only: **Settings → About watch → Software information**, tap **Software version** several times; then **Settings → Developer options**: turn on **ADB debugging**, **Turn off automatic Wi-Fi** and **Wireless debugging**. If it can't connect, `rbsb-watch-diagnose` finds where the connection fails. The installer shows these steps too, and tells you when to tap **Pair new device**.
 
 The installer can also check the connection, remove the app, and turn Wireless debugging off again when you've finished.
 

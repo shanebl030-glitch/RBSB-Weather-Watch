@@ -4,6 +4,16 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Linux Mint installer: proven on a real watch, and a connection diagnostic (4 Dec 2026, not merged)
+
+- **First real-watch install succeeded** on Shane's Galaxy Watch6 Classic 43 mm (SM-R950) with installer 1.0.0: **Check the connection to the watch** (following the windows, pairing), then **Install or update RBSB-Weather Watch**. The beta runs on the watch. A free install, without Google Play. Earlier attempts that evening failed with `failed to connect` and `Failed: Unable to start pairing client`.
+- Investigation: with Linux Mint 22's adb (34.0.4-debian), `Unable to start pairing client` means adb couldn't open a network connection to the pairing port at all (reproduced: a closed port gives exactly that; an answering port gives a pairing handshake instead). So it was a network/watch-state failure, not an adb or pairing incompatibility. Check and Install use the same connection code, so the success came from the watch's state at that moment (fresh ports, Wi-Fi up), not from the menu order.
+- Samsung's Galaxy Watch guide asks for **Developer options → Turn off automatic Wi-Fi**; without it the watch can drop Wi-Fi and Wireless debugging switches itself off. Added to the installer's on-watch steps, INSTALLER_GUIDE.md, BETA_INSTALL.md and the user guide.
+- New `installer/linux/rbsb-watch-diagnose` (not yet in the .deb): a terminal diagnostic that tests adb, this computer's network (VPN, interface), mDNS announcements, whether the watch's address is on the same network (route, ping, neighbour table), whether its ports answer (open / refused / timeout), then adb pair and connect, and says where it fails. Saves `~/rbsb-watch-diagnosis.txt` without the pairing code. Tested here for: ports answering, ports refused, a different network and a bad address; a router silently blocking devices could not be recreated here.
+- `docs/REAL_WATCH_CHECKLIST.md` updated for the SM-R950 and the graphical installer.
+
+Created By Shane BlackbuRn
+
 ## Linux Mint installer 1.0.0 (branch `claude/watch-installer`, not merged)
 
 Approved by Shane on 4 Dec 2026 as step 1 of the Stage 3 completion plan: a free, simple graphical installer, so the Watch can be installed without Google Play and without the command-line problems of the first beta attempt. Nothing in the watch app changed.

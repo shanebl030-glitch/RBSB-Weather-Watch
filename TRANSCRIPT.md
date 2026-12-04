@@ -246,3 +246,13 @@ His devices: Galaxy Watch6 Classic 43 mm (SM-R950), Galaxy A22, Linux Mint. The 
 - Honest limit: wireless pairing needs his real watch.
 
 Created By Shane BlackbuRn
+
+## 4 Dec 2026 (evening): the first real-watch install
+
+17:50 Shane reported the installer failing: `adb connect` "failed to connect" and `adb pair` "Failed: Unable to start pairing client", with Wi-Fi, Developer mode, ADB debugging and Wireless debugging on, and Bluetooth tried off. He asked for the underlying cause and a diagnostic, not a repackage.
+
+Found: in Mint 22's adb that pairing message means no network connection could be made to the port (reproduced here). Samsung's guide also requires "Turn off automatic Wi-Fi", which the installer's steps had left out. Wrote `rbsb-watch-diagnose`, a layer-by-layer connection diagnostic.
+
+18:00 Shane installed it successfully: **Check the connection to the watch**, followed the windows, then **Install or update RBSB-Weather Watch**. RBSB-Weather runs on his Galaxy Watch6 Classic (SM-R950). He asked for the procedure to be documented, whether the check should run automatically before installing, and the real-watch checklist. Stage 3 merge and Android 0.8.0 stay on hold until his testing and approval.
+
+Created By Shane BlackbuRn

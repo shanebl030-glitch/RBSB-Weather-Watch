@@ -35,8 +35,12 @@ and is the file you were sent.
    as your computer. Use your home network, not a guest network.
 2. **Developer mode:** Settings → About watch → Software information. Tap **Software version**
    several times, until "Developer mode turned on" appears.
-3. **Wireless debugging:** Settings → Developer options. Turn on **ADB debugging**, then
-   **Wireless debugging**. Allow it on this network if the watch asks.
+3. **Wireless debugging:** Settings → Developer options. Turn on **ADB debugging** and
+   **Turn off automatic Wi-Fi** (Samsung's guide asks for this: without it the watch drops Wi-Fi
+   and Wireless debugging switches itself off), then **Wireless debugging**. Tap
+   **Always allow on this network** if the watch asks.
+
+If the installer can't connect, run the connection diagnostic (section 6 below).
 
 ## 4. Install
 
@@ -56,7 +60,15 @@ and is the file you were sent.
 installer. It usually finds the watch by itself, with no address or code needed. Updates keep the
 watch app's settings.
 
-## If something goes wrong
+### Proven on a real watch (4 Dec 2026)
+
+Installed on a Galaxy Watch6 Classic 43 mm (SM-R950) from Linux Mint with this order:
+1. **Check the connection to the watch**: follow the windows (pair with the 6-digit code the first time).
+2. **Install or update RBSB-Weather Watch**: confirm, wait about a minute.
+
+Pairing is remembered, so after the first time step 1 is optional.
+
+## 5. If something goes wrong
 
 The installer explains each problem and what to do. The usual ones:
 
@@ -71,6 +83,10 @@ The installer explains each problem and what to do. The usual ones:
 
 Every step is written to a log on your computer: choose **Show the log** in the menu. If you need
 help, send it to Claude. It contains no passwords, and nothing is uploaded anywhere.
+
+## 6. If it can't connect: the connection diagnostic
+
+Open a Terminal and run `bash ~/Downloads/rbsb-watch-diagnose` (or `rbsb-watch-diagnose` once the installer package includes it). It tests each step in turn: adb on this computer, this computer's network, whether the watch announces itself, whether the watch's address is on the same network, whether its ports answer, then adb itself. It ends with **WHERE IT FAILS** and what to do, and saves the report to `~/rbsb-watch-diagnosis.txt` (without the pairing code). It changes nothing.
 
 ## Safety
 

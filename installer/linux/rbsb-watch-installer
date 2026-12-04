@@ -205,7 +205,7 @@ watch_steps() {
 
 2.  Settings > About watch > Software information: tap 'Software version' several times, until 'Developer mode turned on' appears.
 
-3.  Settings > Developer options: turn on 'ADB debugging', then 'Wireless debugging'. Allow it on this network if the watch asks.
+3.  Settings > Developer options: turn on 'ADB debugging' and 'Turn off automatic Wi-Fi' (without it the watch drops Wi-Fi and Wireless debugging switches off), then 'Wireless debugging'. Tap 'Always allow on this network' if the watch asks.
 
 Keep the watch near the router, with its screen awake, while installing.
 
