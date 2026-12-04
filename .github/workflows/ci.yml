@@ -134,7 +134,9 @@ jobs:
           echo "== Debug APK: $DBG"
           "$AAPT" dump badging "$DBG" | head -3 | tee badging.txt
           grep -q "package: name='io.github.shanebl030glitch.rbsbweather.dev'" badging.txt || { echo "Debug package is not ...rbsbweather.dev"; exit 1; }
-          grep -q "versionCode='1000100'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
+          # Phase B test branch builds 0.1.1-dev (1000101); everywhere else 0.1.0-dev (1000100).
+          if [ "${GITHUB_REF_NAME}" = claude/update-feasibility ]; then WANT=1000101; else WANT=1000100; fi
+          grep -q "versionCode='$WANT'" badging.txt || { echo "Unexpected versionCode (want $WANT)"; exit 1; }
           grep -q "minSdkVersion:'33'" <("$AAPT" dump badging "$DBG") || { echo "minSdk is not 33"; exit 1; }
           grep -q "targetSdkVersion:'36'" <("$AAPT" dump badging "$DBG") || { echo "targetSdk is not 36"; exit 1; }
           "$AS" verify --print-certs "$DBG" | tee dbg-signer.txt
@@ -173,7 +175,7 @@ jobs:
           for APK in "$DBG" "$REL"; do
             PKGNAME=$("$AAPT" dump badging "$APK" | head -1 | sed -E "s/^package: name='([^']+)'.*/\1/")
             "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
-            python3 scripts/check-manifest.py manifest.txt "$PKGNAME"
+            RBSB_UPDATE_TEST=$([ "${GITHUB_REF_NAME}" = claude/update-feasibility ] && echo 1 || echo 0) python3 scripts/check-manifest.py manifest.txt "$PKGNAME"
           done
 
           echo "== Release APK: $REL"

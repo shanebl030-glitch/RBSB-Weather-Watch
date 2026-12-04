@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find a node in a uiautomator dump by its text or content-desc (case-insensitive full match of a
+"""Find a node in a uiautomator dump by its text, content-desc or resource-id (case-insensitive full match of a
 regular expression) and print the centre "x y" of it; exit 1 if none. --list prints every labelled
 node (evidence for the report). Created By Shane BlackbuRn"""
 import re
@@ -18,13 +18,13 @@ def main():
     path, pattern = sys.argv[1], sys.argv[2]
     if pattern == "--list":
         for n, b in nodes(path):
-            t, d = n.get("text", ""), n.get("content-desc", "")
-            if t or d:
-                print(f"  [{n.get('package','')}] text={t!r} desc={d!r} clickable={n.get('clickable')} bounds={b}")
+            t, d, r = n.get("text", ""), n.get("content-desc", ""), n.get("resource-id", "")
+            if t or d or n.get("clickable") == "true":
+                print(f"  [{n.get('package','')}] text={t!r} desc={d!r} id={r!r} clickable={n.get('clickable')} bounds={b}")
         return 0
     rx = re.compile(pattern, re.I)
     for n, b in nodes(path):
-        for label in (n.get("text", ""), n.get("content-desc", "")):
+        for label in (n.get("text", ""), n.get("content-desc", ""), n.get("resource-id", "")):
             if label and rx.fullmatch(label.strip()):
                 print((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
                 return 0

@@ -6,6 +6,7 @@ the ones listed below with their reasons.
 Usage: check-manifest.py XMLTREE.txt PACKAGE      Created By Shane BlackbuRn
 """
 import re
+import os
 import sys
 
 ANDROID = "http://schemas.android.com/apk/res/android:"
@@ -45,6 +46,11 @@ def children(els, k):
 def main(path, pkg):
     els = parse(path)
     allowed_perms = {pkg + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+    # Phase B feasibility test only: the debug build on branch claude/update-feasibility may ask to
+    # install updates and export its launcher test screen. Never the release build, never elsewhere.
+    update_test = os.environ.get("RBSB_UPDATE_TEST") == "1" and pkg.endswith(".dev")
+    if update_test:
+        allowed_perms.add("android.permission.REQUEST_INSTALL_PACKAGES")
     perms = [a.get("android:name") for _, t, a, _ in els if t in ("uses-permission", "uses-permission-sdk-23")]
     print(f"{pkg}: requests {perms or 'no permissions'}")
     bad = [p for p in perms if p not in allowed_perms]
@@ -70,6 +76,8 @@ def main(path, pkg):
     for name, perm, actions, datas in exported:
         if name == base + ".MainActivity" and actions == ["android.intent.action.MAIN"]:
             ok_components.append(name); continue
+        if update_test and name == base + ".updatetest.UpdateTestActivity" and actions == ["android.intent.action.MAIN"]:
+            ok_components.append(name + " (Phase B test only)"); continue
         if name == base + ".datalayer.RbsbListenerService":
             good = actions == ["com.google.android.gms.wearable.DATA_CHANGED"] and datas and all(
                 dd.get("android:pathPrefix") == "/rbsb/v1/" and dd.get("android:scheme") == "wear" for dd in datas)

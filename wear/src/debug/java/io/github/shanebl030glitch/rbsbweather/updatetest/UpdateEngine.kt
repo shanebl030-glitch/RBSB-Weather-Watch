@@ -53,15 +53,29 @@ fun sha256(f: File): String = runCatching {
     md.digest().joinToString("") { "%02x".format(it) }
 }.getOrDefault("")
 
+private fun hex(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+/** Which way the last signature was read ("signingInfo", "signatures (fallback)" or "none"), for the log. */
+var lastSignatureMethod = ""
+
+@Suppress("DEPRECATION")
 private fun digests(info: PackageInfo?): Set<String>? {
-    val si = info?.signingInfo ?: return null
-    val certs = if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory?.takeLast(1)?.toTypedArray()
-    return certs?.map { c -> MessageDigest.getInstance("SHA-256").digest(c.toByteArray()).joinToString("") { "%02x".format(it) } }?.toSet()
+    val si = info?.signingInfo
+    if (si != null) {
+        val certs = if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory?.takeLast(1)?.toTypedArray()
+        if (!certs.isNullOrEmpty()) { lastSignatureMethod = "signingInfo"; return certs.map { hex(it.toByteArray()) }.toSet() }
+    }
+    // Android 13 (Wear OS 4) can leave signingInfo empty for an APK file that isn't installed;
+    // the older signatures field still carries the signing certificate there.
+    val old = info?.signatures
+    if (!old.isNullOrEmpty()) { lastSignatureMethod = "signatures (fallback)"; return old.map { hex(it.toByteArray()) }.toSet() }
+    lastSignatureMethod = "none"
+    return null
 }
 
 @Suppress("DEPRECATION")
 private fun pkgInfo(pm: PackageManager, name: String?, archive: String?): PackageInfo? = runCatching {
-    val flags = PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+    val flags = PackageManager.GET_SIGNING_CERTIFICATES.toLong() or (if (archive != null) PackageManager.GET_SIGNATURES.toLong() else 0L)
     if (archive != null) pm.getPackageArchiveInfo(archive, PackageManager.PackageInfoFlags.of(flags))
     else pm.getPackageInfo(name!!, PackageManager.PackageInfoFlags.of(flags))
 }.getOrNull()
@@ -88,8 +102,9 @@ object UpdateEngine {
                 packageName = info?.packageName, versionCode = info?.longVersionCode, versionName = info?.versionName,
                 signerDigests = digests(info),
             )
+            val method = lastSignatureMethod
             val r = UpdateChecks.verify(c, inst)
-            UpdateLog.add(ctx, "CHECK ${f.name}: " + r.joinToString("; ") { "${it.check}=${if (it.ok) "ok" else "FAIL"} (${it.detail})" } + " => " + if (UpdateChecks.allPassed(r)) "INSTALL OFFERED" else "REFUSED")
+            UpdateLog.add(ctx, "CHECK ${f.name} [signature read via $method]: " + r.joinToString("; ") { "${it.check}=${if (it.ok) "ok" else "FAIL"} (${it.detail})" } + " => " + if (UpdateChecks.allPassed(r)) "INSTALL OFFERED" else "REFUSED")
             Found(f, c, r)
         }
     }

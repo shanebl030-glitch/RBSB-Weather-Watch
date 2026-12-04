@@ -20,13 +20,19 @@ dump() {   # $1 name -> $OUT/$1.xml
     sleep 2
   done; return 1
 }
-tap() {   # $1 dump name, $2 label regex -> taps it; 1 if not found
-  local xy; dump "$1" || return 1
-  xy=$(python3 "$HERE/uitap.py" "$OUT/$1.xml" "$2") || return 1
-  # shellcheck disable=SC2086
-  adb shell input tap $xy; return 0
+tap() {   # $1 dump name, $2 regex for the label or resource id -> taps it (scrolling down up to 3 times); 1 if not found
+  local xy n
+  for n in 0 1 2 3; do
+    dump "$1-$n" || return 1
+    if xy=$(python3 "$HERE/uitap.py" "$OUT/$1-$n.xml" "$2"); then
+      # shellcheck disable=SC2086
+      adb shell input tap $xy; return 0
+    fi
+    adb shell input swipe 216 330 216 110 300; sleep 2   # scroll: buttons can be below the fold on a round 432 px screen
+  done
+  return 1
 }
-failed_checks() { wlog | grep "CHECK $1:" | tail -1 | grep -oE "[A-Z_]+=FAIL" | sed 's/=FAIL//' | sort | tr '\n' ' ' | sed 's/ $//'; }
+failed_checks() { wlog | grep "CHECK $1 " | tail -1 | grep -oE "[A-Z_]+=FAIL" | sed 's/=FAIL//' | sort | tr '\n' ' ' | sed 's/ $//'; }
 
 echo "Wear OS: API $(adb shell getprop ro.build.version.sdk | tr -d '\r'), $(adb shell getprop ro.product.model | tr -d '\r')"
 adb uninstall $PKG >/dev/null 2>&1
@@ -43,9 +49,10 @@ RBSB_NOGUI=1 RBSB_KIT="$K/update-test-full" bash "$HERE/rbsb-update-test.sh" | t
 launch
 check_file() {   # file, expected failing checks ("" = offered)
   local got; got=$(failed_checks "$1")
-  if [ -z "$2" ]; then wlog | grep "CHECK $1:" | tail -1 | grep -q "INSTALL OFFERED" && ok "$1: all checks pass, install offered" || bad "$1: not offered ($got)"
-  else [ "$got" = "$2" ] && wlog | grep "CHECK $1:" | tail -1 | grep -q REFUSED && ok "$1: refused, failed exactly: $got" || bad "$1: expected only $2 to fail, got '$got'"; fi
+  if [ -z "$2" ]; then wlog | grep "CHECK $1 " | tail -1 | grep -q "INSTALL OFFERED" && ok "$1: all checks pass, install offered" || bad "$1: not offered ($got)"
+  else [ "$got" = "$2" ] && wlog | grep "CHECK $1 " | tail -1 | grep -q REFUSED && ok "$1: refused, failed exactly: $got" || bad "$1: expected only $2 to fail, got '$got'"; fi
 }
+finding "signature read via: $(wlog | grep -o 'signature read via [^]]*' | sort -u | tr '\n' ';')"
 check_file update-test_0.1.2-dev_good.apk ""
 check_file update-test_0.1.2-dev_bad-checksum.apk CHECKSUM
 check_file update-test_0.1.2-dev_no-checksum.apk CHECKSUM
@@ -71,8 +78,10 @@ launch --es rbsb.select update-test_0.1.2-dev_good.apk
 tap confirm-1 '^Install$' || bad "our confirmation screen didn't appear (2)"
 sleep 6
 dump system-confirm-1; echo "Android's confirmation screen:"; python3 "$HERE/uitap.py" "$OUT/system-confirm-1.xml" --list
+adb shell input swipe 216 330 216 110 300; sleep 2; dump system-confirm-1-scrolled; echo "...after scrolling down:"; python3 "$HERE/uitap.py" "$OUT/system-confirm-1-scrolled.xml" --list
+adb shell input swipe 216 110 216 330 300; sleep 2
 wlog | grep -q "RESULT waiting for the user's confirmation" && ok "Android asked the user to confirm" || bad "Android didn't ask for confirmation"
-if tap system-confirm-1b '^(cancel|no|don.t install|not now)$'; then
+if tap system-confirm-1b '(cancel|no|don.t install|not now|.*:id/(button2|cancel.*|negative.*))'; then
   sleep 6
   wlog | grep -q "RESULT CANCELLED" && ok "cancelled by the user: nothing installed" || bad "cancel not reported"
   [ "$(ver)" = "0.1.1-dev+debug" ] && ok "still 0.1.1-dev after cancelling" || bad "changed after cancel: $(ver)"
@@ -82,7 +91,7 @@ else bad "no Cancel button found on Android's confirmation screen"; adb shell in
 launch --es rbsb.select update-test_0.1.2-dev_good.apk
 tap confirm-2 '^Install$' || bad "our confirmation screen didn't appear (3)"
 sleep 6
-if tap system-confirm-2 '^(install|update|ok|confirm|yes)$'; then
+if tap system-confirm-2 '(install|update|ok|confirm|yes|.*:id/(button1|ok.*|install.*|positive.*|confirm.*))'; then
   for _ in $(seq 1 15); do [ "$(ver)" = "0.1.2-dev+debug" ] && break; sleep 3; done
   [ "$(ver)" = "0.1.2-dev+debug" ] && ok "updated to 0.1.2-dev through Android's installer" || bad "not updated ($(ver))"
 else bad "no Install/Update button found on Android's confirmation screen"; fi

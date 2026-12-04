@@ -42,7 +42,7 @@ jobs:
           "$BT/apksigner" sign --ks other.jks --ks-pass pass:otherkey --out out/other-key.apk out/good.apk
           K=kit; F=$K/update-test-full; W=$K/update-test; mkdir -p "$F" "$W"
           cp out/test-build.apk "$K/rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk"
-          (cd "$K" && sha256sum rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk > SHA256SUMS)
+          (cd "$K" && sha256sum rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk > rbsb-weather-watch_0.1.1-dev-updatetest_debug.apk.sha256)
           cp out/good.apk       "$F/update-test_0.1.2-dev_good.apk"
           cp out/good.apk       "$F/update-test_0.1.2-dev_bad-checksum.apk"
           cp out/good.apk       "$F/update-test_0.1.2-dev_no-checksum.apk"
