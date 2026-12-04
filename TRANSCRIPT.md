@@ -274,3 +274,11 @@ Created By Shane BlackbuRn
 Shane installed installer 1.0.1 and reported "That worked perfectly" on his Galaxy Watch6 Classic (SM-R950). The rest of the real-watch checklist (sections 2–7) is still to do.
 
 Created By Shane BlackbuRn
+
+## 4 Dec 2026 (evening): installer 1.0.1 verified; Phase B
+
+Shane: installer 1.0.1 (Check, then Install now) worked perfectly with the original 0.1.0-dev APK; recorded in TEST_REPORT.md, checklist 8.1 and 8.2 passed (8.3 not reported). He approved continuing with Phase B.
+
+**Phase B:** a test-only branch `claude/update-feasibility`: the debug-only "RBSB update test" screen with mandatory checks (size, SHA-256, package, newer version, signing key), the app's own confirmation and then Android's, a data marker and log that survive the update, and `rbsb-update-test.sh` to copy test files. On Wear OS 4 and 6 emulators with Android's real installer, everything passed: every bad file refused for the right reason; blocked without permission; cancel changes nothing; update installs and keeps the data. Finding: the emulators have no dedicated "install unknown apps" switch. Next: the real-watch test (docs/UPDATE_FEASIBILITY.md).
+
+Created By Shane BlackbuRn

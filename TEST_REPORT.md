@@ -18,6 +18,28 @@ Code tested: `d8911ef` on `claude/stage-2-animated-sky`, the final Stage 2 code 
 
 The commit before the review fix, `40d7bb5`, also passed all six runs (pull request: Build and test `46089810618`, emulators `46089810652`, Signing gate 1 `46089810649`). This report was then updated in a documentation-only commit, which the pull request shows passing the same workflows.
 
+## Phase B: update feasibility (emulators, 4 Dec 2026, run 47283585363)
+
+Branch `claude/update-feasibility` (test only). Android's real installer on Wear OS 4 (API 33) and Wear OS 6 (API 36) emulators, 432 px.
+
+| Step | Wear OS 4 | Wear OS 6 |
+|---|---|---|
+| Good file (0.1.2-dev, same key, correct checksum): all checks pass, Install offered | PASS | PASS |
+| Wrong checksum / no checksum: refused on the checksum only | PASS | PASS |
+| Other signing key (re-signed, cert 90f29a62… instead of a9618b32…): refused on the key only | PASS | PASS |
+| Older version (0.1.0-dev): refused on the version only | PASS | PASS |
+| Different app (`.devother`): refused on the package only | PASS | PASS |
+| Install tapped without the install permission: blocked before Android's installer | PASS | PASS |
+| Permission granted: Android shows its own confirmation ("Do you want to update this app?", UPDATE / CANCEL) | PASS | PASS |
+| Cancel on Android's confirmation: nothing installed, still 0.1.1-dev | PASS | PASS |
+| Update on Android's confirmation: installed 0.1.2-dev ("RESULT SUCCESS") | PASS | PASS |
+| Data kept: the same data marker and the earlier log after the update | PASS | PASS |
+| The same file again: refused as not newer | PASS | PASS |
+
+**Finding:** on both emulator images the "install unknown apps" request opens only the main Settings app, not a dedicated switch. On a real watch this may mean the permission has to be granted through adb (`rbsb-update-test.sh --allow`); the real-watch test will show it.
+
+**Not yet tested:** the real Galaxy Watch6 Classic, and delivery from the phone over Bluetooth / the Data Layer (needs Android 0.8.0).
+
 ## Real device: Linux Mint installer (4 Dec 2026)
 
 Tested by Shane on his own devices: Linux Mint (adb 34.0.4-debian) and a Galaxy Watch6 Classic 43 mm (SM-R950), with the beta APK `rbsb-weather-watch_0.1.0-dev_debug.apk` (SHA-256 e9398e9a…218ac7).

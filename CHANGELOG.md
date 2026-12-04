@@ -4,6 +4,21 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Phase B: update feasibility test (branch `claude/update-feasibility`, test only, never merged or released)
+
+Approved by Shane on 4 Dec 2026: the watch's install-updates permission **for testing only**, with mandatory checksum, package, version and signing-key checks, the user's confirmation, data kept, and Linux Mint kept as the free fallback.
+
+- **Debug builds only:** a separate "RBSB update test" screen (its own launcher icon; the approved app design is untouched), the `REQUEST_INSTALL_PACKAGES` permission, and an install-result receiver. The release build has none of them (checked by the manifest safeguard in CI).
+- **Mandatory checks before Android's installer is involved** (`UpdateChecks`, 9 unit tests): file size, SHA-256 against its `.sha256`/SHA256SUMS, same package, newer version, same signing certificate. Every check is shown; Install is offered only when all pass. The checks run again just before installing, and the bytes written to the installer are hashed again.
+- **Two confirmations:** the app's own "Install 0.1.2-dev?" screen, then Android's own confirmation (forced with `USER_ACTION_REQUIRED`).
+- **Evidence:** a data marker made once and a log in the app's private storage, both expected to survive the update.
+- `scripts/update-test/rbsb-update-test.sh`: copies test files into the test app's private folder (via `run-as`), `--allow` (permission through adb, if the watch has no settings screen), `--collect` (the log), `--clean`.
+- Wear OS 4 (Android 13) left the signing information empty when only the newer field was requested for an uninstalled APK; asking for both fields fixed it, and the log records how the key was read.
+- CI (`update-feasibility.yml`): builds 0.1.1-dev plus six test files (good, bad checksum, no checksum, other key, older, other app) and runs the whole flow with Android's real installer on Wear OS 4 and Wear OS 6 emulators (432 px). **All passed** (run 47283585363). Making the test driver reliable took several runs: it first tapped the confirmation's question text instead of the Update button.
+- Version: this branch builds 0.1.1-dev; the test update is 0.1.2-dev. The next beta will be 0.1.3-dev or later.
+
+Created By Shane BlackbuRn
+
 ## Linux Mint installer 1.0.1 (branch `claude/watch-installer`, not merged)
 
 Phase A of the plan approved on 4 Dec 2026. Installer 1.0.0 is kept as the known-good fallback (installing its .deb goes back to it; tested).
