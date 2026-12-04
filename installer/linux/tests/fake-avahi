@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# A simulated avahi-browse: prints $FA/avahi_<service> lines in avahi's parsable format.
+svc="${*: -1}"; f="$FA/avahi_${svc//./_}"
+[ -f "$f" ] && while read -r ip port; do echo "=;wlan0;IPv4;adb-R9XX;$svc;local;watch.local;$ip;$port;\"\""; done < "$f"; exit 0

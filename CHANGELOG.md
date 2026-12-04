@@ -4,7 +4,119 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
-## 0.1.0-dev (Stage 2: animated sky, in review)
+## Stage 3 review: version 0.1.3-dev (branch `claude/watch-installer`, not merged)
+
+- Version **0.1.3-dev** (code 1000103). Shane's watch has 0.1.2-dev from the Phase B update test, and Android won't install an older version over a newer one, so the next beta from Stage 3 must be higher. The build check, the version test and the beta file names follow it.
+- `docs/STAGE3_REVIEW.md`: what the Stage 3 pull request contains, the evidence, what the real watch hasn't checked yet, and the merge proposal. Nothing is merged until Shane approves.
+
+Created By Shane BlackbuRn
+
+## Linux Mint installer 1.0.1 (branch `claude/watch-installer`, not merged)
+
+Phase A of the plan approved on 4 Dec 2026. Installer 1.0.0 is kept as the known-good fallback (installing its .deb goes back to it; tested).
+
+- **Install connects first.** One confirmation window then says "Connected to Galaxy Watch (SM-R950)", names the file and its folder, shows the checked SHA-256, and offers **Install**, **Cancel** or **Choose another file**. The separate "Install this file?" question is gone (one click fewer). A damaged APK or a missing SHA256SUMS is still refused before anything is installed.
+- **Check the connection** ends with **Install now**, which installs straight away over the same connection.
+- **Diagnose a connection problem** in the menu: opens `rbsb-watch-diagnose` in a Terminal window. The diagnostic is now in the .deb (`/usr/bin/rbsb-watch-diagnose`, with a man page); the package also depends on `python3` and `iputils-ping` for it.
+- "Nothing answers" messages now mention Samsung's **Turn off automatic Wi-Fi** and the diagnostic.
+- The log records each confirmation and its answer.
+- Tests: 24 scenarios (3 new: Check then Install now, Choose another file, Diagnose). Several existing scenarios had been passing with a leftover scripted click; corrected. The real-window walkthrough was updated and passes. Tested here: 1.0.0 → 1.0.1 upgrade with apt, the scenarios against the installed copy, then going back to 1.0.0.
+- **Emulator sizes corrected:** the SM-R950 is 1.3", 432 × 432 px (the 47 mm is 480 × 480). The Wear OS 6 rotary emulator is now 432 px, labelled for the SM-R950; the Wear OS 5 rotary one (480 px) is labelled for the 47 mm. The installer's CI emulators are now 432 px. TEST_REPORT.md has a correction note; its earlier results are unchanged.
+- `docs/REAL_WATCH_CHECKLIST.md` rewritten: every check has steps, an expected result and a result column; section 8 tests installer 1.0.1 on the watch.
+
+Created By Shane BlackbuRn
+
+## Linux Mint installer: proven on a real watch, and a connection diagnostic (4 Dec 2026, not merged)
+
+- **First real-watch install succeeded** on Shane's Galaxy Watch6 Classic 43 mm (SM-R950) with installer 1.0.0: **Check the connection to the watch** (following the windows, pairing), then **Install or update RBSB-Weather Watch**. The beta runs on the watch. A free install, without Google Play. Earlier attempts that evening failed with `failed to connect` and `Failed: Unable to start pairing client`.
+- Investigation: with Linux Mint 22's adb (34.0.4-debian), `Unable to start pairing client` means adb couldn't open a network connection to the pairing port at all (reproduced: a closed port gives exactly that; an answering port gives a pairing handshake instead). So it was a network/watch-state failure, not an adb or pairing incompatibility. Check and Install use the same connection code, so the success came from the watch's state at that moment (fresh ports, Wi-Fi up), not from the menu order.
+- Samsung's Galaxy Watch guide asks for **Developer options → Turn off automatic Wi-Fi**; without it the watch can drop Wi-Fi and Wireless debugging switches itself off. Added to the installer's on-watch steps, INSTALLER_GUIDE.md, BETA_INSTALL.md and the user guide.
+- New `installer/linux/rbsb-watch-diagnose` (not yet in the .deb): a terminal diagnostic that tests adb, this computer's network (VPN, interface), mDNS announcements, whether the watch's address is on the same network (route, ping, neighbour table), whether its ports answer (open / refused / timeout), then adb pair and connect, and says where it fails. Saves `~/rbsb-watch-diagnosis.txt` without the pairing code. Tested here for: ports answering, ports refused, a different network and a bad address; a router silently blocking devices could not be recreated here.
+- `docs/REAL_WATCH_CHECKLIST.md` updated for the SM-R950 and the graphical installer.
+
+Created By Shane BlackbuRn
+
+## Linux Mint installer 1.0.0 (branch `claude/watch-installer`, not merged)
+
+Approved by Shane on 4 Dec 2026 as step 1 of the Stage 3 completion plan: a free, simple graphical installer, so the Watch can be installed without Google Play and without the command-line problems of the first beta attempt. Nothing in the watch app changed.
+
+- `installer/linux/rbsb-watch-installer`: a windowed installer (zenity) for Linux Mint 22 or newer.
+  - Install or update, Check the connection, Remove, Turn off Wireless debugging, Help, Show the log, About ("Created By Shane BlackbuRn").
+  - Finds the watch on the Wi-Fi by itself (Avahi), or asks for the port only; pairs with the 6-digit code; refuses anything that isn't a watch, so a phone is never touched.
+  - Checks the APK against `SHA256SUMS` before installing; finds the APK in Downloads or Desktop by itself.
+  - Plain-English messages for: wrong code, different Wi-Fi networks, watch asleep or Wireless debugging off, damaged APK, missing checksum, a build signed with a different key (offers remove and reinstall), an older version, storage full, an old watch, an old adb, timeouts.
+  - Confirms the installed version afterwards, then opens the app on the watch.
+  - Keeps a log (`~/.local/state/rbsb-watch-installer/installer.log`); the pairing code is never written to it.
+- Packaged as `rbsb-watch-installer_1.0.0_all.deb` with a Menu entry, icon and man page; apt installs adb, zenity and avahi-utils with it. Lintian clean.
+- `installer/linux/INSTALLER_GUIDE.md`: the beginner guide, with a troubleshooting table.
+- Tests: 21 scenarios against a simulated watch; a keyboard-driven walkthrough of the real windows; a new **Linux installer** CI workflow that also installs, updates, checks and removes the real beta APK with real adb on Wear OS 4 and Wear OS 6 emulators.
+- Not yet tested: wireless pairing with a real watch (an emulator can't do it), and the exact Samsung menu names on the Watch6 Classic.
+
+Created By Shane BlackbuRn
+
+## 0.1.0-dev private beta (branch `claude/stage-3-beta`, not merged)
+
+The two Stage 3 branches put together for Shane's private beta, each still reviewable on its own:
+- `claude/stage-3-weather-app`: the phone link (Data Layer listener, start-up read, refresh requests);
+- `claude/stage-3-astro`: the Sun and Moon where they really are, and the sample-clock fix.
+
+The beta is the development build: package `io.github.shanebl030glitch.rbsbweather.dev`, signed with the shared public test key, version 0.1.0-dev+debug. It installs on the watch only; the phone's RBSB-Weather 0.7.2 is not touched. Until the phone app sends weather (Android 0.8.0), it shows the built-in sample weather, always labelled **SAMPLE DATA**.
+
+Added for the beta:
+- `docs/BETA_INSTALL.md`: step-by-step installation from Linux Mint over Wi-Fi (pairing, connecting, installing, updating, removing, troubleshooting).
+- `scripts/beta/install-watch-beta.sh`: installs, updates or removes the beta. It checks the APK's SHA-256 checksum, only ever talks to a device that reports itself as a watch (so a connected phone is never touched), and only installs or removes the `.dev` package. Tested on all five emulators with their real adb (check, install, remove, install again), and against a simulated phone, an unauthorised watch, two watches, a wrong checksum and an old adb.
+- `docs/REAL_WATCH_CHECKLIST.md`: what to check on a real watch, with where the Sun and Moon should be for each sample.
+- CI: on the beta branch the debug APK is also written into the log (with its size and checksum), and the emulators print the checksum of the APK they tested.
+
+Created By Shane BlackbuRn
+
+## 0.1.0-dev (Stage 3: the Sun and Moon correction, on `claude/stage-3-astro`)
+
+Shane found (30 Nov 2026) that the Sun and Moon were astronomically wrong in every RBSB-Weather. The correction was approved on 2 Dec 2026: Android 0.7.3 first, then the Watch, then Desktop 2.5.2. It is on its own branch, stacked on Stage 3, so it can be reviewed apart from the phone link. The version is unchanged.
+
+- **The Sun and Moon at their real positions:**
+  - looking towards the equator, with the whole horizon across the round screen;
+  - rising on the right in the Southern Hemisphere and on the left in the Northern;
+  - with the seasons, and with polar day and night;
+  - wrapping smoothly at the edge behind you: the copy at the far side is drawn only while the disc overlaps the seam, fading in (the first round pictures showed a faint glow copy at the far edge for an Auckland sunrise well clear of it).
+  - Copied from Android 0.7.3 (`SkyPositions.kt`, `SkyProjection.kt`, the Sun and Moon drawing); the watch fits the projection to the circle.
+- **The Moon lit as it really appears,** carried through the round projection. Its phase stays live, with the snapshot as the fallback (D10).
+- **The Moon's parallax** (seen from the ground): up to 1° lower than before.
+- **Daylight and twilight come from the Sun's real altitude;** cloud and rain drift use the same facing.
+- **Fixed: sample skies showed no Sun or Moon.** The scene ran on the real clock, but a sample's sky is for its own moment. The sky now runs on the moment shown. Real phone data was not affected.
+- **Tests:**
+  - the shared reference (`sky_reference.json`, identical in all three repositories), with placements for the round 450 px screen and Moon turns;
+  - the projection, including round-screen checks;
+  - the lit side measured from the rendered Moon on the round screen;
+  - round pictures of 50 fixed moments (printed in the CI log);
+  - the old fixed-arc tests replaced.
+
+## 0.1.0-dev (Stage 3: the weather app, in progress on `claude/stage-3-weather-app`)
+
+Approved 28 Nov 2026 with decisions D1 to D10. The version is unchanged. Not merged.
+
+- **First screen (D1):** one vertical scroll from the animated sky through Now, Hourly (6 hours, then all 48), Daily (tap a day), Wind, Warnings (tap a warning), Moon (tap for the Moon screen, tap again for full screen, D8) and About. Bezel, crown and touch all scroll; swipe right or Back returns.
+- **Old data is never shown as current:** freshness states (45 min, 3 h, 12 h, end of forecast, D4), "Forecast for 15:00" and "Last known" labels, the age always shown; readings the forecast lacks are left out. The sky follows the place's real local time and, with old data, this hour's forecast.
+- **Moon (D7 to D10):** 1024 px NASA textures; decoded textures released after scaling; phase, illumination and position calculated live with the shared Moon code, the phone's values as cross-check and fallback. Ported from the verification branch with its tests; that branch is not merged.
+- **Data core:** a checked, atomically written cache; units and 12/24 h from the phone's settings; times in the place's zone with a label when the watch differs (D3); the refresh rule (once per 10 min, data over 45 min old).
+- **Sample data (D2):** debug builds only, labelled SAMPLE DATA; release APKs contain none.
+- **Fixed during Stage 3, found by the emulator tests:**
+  - the Moon screen would have crashed on Wear OS 4 (an API 34 call);
+  - open screens did not update after their first draw;
+  - on 432 px the "No update since Sat 10:00" chip wrapped onto two lines and ran into the place name (seen in the milestone screenshots): the chip now stays on one line, names only the day for earlier days, and shrinks its text slightly for the longest 12-hour labels;
+  - the round-screen check now also fails on overlapping text, and a failed fit now fails the run (before, it was only printed);
+  - the first Back-button press did nothing on Wear OS 4 (the Back button now goes to back handling before the screen's input focus, through the window callback; lint rejected a first fix that used a restricted Activity call, and a second fix inside the Compose screen blanked the screen on Wear OS 6).
+- **Tests:** 179 unit and render tests (Moon parity, data age, rows, screen text, cache with every Stage 1 sample); on every emulator, every screen and data state is screenshotted, plus round-screen fit, bezel, touch, back, animation stopping and the on-device Moon test.
+- **The phone link** (`datalayer/`, `docs/DATA_LAYER.md`):
+  - **Listener:** started by Play services for `/rbsb/v1/` items only, even with the app closed.
+  - **Inbox:** every payload checked with the Stage 1 codecs and ordering rules; only reasons logged.
+  - **When the app opens:** the start-up read of stored items, the phone's status (on the no-data screens with **Try again**, and in About), and the refresh request (45 minutes, at most once every 10, the limit kept on disk).
+  - **Capabilities:** `rbsb_watch` and `rbsb_watch_v1` declared.
+  - **CI:** fails on any requested permission or exported component outside a short list.
+  - **Tests:** unit tests (`InboxTest`, `RefreshLimiterTest`), plus a Data Layer test on every emulator's real Play services (`DataLayerDeviceTest`).
+- **Libraries (D6):** play-services-wearable 20.0.1, Wear Compose navigation; no new permissions; the debug-only test activity is kept unexported.
+
+## 0.1.0-dev (Stage 2: animated sky, merged 28 Nov 2026, PR #3)
 
 The animated sky, from sample data. The version is unchanged. See `docs/SKY.md`.
 

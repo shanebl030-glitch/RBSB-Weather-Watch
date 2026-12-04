@@ -48,13 +48,46 @@ jobs:
                   print(f"  {r.get('name')}: {r.get('tests')} run, {r.get('failures')} failed, {r.get('errors')} errors")
                   out = r.find("system-out")
                   for line in (out.text or "").splitlines() if out is not None else []:
-                      if line.startswith(("SIZE ", "MAPPING ", "SCHEMA MATCH ", "TIMEZONES ")):
+                      if line.startswith(("SIZE ", "MAPPING ", "SCHEMA MATCH ", "TIMEZONES ", "REPORT ")):
                           print("    " + line)
               print(f"TEST TOTALS ({name}): {t} run, {t - f - e - sk} passed, {f} failed, {e} errors, {sk} skipped")
               T += t; F += f; E += e; SK += sk
           print(f"TEST TOTALS: {T} run, {T - F - E - SK} passed, {F} failed, {E} errors, {SK} skipped")
           PY
 
+      - name: Sky pictures at fixed moments, in the log (artifacts are not readable from the review environment)
+        if: always()
+        run: |
+          ls wear/build/sky-moments/*.png > /dev/null 2>&1 || exit 0
+          python3 -m pip install --quiet pillow 2>/dev/null || pip install --quiet --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for path in sorted(glob.glob("wear/build/sky-moments/*.png")):
+              im = Image.open(path).convert("RGB")
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
+              b = base64.b64encode(buf.getvalue()).decode()
+              print(f"SCREENSHOT-BEGIN {os.path.basename(path)} {im.size[0]}x{im.size[1]}")
+              for i in range(0, len(b), 4000): print(b[i:i+4000])
+              print("SCREENSHOT-END")
+          PY
+      - name: Sky time-lapse frames, in the log (small, for review videos)
+        if: always()
+        run: |
+          ls wear/build/sky-timelapse/*/*.png > /dev/null 2>&1 || exit 0
+          python3 -m pip install --quiet pillow 2>/dev/null || pip install --quiet --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for path in sorted(glob.glob("wear/build/sky-timelapse/*/*.png")):
+              im = Image.open(path).convert("RGB").resize((300, 300), Image.LANCZOS)
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=80)
+              b = base64.b64encode(buf.getvalue()).decode()
+              name = os.path.basename(os.path.dirname(path)) + "__" + os.path.basename(path)
+              print(f"SCREENSHOT-BEGIN {name} 300x300")
+              for i in range(0, len(b), 4000): print(b[i:i+4000])
+              print("SCREENSHOT-END")
+          PY
       - name: Sync samples are up to date (regenerated and compared)
         run: |
           python3 sync/samples/make_samples.py
@@ -101,7 +134,7 @@ jobs:
           echo "== Debug APK: $DBG"
           "$AAPT" dump badging "$DBG" | head -3 | tee badging.txt
           grep -q "package: name='io.github.shanebl030glitch.rbsbweather.dev'" badging.txt || { echo "Debug package is not ...rbsbweather.dev"; exit 1; }
-          grep -q "versionCode='1000100'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
+          grep -q "versionCode='1000103'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
           grep -q "minSdkVersion:'33'" <("$AAPT" dump badging "$DBG") || { echo "minSdk is not 33"; exit 1; }
           grep -q "targetSdkVersion:'36'" <("$AAPT" dump badging "$DBG") || { echo "targetSdk is not 36"; exit 1; }
           "$AS" verify --print-certs "$DBG" | tee dbg-signer.txt
@@ -136,6 +169,13 @@ jobs:
           PY
           done
 
+          echo "== Requested permissions and exported components (phone-link safeguards)"
+          for APK in "$DBG" "$REL"; do
+            PKGNAME=$("$AAPT" dump badging "$APK" | head -1 | sed -E "s/^package: name='([^']+)'.*/\1/")
+            "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
+            python3 scripts/check-manifest.py manifest.txt "$PKGNAME"
+          done
+
           echo "== Release APK: $REL"
           "$AAPT" dump badging "$REL" | head -1 | grep -q "package: name='io.github.shanebl030glitch.rbsbweather'" || { echo "Release package wrong"; exit 1; }
           if "$AS" verify "$REL" > /dev/null 2>&1; then
@@ -146,8 +186,15 @@ jobs:
       - name: Name the debug APK and its checksum
         run: |
           mkdir -p out
-          cp wear/build/outputs/apk/debug/*.apk out/rbsb-weather-watch_0.1.0-dev_debug.apk
+          cp wear/build/outputs/apk/debug/*.apk out/rbsb-weather-watch_0.1.3-dev_debug.apk
           cd out && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
+      - name: The private beta APK in the log (branch claude/stage-3-beta only; artifacts are not readable from the review environment)
+        if: github.ref_name == 'claude/stage-3-beta'
+        run: |
+          cd out
+          echo "BETA-APK-BEGIN rbsb-weather-watch_0.1.3-dev_debug.apk $(stat -c %s rbsb-weather-watch_0.1.3-dev_debug.apk) $(sha256sum rbsb-weather-watch_0.1.3-dev_debug.apk | cut -d' ' -f1)"
+          base64 -w 4000 rbsb-weather-watch_0.1.3-dev_debug.apk
+          echo "BETA-APK-END"
       - uses: actions/upload-artifact@v4
         with:
           name: rbsb-weather-watch-debug-apk

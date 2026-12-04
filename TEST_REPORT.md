@@ -2,6 +2,8 @@
 
 RBSB-Weather for Galaxy Watch 0.1.0-dev. Created By Shane BlackbuRn
 
+> **Correction (4 Dec 2026):** the emulator labelled "480 px rotary (Watch6 Classic)" matches the **47 mm** Watch6 Classic. Shane's 43 mm SM-R950 is 1.3 inches, 432 × 432 px (Samsung's specifications). The 432 px Wear OS 4 emulator covered that screen size, but without the bezel. From now on the Wear OS 6 rotary emulator is 432 px, labelled for the SM-R950, and the Wear OS 5 rotary emulator (480 px) is labelled for the 47 mm. The results below are unchanged; they are what ran.
+
 Results are split into **tested** (run and passed), **inferred** (follows from what was tested, not run directly) and **not yet tested**.
 
 # Stage 2: animated sky (in review)
@@ -15,6 +17,19 @@ Code tested: `d8911ef` on `claude/stage-2-animated-sky`, the final Stage 2 code 
 | Signing gate 1 | `46091229435` | `46091226329` |
 
 The commit before the review fix, `40d7bb5`, also passed all six runs (pull request: Build and test `46089810618`, emulators `46089810652`, Signing gate 1 `46089810649`). This report was then updated in a documentation-only commit, which the pull request shows passing the same workflows.
+
+## Real device: Linux Mint installer (4 Dec 2026)
+
+Tested by Shane on his own devices: Linux Mint (adb 34.0.4-debian) and a Galaxy Watch6 Classic 43 mm (SM-R950), with the beta APK `rbsb-weather-watch_0.1.0-dev_debug.apk` (SHA-256 e9398e9a…218ac7).
+
+| What | Result |
+|---|---|
+| Installer 1.0.0: first install of the beta (Check the connection with pairing, then Install or update) | **PASS**. The app runs on the watch. Earlier attempts the same evening failed with `failed to connect` / `Unable to start pairing client` (the watch's ports weren't reachable at that moment; see CHANGELOG) |
+| Installer 1.0.1: Check the connection, then Install now (checklist 8.1, 8.2) | **PASS**: connection check and installation over the existing beta worked perfectly |
+| Checklist 8.3 (turn off Wireless debugging from the installer) | not reported yet |
+| Checklist sections 2 to 7 (app behaviour, sky, Sun and Moon, Moon, phone status, battery) | **not yet tested** on the real watch |
+
+Not covered by this: wireless pairing on other networks or routers, and other watch models.
 
 ## Tested (GitHub Actions)
 

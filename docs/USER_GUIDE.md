@@ -2,23 +2,62 @@
 
 Created By Shane BlackbuRn
 
-**Version 0.1.0-dev (Stage 2).** A development build: the animated sky works, but it shows sample weather, not your phone's, until Stage 3.
-
-## The sky (first screen)
-
-Opening the app shows the live animated sky with the place, temperature, conditions and today's high and low.
-
-- **SAMPLE DATA:** the yellow label means the weather shown is a built-in sample, not real weather. The line under it shows which sample, such as "5/18 · rain + warnings".
-- **Switch samples:** tap the screen, or turn the bezel or crown.
-- **About:** swipe sideways to reach the About page and back.
-- **Saving battery:** the sky moves only while you're looking at it. It stops when you leave the app or the watch dims, and leaving the app returns to your normal Samsung watch face.
-- **Detail adjusts by itself:** if the watch can't keep up, the sky uses less detail (fewer drops, simpler clouds) rather than dropping any effect. In power-saving mode it also moves a little less smoothly.
+**Version 0.1.0-dev (Stage 3, in progress).** A development build. The weather screens work, but until RBSB-Weather for Android 0.8.0 sends real weather, development builds show built-in sample weather, always labelled **SAMPLE DATA**.
 
 RBSB-Weather for Galaxy Watch is a **weather app, not a watch face**. It never replaces or changes Samsung's watch face or clock.
 
-## About page
+## Getting around
 
-The About page shows the version, "Created By Shane BlackbuRn", the NASA credit for the Moon pictures, and, once the sky has run for a few seconds, its latest performance, for example "Sky: High · 30.0 fps". That line helps when testing on a real watch.
+- **One scroll from the sky down:** the app opens on the live animated sky. Turn the bezel or crown, or swipe up, to scroll down through Now, Hourly, Daily, Wind, Warnings, Moon and About.
+- **Details:** tap a day, a warning, "All 48 hours" or the Moon. Tap the Moon picture on the Moon screen to see it full screen.
+- **Back:** swipe right or press the watch's Back button. From the sky, this leaves the app and returns to your normal Samsung watch face.
+- **Warnings chip:** when warnings are active, a coloured chip on the sky shows how many; tap it to go to them.
+
+## The sky
+
+The place, temperature and conditions over the live animated sky, with today's high and low and how old the weather is.
+
+- **The data's age is always shown** ("Updated 12 min ago").
+- **Old weather is never shown as current:**
+  - 45 minutes to 3 hours old: only the age line changes.
+  - 3 to 12 hours old: an **Old data** chip, and "now" comes from the forecast for this hour ("Forecast for 15:00"). Readings the forecast doesn't include (humidity, pressure) are left out rather than shown out of date.
+  - Over 12 hours old: **No update since …**, with the temperature dimmed. The forecast is still used.
+  - These chips show the time of the last update if it was today, or just the day if it was earlier (the age line below gives the hours).
+  - Past the end of the forecast: **No current data**, with the last known conditions labelled as such.
+- **The Sun and Moon are where they really are** in the place's sky, as if you were looking towards the equator: north from New Zealand and the rest of the Southern Hemisphere, south from the Northern Hemisphere.
+  - The whole horizon fits across the round screen. The direction you're facing is in the middle, and the direction behind you is at the round edge.
+  - From the Southern Hemisphere they rise on the right (east) and set on the left (west); from the Northern Hemisphere, the reverse.
+  - Their height, and where they rise and set, change with the seasons. If one goes behind you, it slides off one edge and comes back in at the other.
+  - The Moon is lit on the side it really is lit in that sky, even after sunset.
+  - Clouds and rain drift with the wind the same way round: east is on the right in the Southern Hemisphere and on the left in the Northern.
+  - Details: `docs/SKY_PROJECTION.md`.
+- **Saving battery:** the sky moves only while you can see it. It stops when you scroll down, leave the app or the watch dims.
+- **Detail adjusts by itself:** if the watch can't keep up, the sky uses less detail (fewer drops, simpler clouds) rather than dropping any effect.
+
+## The Moon
+
+The Moon is the same NASA lunar imagery as RBSB-Weather Desktop and Android, lit for its real phase and turned as it looks from your place. Its phase and position are calculated on the watch for the moment shown, with the same calculation as Desktop and Android (seen from the ground, with the Moon's parallax), so it stays right even when the weather data is old.
+
+## Your phone
+
+- The watch gets its weather from RBSB-Weather on your phone (version 0.8.0 or newer), over the normal phone-watch connection. Nothing else is needed on the watch.
+- When you open the app with no weather, or weather more than 45 minutes old, it asks the phone for fresh weather (at most once every 10 minutes, to save battery).
+- If the weather hasn't arrived, the screen says why: waiting for your phone, the phone app needs updating, or the phone isn't connected. Tap **Try again** to check again.
+- About shows whether the phone is connected.
+
+## Times
+
+Times are shown in the place's own time. When your watch is set to a different time zone, a short label is added (for example "14:05 NZDT", or "UTC+13" where the watch has no short name for the zone).
+
+## Sample data (development builds only)
+
+- With no phone data yet, development builds show the Stage 1 samples, labelled **SAMPLE DATA · 1/18** on the sky.
+- Tap the sky to move to the next sample. About shows which sample it is.
+- Release builds never contain or show sample weather.
+
+## About
+
+About shows the version, the place, the weather provider and when the weather was fetched, the phone's status (once the phone link is ready), "Created By Shane BlackbuRn", the NASA credit for the Moon imagery, and the sky's latest performance (for example "Sky: High · 30.0 fps"), which helps when testing on a real watch.
 
 ## Supported watches (planned)
 
@@ -26,12 +65,13 @@ Galaxy Watch6 / Watch6 Classic and every newer Galaxy Watch generation, decided 
 
 ## Installing a development build
 
-Development builds are only for testing. They install as a separate app (`...rbsbweather.dev`) and do not replace a future release.
+Development builds are only for testing. They install as a separate app (`...rbsbweather.dev`) on the watch only, and never touch the phone or a future release.
 
-1. On the watch: **Settings → About watch → Software information**, tap **Software version** until developer mode turns on.
-2. **Settings → Developer options**: turn on **ADB debugging** and **Debug over Wi-Fi**. Note the IP address and port shown.
-3. On your computer: `adb connect <ip>:<port>` (newer watches may ask you to pair first with **Wireless debugging → Pair new device** and `adb pair <ip>:<port>`).
-4. `adb install rbsb-weather-watch_0.1.0-dev_debug.apk`
-5. Check the file first: `sha256sum -c SHA256SUMS`.
+**The easy way (recommended): the RBSB-Weather Watch Installer for Linux Mint.** A free program with windows and buttons, no typing of commands. It finds the watch on your Wi-Fi, pairs with it, checks the APK's checksum, installs or updates the app, opens it on the watch, and explains any problem in plain English. Install `rbsb-watch-installer_1.0.1_all.deb` (double-click it), then open **RBSB-Weather Watch Installer** from the Menu, choose **Check the connection to the watch**, then **Install now**. Full guide: `installer/linux/INSTALLER_GUIDE.md`.
 
-To remove it: `adb uninstall io.github.shanebl030glitch.rbsbweather.dev`.
+On the watch, once only: **Settings → About watch → Software information**, tap **Software version** several times; then **Settings → Developer options**: turn on **ADB debugging**, **Turn off automatic Wi-Fi** and **Wireless debugging**. If it can't connect, the installer's **Diagnose a connection problem** finds where the connection fails. The installer shows these steps too, and tells you when to tap **Pair new device**.
+
+The installer can also check the connection, remove the app, and turn Wireless debugging off again when you've finished.
+
+- The older command-line way still works: `docs/BETA_INSTALL.md` and `scripts/beta/install-watch-beta.sh`.
+- What to check on a real watch: `docs/REAL_WATCH_CHECKLIST.md`.

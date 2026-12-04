@@ -1,0 +1,19 @@
+.TH RBSB-WATCH-DIAGNOSE 1 "December 2026" "rbsb-watch-installer 1.0.1" "User Commands"
+.SH NAME
+rbsb-watch-diagnose \- find where the connection to a Galaxy Watch fails
+.SH SYNOPSIS
+.B rbsb-watch-diagnose
+.SH DESCRIPTION
+Tests, one step at a time, the connection used by
+.BR rbsb-watch-installer (1):
+adb on this computer, this computer's network, whether the watch announces itself (mDNS),
+whether the watch's address is on the same network, whether its Wireless debugging ports answer,
+then adb pair and adb connect. It ends with WHERE IT FAILS and what to do.
+.PP
+It changes nothing on the computer or the watch, except pairing if a pairing code is typed.
+The report is saved to ~/rbsb-watch-diagnosis.txt; the pairing code is never saved.
+.SH AUTHOR
+Created By Shane BlackbuRn
+.SH SEE ALSO
+.BR rbsb-watch-installer (1),
+.BR adb (1)

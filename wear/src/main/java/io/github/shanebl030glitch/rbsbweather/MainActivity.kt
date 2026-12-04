@@ -2,48 +2,54 @@
 package io.github.shanebl030glitch.rbsbweather
 
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import androidx.core.view.ViewConfigurationCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.material.Scaffold
-import androidx.wear.compose.material.Text
-import androidx.wear.compose.material.TimeText
+import androidx.lifecycle.lifecycleScope
+import io.github.shanebl030glitch.rbsbweather.datalayer.PhoneLink
+import kotlinx.coroutines.launch
+import androidx.core.view.ViewConfigurationCompat
 import io.github.shanebl030glitch.rbsbweather.sky.RotaryInput
-import io.github.shanebl030glitch.rbsbweather.sky.SampleData
-import io.github.shanebl030glitch.rbsbweather.sky.SkyStats
-import io.github.shanebl030glitch.rbsbweather.sky.SkyScreen
+import io.github.shanebl030glitch.rbsbweather.ui.DebugOptions
+import io.github.shanebl030glitch.rbsbweather.ui.WatchApp
 
 /**
- * Two pages: the sky (first, approved Stage 2 decision 7) and About. Swipe sideways between them.
- * Optional launch extras, used by the emulator tests: "sample" (a sample name) and "page" (0 or 1).
+ * The weather app (Stage 3): the first screen scrolls from the animated sky through the forecast
+ * (decision D1). Debug builds accept launch options for the emulator tests (see DebugOptions);
+ * release builds ignore them.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val sampleName = intent?.getStringExtra(EXTRA_SAMPLE)
-        val page = (intent?.getIntExtra(EXTRA_PAGE, 0) ?: 0).coerceIn(0, 1)
-        setContent { WatchApp(BuildConfig.VERSION_NAME, sampleName, page) }
+        val debug = DebugOptions.from(intent)
+        setContent { WatchApp(BuildConfig.VERSION_NAME, debug) }
     }
 
-    /** Rotary (bezel or crown) events that no view used go to the sky screen (see RotaryInput). */
+    /** Each time the app comes to the front: the phone link's start-up check (PhoneLink). */
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch { try { PhoneLink.onAppStarted(applicationContext) } catch (e: Exception) { } }
+        window.callback = BackKeyFirst(window.callback, ::onBackKey)
+    }
+
+    /** Back button released (see BackKeyFirst): close the open detail screen, or leave from the first screen. */
+    private fun onBackKey(event: KeyEvent) {
+        if (BuildConfig.DEBUG) android.util.Log.i("RBSBInput", "KEY back action=${event.action}")
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+    }
+
+    /** Debug builds: every rotary event that reaches the window is logged, to tell "not delivered" from "not handled". */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (BuildConfig.DEBUG && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+            android.util.Log.i("RBSBInput", "ROTARY window action=${event.action} scroll=${event.getAxisValue(MotionEvent.AXIS_SCROLL)}")
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    /** Rotary (bezel or crown) events that no view used go to the open list (see RotaryInput). */
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             val factor = ViewConfigurationCompat.getScaledVerticalScrollFactor(ViewConfiguration.get(this), this)
@@ -52,51 +58,26 @@ class MainActivity : ComponentActivity() {
         }
         return super.onGenericMotionEvent(event)
     }
-
-    companion object {
-        const val EXTRA_SAMPLE = "sample"
-        const val EXTRA_PAGE = "page"
-    }
 }
 
-@Composable
-fun WatchApp(versionName: String, sampleName: String?, startPage: Int) {
-    val ctx = LocalContext.current
-    val samples = remember { SampleData.load(ctx.assets) }
-    val start = remember { samples.indexOfFirst { it.name == sampleName }.coerceAtLeast(0) }
-    MaterialTheme {
-        val pager = rememberPagerState(initialPage = startPage) { 2 }
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-            when (page) {
-                0 -> Scaffold(timeText = { TimeText() }) { SkyScreen(samples, start, active = pager.currentPage == 0) }
-                else -> AboutScreen(versionName)
-            }
-        }
+/**
+ * Gives the watch's Back button to [onBack] before the screen's input focus sees it; every other
+ * event goes to the activity unchanged. Found on the Wear OS 4 emulator: otherwise the first press
+ * only cleared the scrolling list's focus and did nothing visible. Handling it inside the Compose
+ * screen instead left a blank screen on Wear OS 6, and overriding the activity's own key dispatch
+ * calls a restricted library method (lint RestrictedApi), so it sits on the window callback.
+ */
+internal class BackKeyFirst(
+    private val inner: android.view.Window.Callback,
+    private val onBack: (KeyEvent) -> Unit,
+) : android.view.Window.Callback by inner {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_BACK) return inner.dispatchKeyEvent(event)
+        onBack(event)
+        return true
     }
-}
-
-@Composable
-fun AboutScreen(versionName: String) {
-    val listState = rememberScalingLazyListState()
-    Scaffold(timeText = { TimeText() }) {
-        ScalingLazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = listState,
-        ) {
-            val perf = SkyStats.latest.value
-            (AboutInfo.lines(versionName) + listOfNotNull(perf?.let { "Sky: $it" })).forEachIndexed { i, line ->
-                item {
-                    Text(
-                        text = line,
-                        textAlign = TextAlign.Center,
-                        fontWeight = if (i == 0) FontWeight.Bold else FontWeight.Normal,
-                        style = if (i == 0) MaterialTheme.typography.title3
-                            else if (line == AboutInfo.MOON_CREDIT || line.startsWith("Sky: ")) MaterialTheme.typography.caption3
-                            else MaterialTheme.typography.body2,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    )
-                }
-            }
-        }
-    }
+    override fun onPointerCaptureChanged(hasCapture: Boolean) = inner.onPointerCaptureChanged(hasCapture)
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<android.view.KeyboardShortcutGroup>?, menu: android.view.Menu?, deviceId: Int,
+    ) = inner.onProvideKeyboardShortcuts(data, menu, deviceId)
 }

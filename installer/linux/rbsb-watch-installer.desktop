@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=RBSB-Weather Watch Installer
+GenericName=Galaxy Watch app installer
+Comment=Install, update or remove RBSB-Weather Watch on your Galaxy Watch over Wi-Fi
+Exec=rbsb-watch-installer
+Icon=rbsb-watch-installer
+Terminal=false
+Categories=Utility;
+Keywords=watch;galaxy;wear;weather;install;RBSB;

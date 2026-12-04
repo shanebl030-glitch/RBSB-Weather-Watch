@@ -28,5 +28,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The phone link (Stage 3): started by Google Play services for the app's own data items
+             only. Exported so Play services can bind it; it only ever receives /rbsb/v1/ items,
+             which are checked with the Stage 1 codecs before use. No permissions are needed. -->
+        <service
+            android:name=".datalayer.RbsbListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/rbsb/v1/" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

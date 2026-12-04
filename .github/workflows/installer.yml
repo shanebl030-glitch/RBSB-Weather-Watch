@@ -1,0 +1,119 @@
+# The Linux Mint installer (installer/linux): checks on Ubuntu 24.04 (the base of Linux Mint 22),
+# then the installer with REAL adb against Wear OS emulators, installing the real beta APK.
+# Wireless pairing itself can only be tested on a real watch. Created By Shane BlackbuRn
+name: Linux installer
+
+on:
+  push:
+    branches: ["claude/watch-installer", "claude/stage-*"]
+    paths: ["installer/**", ".github/workflows/installer.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks, package and real windows (Ubuntu 24.04 = Mint 22 base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (as on Linux Mint 22)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq shellcheck lintian fakeroot desktop-file-utils xvfb xdotool imagemagick zenity > /dev/null
+          zenity --version
+      - name: shellcheck
+        run: shellcheck -S warning installer/linux/rbsb-watch-installer installer/linux/build-deb.sh installer/linux/tests/*.sh
+      - name: Scenario tests (21)
+        run: bash installer/linux/tests/run-tests.sh
+      - name: Build the .deb and lint it
+        run: |
+          desktop-file-validate installer/linux/rbsb-watch-installer.desktop
+          bash installer/linux/build-deb.sh
+          lintian --tag-display-limit 0 --fail-on error,warning installer/linux/dist/*.deb
+      - name: Install it as Linux Mint would (apt pulls in adb, zenity, avahi-utils), test the installed copy
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./installer/linux/dist/rbsb-watch-installer_*_all.deb
+          dpkg -s rbsb-watch-installer | grep -E "Status|Version|Depends"
+          adb version | head -2
+          rbsb-watch-installer --version
+          INSTALLER=/usr/bin/rbsb-watch-installer bash installer/linux/tests/run-tests.sh | tail -1
+      - name: The first install with the real windows, driven by the keyboard
+        run: OUTDIR=$RUNNER_TEMP/gui xvfb-run -a -s "-screen 0 1280x900x24" bash installer/linux/tests/gui-walkthrough.sh
+      - name: Remove it again
+        run: sudo apt-get remove -y -qq rbsb-watch-installer && ! command -v rbsb-watch-installer
+      - name: The .deb and its checksum in the log
+        run: cat installer/linux/dist/*.sha256
+
+  apk:
+    name: Build the beta APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Build
+        run: ./gradlew --no-daemon :wear:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: beta-apk, path: wear/build/outputs/apk/debug/*.apk, retention-days: 2 }
+
+  real-adb:
+    name: Real adb, ${{ matrix.label }}
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: "Wear OS 4 (API 33), like an un-updated Watch6", api: "33" }
+          - { label: "Wear OS 6 (API 36), like an updated Watch6 Classic", api: "36" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDK packages
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          { "$SDK" --list 2>/dev/null; "$SDK" --list --channel=3 2>/dev/null; } \
+            | grep -oE "system-images;android-[0-9]+(\.[0-9]+)?(-[a-z0-9]+)?;[a-z0-9_-]*wear[a-z0-9_-]*;x86_64" | sort -u > wear-images.txt
+          IMG=$(grep -m1 -E "^system-images;android-${{ matrix.api }}(\.[0-9]+)?;" wear-images.txt || true)
+          [ -n "$IMG" ] || { echo "NO WEAR OS IMAGE for API ${{ matrix.api }}"; exit 1; }
+          echo "IMG=$IMG" >> "$GITHUB_ENV"; echo "Using $IMG"
+          CH=""; "$SDK" --list 2>/dev/null | grep -q "$IMG" || CH="--channel=3"
+          yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
+      - uses: actions/download-artifact@v4
+        with: { name: beta-apk, path: apk }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Create the watch emulator (432 px, like the Watch6 Classic 43 mm, SM-R950)
+        run: |
+          AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; mkdir -p "$ANDROID_AVD_HOME"
+          DEV=$("$AVDM" list device -c | grep -m1 -i "wearos_large_round" || "$AVDM" list device -c | grep -m1 -i round)
+          echo no | "$AVDM" create avd -n watch -k "$IMG" -d "$DEV" --force
+          CFG="$ANDROID_AVD_HOME/watch.avd/config.ini"
+          sed -i '/^hw.lcd.width/d;/^hw.lcd.height/d;/^hw.lcd.density/d;/^hw.ramSize/d' "$CFG"
+          printf 'hw.lcd.width=432\nhw.lcd.height=432\nhw.lcd.density=320\nhw.ramSize=2048\n' >> "$CFG"
+      - name: Boot, then run the installer with real adb
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo apt-get install -y -qq zenity > /dev/null 2>&1 || true
+          mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
+          export ADB_VENDOR_KEYS="$HOME/.android/adbkey"; adb kill-server || true; adb start-server
+          emulator -avd watch -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > emulator.log 2>&1 &
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; echo "did not boot"; exit 1; }
+          sleep 45
+          adb version | head -2
+          APK=$(find apk -name '*debug*.apk' | head -1); sha256sum "$APK"
+          bash installer/linux/tests/real-adb-test.sh "$APK"

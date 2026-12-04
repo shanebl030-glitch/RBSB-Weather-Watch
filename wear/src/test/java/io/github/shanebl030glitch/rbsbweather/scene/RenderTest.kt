@@ -32,7 +32,7 @@ import java.io.File
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RenderTest {
-    /** The watch's readability shade, as SkyScreen draws it. */
+    /** The watch's readability shade, as the sky screen (SkyHero) draws it. */
     private val shade: DrawScope.() -> Unit = {
         val r = size.minDimension * 0.5f
         drawCircle(safeRadial(0f to Color(0x66000000), 0.6f to Color(0x38000000), 1f to Color(0x00000000), center = center, radius = r), r, center)
@@ -63,7 +63,7 @@ class RenderTest {
             val e = SceneEngine(seed = 5).apply { quality = q }
             val (k, i) = classify(code)
             e.setSize(432, 432)
-            e.setConditions(Conditions(k, i, daylight = daylight, sunProgress = 0.4, moonProgress = 0.6))
+            e.setConditions(Conditions(k, i, daylight = daylight))
             repeat(5) { e.advance(0.2) }
             assertTrue("code $code $q", colours(render(e)) > 3)
         }
@@ -84,7 +84,7 @@ class RenderTest {
     }
 
     @Test fun theSkyOpensAsTheSamplesOwnSkyWithoutFadingFromDay() {
-        // What SkyScreen does on its first frame: conditions before size. A night sky is night at once.
+        // What the sky screen (AnimatedSky) does on its first frame: conditions before size. A night sky is night at once.
         val e = SceneEngine()
         e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 0.0))
         e.setSize(432, 432)
@@ -95,19 +95,20 @@ class RenderTest {
         assertEquals(0.0, wrong.cloudFade, 0.0)
     }
 
-    @Test fun sunAndMoonFollowTheirArcs() {
+    @Test fun sunAndMoonDrawnWhereTheyAre() {
+        // a sky without a place: the placeholder positions (the real ones are SkyProjectionTest's)
         val drawn = Drawn()
-        val e = SceneEngine(clock = { 0L })
-        e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunProgress = 0.5, moonUp = true, moonProgress = 0.25))
+        val e = SceneEngine(clock = { 0L }).apply { round = true }
+        e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunAltitude = 70.0, moonAltitude = 20.0))
         render(e, drawn = drawn)
-        assertNotNull(drawn.sun); assertNotNull(drawn.moon)
+        assertNotNull(drawn.sun); assertNotNull(drawn.moon); assertNotNull(drawn.moonLitAngle)
         assertTrue(drawn.sun!!.second < drawn.moon!!.second)
-        e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunProgress = 0.5, moonUp = false))
+        e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, moonAltitude = -5.0))
         render(e, drawn = drawn)
         assertEquals(null, drawn.moon)
     }
 
-    @Test fun moonPictureFromTheNasaTexturesAt512px() {
+    @Test fun moonPictureFromTheNasaTexturesAt1024px() {
         MoonRender.init(RuntimeEnvironment.getApplication().assets)
         val full = MoonRender.render(64, 0.0, 270.0)!!
         val newMoon = MoonRender.render(64, 179.0, 270.0)!!
@@ -116,7 +117,7 @@ class RenderTest {
         assertTrue(bright(full) > bright(newMoon) + 40)
         val opts = android.graphics.BitmapFactory.Options()
         val tex = RuntimeEnvironment.getApplication().assets.open("textures/moon_albedo.jpg").use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
-        assertEquals(512, tex!!.width); assertEquals(512, tex.height)
+        assertEquals(1024, tex!!.width); assertEquals(1024, tex.height)   // Moon decision D7
     }
 
     @Test fun theSunStaysBrightUnderTheReadabilityShade() {
@@ -124,7 +125,7 @@ class RenderTest {
         fun sunCentre(underSun: (DrawScope.() -> Unit)?, overlay: (DrawScope.() -> Unit)?): Int {
             val drawn = Drawn()
             val e = SceneEngine(clock = { 0L }).apply { animations = false }
-            e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunProgress = 0.3))
+            e.setConditions(Conditions(Kind.CLEAR, 0.0, daylight = 1.0, sunAltitude = 40.0))
             val b = render(e, drawn = drawn, underSun = underSun, overlay = overlay)
             val (x, y) = drawn.sun!!.let { it.first.toInt() to it.second.toInt() }
             return b.getPixel(x, y)

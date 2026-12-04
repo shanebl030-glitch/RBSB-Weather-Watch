@@ -13,7 +13,6 @@ import io.github.shanebl030glitch.rbsbweather.sync.Wind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -59,19 +58,15 @@ class SceneTest {
         assertEquals(0.5, io.github.shanebl030glitch.rbsbweather.data.Moon.ageFraction(java.time.Instant.parse("2024-01-25T17:54:00Z")), 0.03)
     }
 
-    @Test fun dayNightTwilight() {
+    @Test fun dayNightTwilightFollowTheRealSun() {
+        // from the Sun's real altitude at the moment (0.7.3); SkyProjectionTest has the detail
         assertEquals(1.0, cfs(sceneSnap(now = "2026-11-15T13:00")).daylight, 0.0)
         val night = cfs(sceneSnap(now = "2026-11-15T23:30"))
         assertEquals(0.0, night.daylight, 0.0); assertEquals(0.0, night.twilight, 0.0)
-        val dusk = cfs(sceneSnap(now = "2026-11-15T20:10"))
-        assertEquals(1.0, dusk.twilight, 0.01); assertEquals(0.5, dusk.daylight, 0.01)
-        val dawn = cfs(sceneSnap(now = "2026-11-15T05:50"))
-        assertTrue(dawn.twilight > 0.6); assertTrue(dawn.daylight < 0.5)
-    }
-
-    @Test fun sunProgress() {
-        assertEquals(0.0, cfs(sceneSnap(now = "2026-11-15T06:00")).sunProgress, 1e-9)
-        assertEquals(0.5, cfs(sceneSnap(now = "2026-11-15T13:05")).sunProgress, 0.01)
+        val dusk = cfs(sceneSnap(now = "2026-11-15T20:09"))                  // sunset 20:09 NZDT
+        assertTrue(dusk.twilight > 0.9); assertEquals(0.5, dusk.daylight, 0.05)
+        val dawn = cfs(sceneSnap(now = "2026-11-15T05:50"))                  // the Sun 3.3 degrees down (PyEphem)
+        assertTrue(dawn.twilight > 0.5); assertTrue(dawn.daylight < 0.5)
     }
 
     @Test fun clockAdvancesSinceFetch() {
@@ -80,14 +75,18 @@ class SceneTest {
         assertEquals(1.0, cfs(s, s.fetchedAt).daylight, 0.0)
     }
 
-    @Test fun fallbackWithoutSunTimesUsesIsDay() {
-        assertEquals(0.0, cfs(sceneSnap(isDay = false).copy(daily = emptyList())).daylight, 0.0)
+    @Test fun daylightComesFromTheSunNotTheProvidersFlags() {
+        // 10:15 NZDT: the Sun is up whatever isDay or the sunrise/sunset times say
+        assertEquals(1.0, cfs(sceneSnap(isDay = false).copy(daily = emptyList())).daylight, 0.0)
         assertEquals(1.0, cfs(sceneSnap(isDay = true, now = "garbage")).daylight, 0.0)
     }
 
     @Test fun windDirectionAndHemisphere() {
-        assertTrue(cfs(sceneSnap(windDir = 270.0)).windEast > 0)        // from the west → right
-        assertTrue(cfs(sceneSnap(windDir = 90.0)).windEast < 0)         // from the east → left
+        // looking north (Auckland): from the west → right, from the east → left; the other way
+        // round looking south
+        assertTrue(cfs(sceneSnap(windDir = 270.0)).windEast > 0)
+        assertTrue(cfs(sceneSnap(windDir = 90.0)).windEast < 0)
+        assertTrue(cfs(sceneSnap(windDir = 270.0, lat = 51.5)).windEast < 0)
         assertTrue(cfs(sceneSnap(lat = -36.8)).southern)
         assertFalse(cfs(sceneSnap(lat = 51.5)).southern)
         assertEquals(1.0, windDrift(270.0), 1e-9)
@@ -190,24 +189,16 @@ class SceneTest {
         assertTrue(night.first.blue + night.first.green < day.first.blue + day.first.green)
     }
 
-    @Test fun arcGoesFromBottomLeftThroughTheTopToBottomRight() {
-        val rise = arcPoint(0.0, 0f, 0f, 400f, 200f, 20f)!!
-        val top = arcPoint(0.5, 0f, 0f, 400f, 200f, 20f)!!
-        val set = arcPoint(1.0, 0f, 0f, 400f, 200f, 20f)!!
-        assertTrue(rise.second > 200f && set.second > 200f)              // hidden below the horizon
-        assertTrue(top.second < 60f && rise.first < top.first && top.first < set.first)
-        assertNull(arcPoint(1.2, 0f, 0f, 400f, 200f, 20f)); assertNull(arcPoint(null, 0f, 0f, 400f, 200f, 20f))
-    }
-
-    @Test fun moonIsPlacedForThePlaceAndTime() {
-        // 21:00 NZDT on 15 Nov 2026 the Moon is up in Auckland; at 08:00 the next morning it isn't
-        val evening = cfs(sceneSnap(now = "2026-11-15T21:00"))
-        assertTrue(evening.moonUp)
-        val p = evening.moonProgressAt(nzMs("2026-11-15T21:00"))!!
-        assertTrue("$p", p in 0.0..1.0)
-        assertNotNull(evening.moonPhaseAngle)
-        val morning = cfs(sceneSnap(now = "2026-11-16T08:00"))
-        assertFalse(morning.moonUp)
+    @Test fun moonIsWorkedOutForThePlaceAndTime() {
+        // 21:00 NZDT on 15 Nov 2026 the Moon is up in Auckland (PyEphem: 46.4 degrees); at 08:00 the
+        // next morning it isn't (-27.8)
+        val evening = SceneEngine(clock = { nzMs("2026-11-15T21:00") })
+        evening.setConditions(cfs(sceneSnap(now = "2026-11-15T21:00")))
+        assertTrue(evening.sky().moon.up); assertEquals(46.4, evening.sky().moon.altitude, 0.3)
+        assertNotNull(evening.cond.moonPhaseAngle)
+        val morning = SceneEngine(clock = { nzMs("2026-11-16T08:00") })
+        morning.setConditions(cfs(sceneSnap(now = "2026-11-16T08:00")))
+        assertFalse(morning.sky().moon.up)
     }
 
     @Test fun aLaterHourUsesThatHoursWeather() {

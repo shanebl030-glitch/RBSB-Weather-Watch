@@ -121,3 +121,164 @@ A summary of decisions and work, newest last.
   - So every window started at High, and no completed window ran at Standard.
 - TEST_REPORT.md and SKY.md now say exactly that. The quality-control behaviour is unchanged.
 - **For Stage 7:** all three step-downs came in the first seconds after launch, while the app also makes its cloud sprites and Moon picture.
+
+## 28 Nov 2026: Stage 3 approved and started
+
+- Shane approved the final Stage 3 proposal and decisions D1 to D10, then authorised the Stage 3 branch. His conditions:
+  - keep the verified Moon, and port its tested changes without merging the verification branch;
+  - provide emulator screenshots at each visual milestone, and pause for his review once the main screens work;
+  - smooth scrolling and readable layouts on every round size;
+  - never present missing or stale weather as current;
+  - separate verified results from those awaiting a real watch;
+  - version 0.1.0-dev; Android and Desktop untouched; no production signing, publishing or new permissions; no merge without his final approval.
+- Claude updated the development plan: Stage 2 merged, Stage 3 in progress.
+- Shane added a milestone at the end of Stage 3: a private beta APK (`.dev`, development-signed, sample data clearly labelled), with Linux Mint install and removal steps and a real-watch checklist. Claude added it to the development plan. It is not to be rushed.
+- **Work so far** (branch `claude/stage-3-weather-app`):
+  - the Moon changes ported, D10 live Moon, the data core, all main screens and detail screens, and the no-data screens;
+  - the emulator tests now screenshot every screen and state on all five emulators and check round-screen fit, taps, bezel, touch scrolling, back, animation and the on-device Moon.
+- **Problems the emulator runs found, and their fixes:**
+  - The sky filled only two thirds of the screen. Fixed.
+  - Words over the sky collided with the time on 432 px. They now sit in three bands sized from the screen.
+  - An API 34 call would have crashed the Moon screen on Wear OS 4. Lint caught it, and it's fixed.
+  - Open screens kept the data they were first drawn with, so new data or a new sample never appeared. Fixed.
+  - The first Back-button press did nothing on Wear OS 4. Fixed. The first fix overrode an Activity method whose parent call lint marks as restricted (RestrictedApi), so the build check failed although all tests passed; a second attempt inside the Compose screen passed lint but left a blank screen after Back on both Wear OS 6 emulators (screenshot and recording checked). The Back button is now taken on the window callback, the same point as the first fix but without the restricted call, with a unit test.
+  - Three test mistakes were corrected: the bezel was turned the wrong way, slow injected swipes didn't count as a swipe, and the scroll-away check counted the forecast icons' own animation. Created By Shane BlackbuRn
+
+## 28 Nov 2026: milestone screenshots checked before review
+
+- All workflows passed on `5f7e019` (179 tests; lint 0 errors; all five emulators PASS; signing gate 1 passed).
+- Before sending the screenshots, Claude checked them and found a defect the tests had missed: on 432 px the "No update since Sat 10:00" chip wrapped onto two lines and "10:00" ran into the place name.
+  - The round-screen check only tested the circle's edge, and a failed fit was printed but did not fail the run. Both are fixed: overlapping text now fails the run.
+  - The chip now stays on one line, gives only the day when the data is from an earlier day (the age line still gives the hours), and shrinks its text slightly for the longest 12-hour labels.
+  - New tests: every sample, both clock formats and every age band stay at 24 characters or fewer. The emulators now also screenshot the 12-hour labels.
+  - On its first run the new overlap check flagged the warnings chip on four emulators. The screenshots show a clear gap: uiautomator reports the chip's enlarged 48 dp touch area, not the drawn label. Tappable elements are now left out of the overlap test (they are still checked against the round edge and reviewed by eye). The old-data chips all fitted on one line, including the 12-hour labels.
+- All workflows passed on `b715be0`: 180 tests, lint 0 errors, all five emulators PASS (80 of 80 round-fit checks OK, Back and swipe-right on all five, bezel on both 480 px images, on-device Moon test), signing gate 1 passed.
+- **Paused for Shane's visual review** as he asked: the screenshots from that run (all screens and data states on all five emulators, plus recordings) were sent as a review page. The phone link (Data Layer listener) and the rest of Stage 3 wait for his review.
+
+## 30 Nov – 2 Dec 2026: the Sun and Moon correction
+
+**Shane (30 Nov):** the Sun and Moon looked astronomically wrong on his phone and widget, and both rose on the left. He asked for an investigation across all four products before any change, and for the Watch work to pause meanwhile.
+
+**Found:**
+- **Root cause:** the fixed rise-left arc, shared by every product: a mirror image south of the equator, with the Sun and Moon never placed relative to each other.
+- **Also found on the watch:** the sample skies showed no Sun or Moon (the scene ran on the real clock while a sample's sky is for its own moment).
+
+**Shane (2 Dec):** approved the correction:
+- the true-sky Moon and the whole horizon;
+- Android, then Watch, then Desktop;
+- the phone link continuing in parallel;
+- the corrected sky in the private beta;
+- the astronomy kept separate from the phone link, so each can be reviewed on its own.
+
+**Done on `claude/stage-3-astro` (from `97af52d`):**
+- copied Android 0.7.3's sky code and fitted it to the round screen;
+- fixed the sample clock;
+- tests, documentation (`docs/SKY_PROJECTION.md`, `SKY.md`, user guide).
+
+**Wrap fix (2 Dec):** reviewing the first round sky pictures found a faint copy of the Sun's glow at the far edge for an Auckland December sunrise (65° from the seam). The copy was tested against the glow's width; it is now drawn only while the disc overlaps the seam and fades in. Ported from Android commit 88f4ddd, with its test (`noCopyAtTheFarSideWhileTheDiscIsClearOfTheSeam`).
+
+## 2 Dec 2026: Stage 3 continues: the phone link
+
+**Shane (29 Nov):** approved the visual milestone ("They look amazing, and I'm very happy with the Moon and the overall visual design") and authorised the rest of Stage 3, then the private beta APK with Linux Mint instructions.
+
+**Shane (30 Nov – 2 Dec):** paused for the Sun and Moon investigation; then approved the correction.
+- The phone link continues in parallel, kept separate from the sky correction (`claude/stage-3-astro`) so each can be reviewed and tested on its own.
+
+**Done on `claude/stage-3-weather-app`:**
+- the phone link as the approved proposal described:
+  - the listener, Inbox, PhoneLink, refresh limit and capabilities;
+  - the start-up read and "Try again";
+- the manifest safeguards in CI;
+- unit tests and the emulator Data Layer test;
+- `docs/DATA_LAYER.md`.
+
+**Phone link checks (2 Dec):** first CI run: one unit test expected the wrong rejection reason for `bad-timezone` (the shared contract says `BAD_FORMAT`); fixed in the test. On all five emulators the real Data Layer delivered to the listener service about 100 ms after writing, and the start-up read found the stored item. The on-device test then failed on its own fixture (a snapshot sent before it was fetched, which the encoder correctly refuses); fixed in the test.
+
+## 2 Dec 2026: the private beta branch
+
+**Shane (2 Dec, 16:14):** continue. Before the beta:
+- finish the Android stability investigation;
+- send short screen recordings;
+- combine the Watch sky correction and the phone link on a separate beta branch, and run the complete tests and CI on it;
+- confirm the Moon texture, movement, cloud drift and playback;
+- then the development-signed beta APK with its SHA-256 checksum, beginner Linux Mint instructions and a real-watch checklist.
+
+He doesn't want to uninstall Android 0.7.2 or risk his settings and places. The watch beta stays testable with clearly labelled sample data. No merges, public releases or production signing without his approval.
+
+**Done:** `claude/stage-3-beta` made from `claude/stage-3-weather-app` (1614fca) with `claude/stage-3-astro` (106feaf) merged in. The only conflict was this transcript (both sections kept). Neither branch is merged into main.
+
+**Beta installer and guides:** added `docs/BETA_INSTALL.md`, `docs/REAL_WATCH_CHECKLIST.md` and `scripts/beta/install-watch-beta.sh`.
+
+The script was tested locally against a simulated adb:
+- a phone only: refused, nothing installed;
+- a phone and a watch: installed on the watch only;
+- update, then uninstall;
+- an unauthorised watch;
+- a wrong checksum: nothing installed;
+- an adb older than version 30;
+- two watches.
+
+The emulator workflow now runs the script against each emulator's real adb.
+
+**Time-lapse for review (2 Dec):** a new test draws the round sky every 15 minutes over a whole day: Auckland on 2 Dec, and Tromsø on 21 Jun with the midnight Sun. It uses the real scene code with the NASA Moon, partly cloudy with a south-west wind. The frames go into the CI log so they can be joined into short videos for Shane. The test fails if the Sun jumps between frames, apart from Tromsø's one crossing behind the viewer.
+
+Created By Shane BlackbuRn
+
+
+
+## 4 Dec 2026: Stage 3 resumed, the Linux Mint installer first
+
+Desktop 2.5.2 and Android 0.7.3 are released. Shane resumed the Watch and approved this order:
+1. a free graphical Linux Mint installer, proven by installing the existing beta on his watch before Stage 3 is merged;
+2. test phone-delivered updates on his real watch (the watch install-updates permission approved for testing only, with signature and checksum checks);
+3. complete Stage 3 and prepare the PR;
+4. the Android 0.8.0 phone-to-watch sync proposal;
+5. Stage 4 (always-on display, battery) before the first official Watch release;
+6. Stage 5 (Tile) after it.
+
+His devices: Galaxy Watch6 Classic 43 mm (SM-R950), Galaxy A22, Linux Mint. The installer must be "as simple and user-friendly as possible, with clear instructions, automatic connection checks and useful error messages". No Google Play fees, production signing, merges or releases without his approval.
+
+**Done:** the installer on `claude/watch-installer` (from `claude/stage-3-beta`).
+- Linux Mint 22's adb can't find watches by itself (no mDNS), so the installer uses Avahi.
+- Testing the real windows found that zenity 4 ignores Enter in radio lists and forms; the menu became a plain list and the address and code became separate boxes. Typing just the port is accepted.
+- The pairing code is masked in the log.
+- 21 scenarios, the real-window walkthrough, and a CI workflow with real adb on Wear OS 4 and 6 emulators.
+- Honest limit: wireless pairing needs his real watch.
+
+Created By Shane BlackbuRn
+
+## 4 Dec 2026 (evening): the first real-watch install
+
+17:50 Shane reported the installer failing: `adb connect` "failed to connect" and `adb pair` "Failed: Unable to start pairing client", with Wi-Fi, Developer mode, ADB debugging and Wireless debugging on, and Bluetooth tried off. He asked for the underlying cause and a diagnostic, not a repackage.
+
+Found: in Mint 22's adb that pairing message means no network connection could be made to the port (reproduced here). Samsung's guide also requires "Turn off automatic Wi-Fi", which the installer's steps had left out. Wrote `rbsb-watch-diagnose`, a layer-by-layer connection diagnostic.
+
+18:00 Shane installed it successfully: **Check the connection to the watch**, followed the windows, then **Install or update RBSB-Weather Watch**. RBSB-Weather runs on his Galaxy Watch6 Classic (SM-R950). He asked for the procedure to be documented, whether the check should run automatically before installing, and the real-watch checklist. Stage 3 merge and Android 0.8.0 stay on hold until his testing and approval.
+
+Created By Shane BlackbuRn
+
+## 4 Dec 2026 (18:08): plan approved, Phase A
+
+Shane approved Phases A to D with conditions:
+- Phase A: installer 1.0.1 with 1.0.0 kept as fallback; correct the emulator size after checking the SM-R950's specification; the remaining checklist with clear instructions and expected results.
+- Phase B: update feasibility with mandatory checksum, package, version and signing-key checks, user confirmation, data kept; a local install doesn't prove phone delivery; Linux Mint stays the free fallback.
+- Phase C: PR and report, no merge without approval.
+- Phase D: Android `.dev` build with the test key, beside the untouched production 0.7.3; background refresh 30/60/120 min (default 60); keep the 45-minute ageing indicator; outdated warning at 3 h, clear warning at 12 h; manual refresh on both with rate limiting; send the latest weather when the watch reconnects.
+
+**Phase A done:** installer 1.0.1 (connect first, Install now after Check, Diagnose in the menu and the .deb), 24 scenarios, the real-window walkthrough, upgrade and fallback tested; SM-R950 confirmed as 432 × 432 px and the emulators corrected; checklist rewritten.
+
+Created By Shane BlackbuRn
+
+## 4 Dec 2026 (18:49): installer 1.0.1 on the real watch
+
+Shane installed installer 1.0.1 and reported "That worked perfectly" on his Galaxy Watch6 Classic (SM-R950). The rest of the real-watch checklist (sections 2–7) is still to do.
+
+Created By Shane BlackbuRn
+
+## 4 Dec 2026 (21:14): Phase B confirmed; Phase C prepared
+
+Shane confirmed Phase B on his watch: permission allowed through the watch's settings (no --allow needed), bad checksum and other key refused, the good file passed all five checks, Android's own confirmation, update 0.1.1 → 0.1.2 succeeded, data marker M-92f8e2ec kept, same version refused. The cancel step wasn't done on the real watch; recorded as such (on `claude/update-feasibility`).
+
+Phase C: version raised to 0.1.3-dev (his watch now has 0.1.2-dev), `docs/STAGE3_REVIEW.md` written, the full emulator suite run on the final commit, and the pull request opened for his review. His priority now is Android 0.8.0 and live weather on the watch. No merge, production signing or publishing without his approval.
+
+Created By Shane BlackbuRn

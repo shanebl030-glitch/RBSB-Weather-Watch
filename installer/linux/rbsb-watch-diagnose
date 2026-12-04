@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# RBSB-Weather Watch connection diagnostic.
+# Finds exactly where the connection between this computer and the watch fails, one layer at a time:
+#   1 this computer's adb   2 this computer's network   3 can it see the watch announce itself (mDNS)
+#   4 is the watch's address on this network (route, ping, ARP)   5 do the watch's ports answer (TCP)
+#   6 adb pair / adb connect themselves.
+# It changes nothing on the computer or the watch (apart from pairing, if you type a code).
+# The report is shown and saved to ~/rbsb-watch-diagnosis.txt. The pairing code is never saved.
+# Usage: bash rbsb-watch-diagnose            Created By Shane BlackbuRn
+set -u
+VERSION="1.0.0"
+ADB="${RBSB_ADB:-adb}"
+REPORT="${RBSB_REPORT:-$HOME/rbsb-watch-diagnosis.txt}"
+: > "$REPORT"
+FINDINGS=()
+
+say()  { printf '%s\n' "$*" | tee -a "$REPORT"; }
+head_() { say ""; say "== $* =="; }
+ok()   { say "  OK    $*"; }
+bad()  { say "  FAIL  $*"; }
+note() { say "  info  $*"; }
+find_() { FINDINGS+=("$*"); }
+run()  { say "  \$ $*"; "$@" 2>&1 | sed 's/^/      /' | tee -a "$REPORT"; }
+
+# TCP test with a clear answer: open / refused / timeout / unreachable
+tcp() {   # ip port
+  python3 - "$1" "$2" <<'EOF' 2>/dev/null || echo "error"
+import socket, sys, errno
+s = socket.socket(); s.settimeout(4)
+try:
+    s.connect((sys.argv[1], int(sys.argv[2]))); print("open")
+except socket.timeout: print("timeout")
+except ConnectionRefusedError: print("refused")
+except OSError as e:
+    print({errno.EHOSTUNREACH: "unreachable", errno.ENETUNREACH: "unreachable"}.get(e.errno, "error " + str(e)))
+finally: s.close()
+EOF
+}
+valid_ip()   { printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; }
+valid_port() { printf '%s' "$1" | grep -Eq '^[0-9]{2,5}$'; }
+
+clear 2>/dev/null
+say "RBSB-Weather Watch connection diagnostic $VERSION   ($(date '+%F %T'))"
+say "Created By Shane BlackbuRn"
+
+say ""
+say "Before starting, on the watch (Samsung's own list for Galaxy Watch):"
+say "  - Settings > Connections > Wi-Fi: On, joined to the SAME network as this computer"
+say "  - Settings > Developer options: ADB debugging ON"
+say "  - Settings > Developer options: 'Turn off automatic Wi-Fi' ON"
+say "  - Settings > Developer options: Wireless debugging ON ('Always allow on this network' if asked)"
+say "  - keep the watch awake on its charger while this runs"
+read -r -p "Press Enter when that's done... " _
+
+# ------------------------------------------------------------------ 1 adb on this computer ---------
+head_ "1. adb on this computer"
+if ! command -v "$ADB" >/dev/null 2>&1; then bad "adb is not installed"; find_ "adb is missing: sudo apt install adb"; fi
+say "  every adb on the PATH (links followed):"
+ADBS=$(type -ap adb 2>/dev/null | while read -r a; do readlink -f "$a"; done | sort -u)
+printf '%s\n' "$ADBS" | sed 's/^/      /' | tee -a "$REPORT"
+run "$ADB" version
+n=$(printf '%s\n' "$ADBS" | grep -c .)
+[ "$n" -gt 1 ] && { bad "more than one adb is installed"; find_ "Several adb programs are installed. Different versions fight over the same adb server and break pairing. Tell Claude which ones are listed in section 1."; }
+for k in "$HOME/.android/adbkey" "$HOME/.android/adbkey.pub"; do
+  if [ -s "$k" ]; then ok "$k exists"; else note "$k not there yet (adb creates it when needed)"; fi
+done
+[ -d "$HOME/.android" ] && [ ! -w "$HOME/.android" ] && { bad "$HOME/.android is not writable"; find_ "adb can't write its keys in ~/.android (owned by root?). Fix: sudo chown -R $USER: ~/.android"; }
+
+# ------------------------------------------------------------------ 2 this computer's network -----
+head_ "2. This computer's network"
+run ip -4 -brief address
+run ip -4 route
+dev=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+me=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+note "this computer goes out through '$dev' with address $me"
+case "$dev" in wl*) note "'$dev' is Wi-Fi" ;; en*|eth*) note "'$dev' is a cable (Ethernet). That's fine if the router puts cable and Wi-Fi on the same network." ;; esac
+if command -v nmcli >/dev/null 2>&1; then
+  ssid=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | sed -n 's/^yes://p' | head -1)
+  [ -n "$ssid" ] && note "this computer's Wi-Fi network: $ssid"
+fi
+vpn=$(ip -brief link 2>/dev/null | awk '$1 ~ /^(tun|tap|wg|tailscale|proton|nordlynx|ppp|zt)/ {print $1}' | tr '\n' ' ')
+if [ -n "$vpn" ]; then bad "a VPN looks active: $vpn"; find_ "A VPN is on ($vpn). VPNs often block devices on the home network. Turn the VPN off and run this again."; else ok "no VPN found"; fi
+if command -v ufw >/dev/null 2>&1 && systemctl is-active -q ufw 2>/dev/null; then note "the firewall (ufw) service is running; its default allows this computer to connect out, which is all adb needs"; fi
+
+# ------------------------------------------------------------------ 3 does the watch announce itself
+head_ "3. Can this computer hear the watch announce itself? (mDNS, needs Wireless debugging on)"
+MD_IP=""; MD_CONNECT=""; MD_PAIR=""
+if command -v avahi-browse >/dev/null 2>&1; then
+  say "  (looking for 8 seconds; open 'Pair new device' on the watch now to see the pairing port too)"
+  out=$(timeout 8 avahi-browse -rpt _adb-tls-connect._tcp 2>/dev/null; timeout 8 avahi-browse -rpt _adb-tls-pairing._tcp 2>/dev/null)
+  printf '%s\n' "$out" | awk -F';' '$1=="=" {print "      " $4 "  " $3 "  " $8 ":" $9 "  (" $5 ")"}' | sort -u | tee -a "$REPORT"
+  MD_IP=$(printf '%s\n' "$out" | awk -F';' '$1=="=" && $3=="IPv4" {print $8; exit}')
+  MD_CONNECT=$(printf '%s\n' "$out" | awk -F';' '$1=="=" && $3=="IPv4" && $5=="_adb-tls-connect._tcp" {print $9; exit}')
+  MD_PAIR=$(printf '%s\n' "$out" | awk -F';' '$1=="=" && $3=="IPv4" && $5=="_adb-tls-pairing._tcp" {print $9; exit}')
+  if [ -n "$MD_IP" ]; then ok "the watch was heard at $MD_IP (connect port ${MD_CONNECT:-?}, pairing port ${MD_PAIR:-not open})"
+  else note "nothing heard. Not proof of a fault on its own: some routers block these announcements."; fi
+else
+  note "avahi-browse not installed (sudo apt install avahi-utils); skipping"
+fi
+
+# ------------------------------------------------------------------ ask for the numbers -----------
+head_ "The numbers on the watch"
+say "  On the watch: Settings > Developer options > Wireless debugging."
+say "  Press Enter to accept a number found automatically [in brackets]."
+read -r -p "  Watch IP address [${MD_IP}]: " WIP; WIP=${WIP:-$MD_IP}; WIP=${WIP// /}
+read -r -p "  Port shown under 'IP address & Port' on the main Wireless debugging screen [${MD_CONNECT}]: " CP; CP=${CP:-$MD_CONNECT}; CP=${CP// /}; CP=${CP##*:}
+say "  Now tap 'Pair new device' on the watch and keep that screen open."
+read -r -p "  Port on the pairing screen (leave empty to skip pairing) [${MD_PAIR}]: " PP; PP=${PP:-$MD_PAIR}; PP=${PP// /}; PP=${PP##*:}
+CODE=""
+[ -n "$PP" ] && read -r -p "  6-digit code on the pairing screen (leave empty to only test the network): " CODE
+CODE=${CODE// /}
+say "  typed: watch $WIP, connect port ${CP:-none}, pairing port ${PP:-none}, code $([ -n "$CODE" ] && echo given || echo none)"
+valid_ip "$WIP" || { bad "'$WIP' isn't an IP address like 192.168.1.23"; find_ "No valid watch IP address was typed."; WIP=""; }
+
+# ------------------------------------------------------------------ 4 is the watch on this network -
+if [ -n "$WIP" ]; then
+  head_ "4. Is the watch at $WIP reachable on this network?"
+  [ -n "$MD_IP" ] && [ "$MD_IP" != "$WIP" ] && { bad "typed $WIP but the watch announces itself at $MD_IP"; find_ "The IP address typed ($WIP) is not the one the watch announces ($MD_IP). Use $MD_IP."; }
+  rt=$(ip -4 route get "$WIP" 2>/dev/null | head -1); say "  route: $rt"
+  VIA=0
+  if printf '%s' "$rt" | grep -q " via "; then VIA=1; bad "the watch's address is NOT on this computer's local network (it would go through a router)"
+    find_ "The watch ($WIP) and this computer ($me) are on different networks. Put both on the same Wi-Fi network (not a guest network, not a different band with a different name)."
+  else ok "the watch's address is on this computer's local network ($dev)"; fi
+  say "  ping (3 tries):"; ping -c 3 -W 1 "$WIP" 2>&1 | tail -2 | sed 's/^/      /' | tee -a "$REPORT"
+  PING_OK=0; ping -c 1 -W 1 "$WIP" >/dev/null 2>&1 && PING_OK=1
+  neigh=$(ip neigh show "$WIP" 2>/dev/null); say "  neighbour table: ${neigh:-(no entry)}"
+  L2=0
+  case "$neigh" in *lladdr*) L2=1; ok "a device at $WIP answered on the local network (hardware address seen)";;
+    *) bad "no device answered at $WIP on the local network";; esac
+fi
+
+# ------------------------------------------------------------------ 5 do the watch's ports answer --
+CT=""; PT=""
+if [ -n "$WIP" ]; then
+  head_ "5. Do the watch's ports answer?"
+  if valid_port "${CP:-x}"; then CT=$(tcp "$WIP" "$CP"); say "  connect port $WIP:$CP -> $CT"; fi
+  if valid_port "${PP:-x}"; then PT=$(tcp "$WIP" "$PP"); say "  pairing port $WIP:$PP -> $PT"; fi
+  say "  (open = the watch is listening; refused = the watch is there but that port is wrong or closed;"
+  say "   timeout = nothing comes back: blocked by the network, or the watch's Wi-Fi is asleep)"
+fi
+
+# ------------------------------------------------------------------ 6 adb itself -------------------
+if [ -n "$WIP" ]; then
+  head_ "6. adb itself"
+  run "$ADB" devices -l
+  if [ -n "$CODE" ] && [ "$PT" = "open" ]; then
+    say "  \$ adb pair $WIP:$PP ******"
+    pout=$(timeout 30 "$ADB" pair "$WIP:$PP" "$CODE" 2>&1); printf '%s\n' "$pout" | sed 's/^/      /' | tee -a "$REPORT"
+    case "$pout" in *"Successfully paired"*) ok "paired";; *) bad "pairing failed";; esac
+  fi
+  if [ "$CT" = "open" ]; then
+    run timeout 20 "$ADB" connect "$WIP:$CP"; sleep 1; run "$ADB" devices -l
+    note "a watch listed as 'offline' after a failed connect is adb's leftover entry, not a working connection"
+  fi
+fi
+
+# ------------------------------------------------------------------ verdict ------------------------
+head_ "WHERE IT FAILS"
+if [ -n "$WIP" ] && [ "${VIA:-0}" = 1 ]; then
+  : # different networks: already the finding; port answers would come from the router, not the watch
+elif [ -n "$WIP" ]; then
+  if [ "$CT" = "open" ] || [ "$PT" = "open" ]; then
+    find_ "The network is fine: the watch's port answered. If adb still fails, the problem is in adb or pairing; send this report."
+  elif [ "$CT" = "refused" ] || [ "$PT" = "refused" ]; then
+    find_ "The watch is reachable but refuses the port. The port number is out of date: it changes every time Wireless debugging is switched on, and the pairing port only exists while 'Pair new device' is open. Read the numbers again and retry straight away."
+  elif [ "${L2:-0}" = 1 ] || [ "${PING_OK:-0}" = 1 ]; then
+    find_ "The watch is on the network, but its debugging ports don't answer (timeout). Most likely Wireless debugging switched itself off (it does when the watch's Wi-Fi drops). Check 'Turn off automatic Wi-Fi' is ON in Developer options, or the router filters traffic between devices. Keep the watch awake on its charger, turn Wireless debugging off and on, and run this again."
+  elif [ -n "$MD_IP" ]; then
+    find_ "The watch announces itself, but direct connections to it never arrive. This is typical of a router with 'AP/client isolation' or a guest network. Test: turn on the Galaxy A22's hotspot, join both the computer and the watch to it, and run this again."
+  else
+    find_ "Nothing answers at $WIP at all: wrong address, the watch dropped Wi-Fi (check 'Turn off automatic Wi-Fi' is ON in Developer options), or the router isolates devices. Keep the watch awake, check the address, and if it still fails try the phone-hotspot test (join the computer and the watch to the Galaxy A22's hotspot)."
+  fi
+fi
+i=1; for f in "${FINDINGS[@]}"; do say "  $i. $f"; i=$((i+1)); done
+say ""
+say "Saved to $REPORT (the pairing code is not in it). Send this file to Claude."
