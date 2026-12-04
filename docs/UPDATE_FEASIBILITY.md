@@ -71,4 +71,4 @@ The script copies only the `update-test_*` files to the watch.
 
 ## Results
 
-Emulators (Wear OS 4 and 6, Android's real installer): **all passed**; the files for the watch come from run 47284894653, which passed on both. Details in TEST_REPORT.md ("Phase B: update feasibility"). Real watch: to do.
+Emulators (Wear OS 4 and 6, Android's real installer): **all passed**; the files for the watch come from run 47284894653, which passed on both. Details in TEST_REPORT.md ("Phase B: update feasibility"). Real watch (SM-R950, Wear OS 6, 4 Dec 2026): **passed**: permission allowed on the watch's own screen, every file judged correctly, update installed with Android's confirmation, data kept. The cancel step wasn't done on the real watch.

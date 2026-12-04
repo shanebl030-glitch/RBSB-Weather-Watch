@@ -282,3 +282,9 @@ Shane: installer 1.0.1 (Check, then Install now) worked perfectly with the origi
 **Phase B:** a test-only branch `claude/update-feasibility`: the debug-only "RBSB update test" screen with mandatory checks (size, SHA-256, package, newer version, signing key), the app's own confirmation and then Android's, a data marker and log that survive the update, and `rbsb-update-test.sh` to copy test files. On Wear OS 4 and 6 emulators with Android's real installer, everything passed: every bad file refused for the right reason; blocked without permission; cancel changes nothing; update installs and keeps the data. Finding: the emulators have no dedicated "install unknown apps" switch. Next: the real-watch test (docs/UPDATE_FEASIBILITY.md).
 
 Created By Shane BlackbuRn
+
+## 4 Dec 2026 (21:13): Phase B passed on the real watch
+
+Shane ran the update test on his SM-R950 (Wear OS 6) and sent the watch's log. The watch has its own "install unknown apps" screen (allowed on the watch, no adb); the good file passed all checks, the bad-checksum and other-key files were refused for the right reasons; the update installed after Android's confirmation and the data marker survived; the same file was then refused as already installed. The cancel step wasn't done on the real watch (passed on the emulators). Phone-to-watch delivery is still untested (needs Android 0.8.0).
+
+Created By Shane BlackbuRn

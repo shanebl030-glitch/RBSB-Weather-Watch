@@ -15,6 +15,7 @@ Approved by Shane on 4 Dec 2026: the watch's install-updates permission **for te
 - `scripts/update-test/rbsb-update-test.sh`: copies test files into the test app's private folder (via `run-as`), `--allow` (permission through adb, if the watch has no settings screen), `--collect` (the log), `--clean`.
 - Wear OS 4 (Android 13) left the signing information empty when only the newer field was requested for an uninstalled APK; asking for both fields fixed it, and the log records how the key was read.
 - CI (`update-feasibility.yml`): builds 0.1.1-dev plus six test files (good, bad checksum, no checksum, other key, older, other app) and runs the whole flow with Android's real installer on Wear OS 4 and Wear OS 6 emulators (432 px). **All passed** (run 47283585363). Making the test driver reliable took several runs: it first tapped the confirmation's question text instead of the Update button.
+- **Real watch (Shane, SM-R950, Wear OS 6): passed.** The watch has its own "install unknown apps" screen (allowed in about 20 s, no adb). Every file judged correctly; the update installed in about 15 s after Android's confirmation; the data marker and log survived. The cancel step wasn't done on the real watch. Log kept in `docs/evidence/`.
 - Version: this branch builds 0.1.1-dev; the test update is 0.1.2-dev. The next beta will be 0.1.3-dev or later.
 
 Created By Shane BlackbuRn

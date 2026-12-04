@@ -18,6 +18,24 @@ Code tested: `d8911ef` on `claude/stage-2-animated-sky`, the final Stage 2 code 
 
 The commit before the review fix, `40d7bb5`, also passed all six runs (pull request: Build and test `46089810618`, emulators `46089810652`, Signing gate 1 `46089810649`). This report was then updated in a documentation-only commit, which the pull request shows passing the same workflows.
 
+## Phase B: update feasibility on the real watch (4 Dec 2026, Shane)
+
+Galaxy Watch6 Classic 43 mm **SM-R950, Wear OS 6 (API 36)**, test build 0.1.1-dev installed with installer 1.0.1. The watch's own log is kept in `docs/evidence/phase-b-real-watch-SM-R950-2026-12-04.txt`.
+
+| Step | Result |
+|---|---|
+| Data marker made (M-92f8e2ec) | PASS |
+| "Allow installing updates": the watch **has** a dedicated "install unknown apps" screen (Wear OS settings); allowed on the watch in about 20 s, no adb needed | PASS |
+| Good file: all five checks pass, Install offered | PASS |
+| Bad checksum: refused on the checksum only | PASS |
+| Other signing key: refused on the key only | PASS |
+| Install tapped, Android's confirmation shown, accepted: "installed" in about 15 s | PASS |
+| Opened afterwards as 0.1.2-dev (code 1000102) with the **same data marker** and the earlier log | PASS: data kept |
+| The same file again: refused ("the version already installed") | PASS |
+| Cancelling Android's confirmation (guide step 6) | **not tested on the real watch** (passed on both emulators) |
+
+**Conclusion:** on Shane's watch the app can install a verified, newer, same-key update of itself with the user's confirmation, keeping its data. **Still not tested:** delivering the file from the phone over Bluetooth / the Data Layer (needs Android 0.8.0).
+
 ## Phase B: update feasibility (emulators, 4 Dec 2026, run 47283585363)
 
 Branch `claude/update-feasibility` (test only). Android's real installer on Wear OS 4 (API 33) and Wear OS 6 (API 36) emulators, 432 px.
