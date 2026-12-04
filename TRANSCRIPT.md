@@ -282,3 +282,15 @@ Shane confirmed Phase B on his watch: permission allowed through the watch's set
 Phase C: version raised to 0.1.3-dev (his watch now has 0.1.2-dev), `docs/STAGE3_REVIEW.md` written, the full emulator suite run on the final commit, and the pull request opened for his review. His priority now is Android 0.8.0 and live weather on the watch. No merge, production signing or publishing without his approval.
 
 Created By Shane BlackbuRn
+
+## 5 Dec 2026 (12:10): live weather on the real watch; scrolling and sunrise
+
+Shane installed Android 0.8.0-dev on his Galaxy A22 and watch 0.1.3-dev on his SM-R950: **live weather synchronisation works.** His feedback:
+1. The watch shows 7 days, not 10: he is happy with 7; documents and test requirements changed to match.
+2. Sunrise and sunset weren't anywhere on the watch's first screen: added to the Now section.
+3. Scrolling lagged noticeably: investigate the sky during scrolling, frame timing, CPU and memory, recomposition, the Moon, touch and bezel; optimise without changing the approved design, the NASA Moon or the astronomy.
+PR #4 stays unmerged until he has tested the improvements; no merging, production signing or publishing without his approval.
+
+**Found:** each animated weather icon ran its own every-frame loop, so the first screen redrew about 28 times a second at rest (31% CPU on the emulator); the sky was redrawn in full on every scroll frame; the edge fade redrew the whole list off screen every frame; bezel turns queued up as separate animations. **Fixed** without changing the look: one shared icon clock, sky and icons hold still while scrolling, own layers for the sky and icons, the edge fade drawn as black over the edges, the bezel glides to one target. **Measured** on the same emulator: at rest 280 → 3 frames in 10 s and 31% → 1.9% CPU; memory 77 → 72 MB; while scrolling, the emulator's own software graphics dominate (about 250 of 260 slow frames), so the real watch decides. The Moon was already drawn off the main thread and cached; composition work while scrolling was small (15 to 24 slow frames on the app's thread).
+
+Created By Shane BlackbuRn

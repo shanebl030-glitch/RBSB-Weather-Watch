@@ -56,7 +56,7 @@ Any path not starting with `/rbsb/` is ignored.
 | `place` | yes | See below |
 | `current` | yes | See below |
 | `hourly` | yes | Up to 48 hours from the current hour, in order |
-| `daily` | yes | Up to 10 days from today, in order |
+| `daily` | yes | Up to 10 days from today, in order. RBSB-Weather for Android 0.8.0 sends 7, all the days its providers give (Shane is happy with 7, 5 Dec 2026). |
 | `warnings` | yes | Up to 20, see below |
 | `sun` | yes | `rise`, `set`: today's times, or null |
 | `moon` | yes | See below |
