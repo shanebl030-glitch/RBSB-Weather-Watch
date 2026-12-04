@@ -4,6 +4,13 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Stage 3 review: version 0.1.3-dev (branch `claude/watch-installer`, not merged)
+
+- Version **0.1.3-dev** (code 1000103). Shane's watch has 0.1.2-dev from the Phase B update test, and Android won't install an older version over a newer one, so the next beta from Stage 3 must be higher. The build check, the version test and the beta file names follow it.
+- `docs/STAGE3_REVIEW.md`: what the Stage 3 pull request contains, the evidence, what the real watch hasn't checked yet, and the merge proposal. Nothing is merged until Shane approves.
+
+Created By Shane BlackbuRn
+
 ## Linux Mint installer 1.0.1 (branch `claude/watch-installer`, not merged)
 
 Phase A of the plan approved on 4 Dec 2026. Installer 1.0.0 is kept as the known-good fallback (installing its .deb goes back to it; tested).

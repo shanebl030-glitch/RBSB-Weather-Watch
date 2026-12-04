@@ -16,7 +16,7 @@
 # Created By Shane BlackbuRn
 
 set -u
-APK_NAME="rbsb-weather-watch_0.1.0-dev_debug.apk"
+APK_NAME="rbsb-weather-watch_0.1.3-dev_debug.apk"
 PKG="io.github.shanebl030glitch.rbsbweather.dev"
 ACTIVITY="$PKG/io.github.shanebl030glitch.rbsbweather.MainActivity"
 ADB="${ADB:-adb}"

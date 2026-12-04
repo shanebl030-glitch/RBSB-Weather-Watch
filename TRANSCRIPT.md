@@ -274,3 +274,11 @@ Created By Shane BlackbuRn
 Shane installed installer 1.0.1 and reported "That worked perfectly" on his Galaxy Watch6 Classic (SM-R950). The rest of the real-watch checklist (sections 2–7) is still to do.
 
 Created By Shane BlackbuRn
+
+## 4 Dec 2026 (21:14): Phase B confirmed; Phase C prepared
+
+Shane confirmed Phase B on his watch: permission allowed through the watch's settings (no --allow needed), bad checksum and other key refused, the good file passed all five checks, Android's own confirmation, update 0.1.1 → 0.1.2 succeeded, data marker M-92f8e2ec kept, same version refused. The cancel step wasn't done on the real watch; recorded as such (on `claude/update-feasibility`).
+
+Phase C: version raised to 0.1.3-dev (his watch now has 0.1.2-dev), `docs/STAGE3_REVIEW.md` written, the full emulator suite run on the final commit, and the pull request opened for his review. His priority now is Android 0.8.0 and live weather on the watch. No merge, production signing or publishing without his approval.
+
+Created By Shane BlackbuRn
