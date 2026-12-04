@@ -14,10 +14,16 @@ From Shane's first tests with live weather on his Galaxy Watch6 Classic (5 Dec 2
 - **The sky has its own layer.** Before, every scroll frame drew the whole sky scene again (clouds, rain, Sun, Moon); now scrolling only moves the finished picture. The icons have their own layers too.
 - **The edge fade no longer uses an off-screen buffer.** It faded the list's own pixels, which redrew the whole list into extra memory every frame. It is now the screen's black drawn over the top and bottom edges: the same picture on the black background.
 - **The bezel answers at once.** Turns used to queue up as separate 140 ms animations, so fast turning lagged behind the hand. Now each turn adds to one target and the list glides there, starting on the next frame.
-- Measured before and after on the same Wear OS 6 emulator (432 px, rotating bezel): `.github/workflows/perf.yml`, `scripts/emulator/scroll-perf.sh`.
+- **Measured** before and after on the same Wear OS 6 emulator (432 px, rotating bezel), with the old build measured again afterwards to check the emulator stayed steady (`.github/workflows/perf.yml`, `scripts/emulator/scroll-perf.sh`):
+  - **at rest on Hourly/Daily:** 280 frames drawn in 10 seconds and 31% CPU before; **3 frames and 1.9% CPU** after (the old build redrew the screen about 28 times a second for nothing);
+  - **memory:** 77 MB before, 72 MB after;
+  - **scrolling:** CPU 60% → 53%; janky frames about the same (26% to 30% both). Android's own frame report shows why: about 250 of the roughly 260 slow scrolling frames are slow in "issue draw commands", the emulator's software graphics (SwiftShader); only 15 to 24 are slow on the app's own thread. So the emulator can't show the scrolling gain; Shane's watch, with its real GPU, decides it.
 
 ### Added
 - **Sunrise and sunset in the Now section** of the first screen (today's, from the forecast's day, so still right with older readings). In polar day or night: "Sun · Up all day" or "Down all day". They are still in the day and Moon screens too.
+
+### Version
+- **0.1.4-dev** (code 1000104), so it installs as an update over 0.1.3-dev.
 
 ### Documentation
 - **7 days of forecast**, not 10: the phone's weather providers give 7 days, and Shane is happy with 7 (5 Dec 2026). The sync format still allows up to 10. Checklist and guides changed to match.

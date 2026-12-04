@@ -146,8 +146,8 @@ jobs:
           # The beta installer Shane will run on Linux Mint (scripts/beta), against this emulator's real adb:
           # check, install over the existing app (settings kept), remove, then install fresh.
           echo "EMULATOR APK SHA256: $(sha256sum "$APP" | cut -d' ' -f1)"
-          B=$(mktemp -d); cp "$APP" "$B/rbsb-weather-watch_0.1.3-dev_debug.apk"; cp scripts/beta/install-watch-beta.sh "$B/"
-          (cd "$B" && sha256sum rbsb-weather-watch_0.1.3-dev_debug.apk > SHA256SUMS)
+          B=$(mktemp -d); cp "$APP" "$B/rbsb-weather-watch_0.1.4-dev_debug.apk"; cp scripts/beta/install-watch-beta.sh "$B/"
+          (cd "$B" && sha256sum rbsb-weather-watch_0.1.4-dev_debug.apk > SHA256SUMS)
           echo "== beta installer (the watch's characteristics: $(adb shell getprop ro.build.characteristics | tr -d '\r'))"
           BI=PASS
           bash "$B/install-watch-beta.sh" --check || BI=FAIL

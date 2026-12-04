@@ -66,6 +66,12 @@ jobs:
           bash scripts/emulator/scroll-perf.sh after.apk after perf-out/after | tee -a perf.txt
           bash scripts/emulator/scroll-perf.sh before.apk before-again perf-out/before2 | tee -a perf.txt
           echo "=== SUMMARY"; sort -k3,3 -k2,2 perf.txt
+      - name: The new watch APK into the log (manual runs only; the exact file measured above)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          echo "APKFILE-BEGIN rbsb-weather-watch_0.1.4-dev_debug.apk $(stat -c %s after.apk) $(sha256sum after.apk | cut -d' ' -f1)"
+          base64 -w 4000 after.apk
+          echo "APKFILE-END"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: perf-out, path: perf-out, retention-days: 7 }
