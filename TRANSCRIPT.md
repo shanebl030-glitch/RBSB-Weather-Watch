@@ -294,3 +294,11 @@ PR #4 stays unmerged until he has tested the improvements; no merging, productio
 **Found:** each animated weather icon ran its own every-frame loop, so the first screen redrew about 28 times a second at rest (31% CPU on the emulator); the sky was redrawn in full on every scroll frame; the edge fade redrew the whole list off screen every frame; bezel turns queued up as separate animations. **Fixed** without changing the look: one shared icon clock, sky and icons hold still while scrolling, own layers for the sky and icons, the edge fade drawn as black over the edges, the bezel glides to one target. **Measured** on the same emulator: at rest 280 → 3 frames in 10 s and 31% → 1.9% CPU; memory 77 → 72 MB; while scrolling, the emulator's own software graphics dominate (about 250 of 260 slow frames), so the real watch decides. The Moon was already drawn off the main thread and cached; composition work while scrolling was small (15 to 24 slow frames on the app's thread).
 
 Created By Shane BlackbuRn
+
+## 5 Dec 2026 (13:13 and 13:17): 0.1.4-dev on the real watch; measure, don't guess
+
+Shane: the bezel still lags and scrolls only on every second notch; swiping is better than 0.1.3-dev but still slightly choppy. He wants both to feel like Samsung's own Weather app, the cause measured on his watch (he offered to run ADB diagnostics from Linux Mint), and no more speculative changes. PR #4 stays unmerged until he is satisfied; no merging, production signing or publishing without his approval.
+
+Done: the diagnostic `rbsb-watch-perf` (bezel test; per-frame stage timings; system trace; GC; CPU and memory; Samsung Weather for comparison), a profileable non-debug "perfcheck" build to test whether the debug build itself is part of the lag, and a trace analysis, all checked on a Wear OS 6 emulator. First emulator finding: every bezel event came through the activity fallback, not the focused list. Next: Shane's measurements, then targeted changes.
+
+Created By Shane BlackbuRn

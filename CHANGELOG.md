@@ -4,6 +4,20 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Measuring on the real watch: the scrolling and bezel diagnostic (branch `claude/watch-perfdiag`, not merged)
+
+Shane, 5 Dec 2026 (0.1.4-dev on his SM-R950): the bezel only scrolls on every second notch, and swiping is better than 0.1.3-dev but still slightly choppy. He asked for the actual bottleneck to be measured on the watch, not guessed. No app code changed in this step.
+
+- **`installer/linux/rbsb-watch-perf`** (run from Linux Mint over ADB, using the installer's connection):
+  - `bezel`: what each notch produces: the raw hardware events (`getevent`), and what reaches the app and through which path (the debug build logs every bezel event), with the scroll distance;
+  - `debug` / `perfcheck` / any label: 20 seconds of scrolling: every frame's timing split into stages (start delay, input, composition, measure and layout, draw, render thread, GPU) and the biggest stage of the over-budget frames; Android's frame summary; a Perfetto system trace; garbage collections and skipped-frame warnings; CPU and memory;
+  - `samsung`: Samsung's own Weather app measured the same way, as the target on the same watch.
+- **The "perfcheck" build:** the release build's code and settings (not debuggable), profileable, with the test key and the `.dev` package. It measures whether running as a debug build is part of the lag. Never released.
+- **`scripts/perf/analyse-trace.py`:** reads a trace: frame lengths, the main thread's running and waiting time, the biggest sections (composition, measure and layout, input, drawing), garbage collection, CPU frequencies, SurfaceFlinger's jank reasons.
+- **Checked on a Wear OS 6 emulator** (`.github/workflows/perfdiag.yml`): all of it runs; the perfcheck build installs over the debug build, runs and isn't debuggable. On the emulator every bezel event reached the app through the fallback path, none through the list itself (the list didn't have input focus); the watch's own results decide what that means there.
+
+Created By Shane BlackbuRn
+
 ## Smoother scrolling, and sunrise and sunset (branch `claude/watch-perf`, not merged)
 
 From Shane's first tests with live weather on his Galaxy Watch6 Classic (5 Dec 2026): scrolling lagged, and sunrise and sunset weren't on the first screen. The approved design, the NASA Moon and the astronomy are unchanged.
