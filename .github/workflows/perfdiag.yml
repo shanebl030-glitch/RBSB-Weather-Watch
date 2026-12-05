@@ -76,7 +76,8 @@ jobs:
           RBSB_AUTO=1 RBSB_SECS=25 RBSB_OUT=$PWD/diag-bezel bash installer/linux/rbsb-watch-perf bezel > /dev/null 2>&1
           cat diag-bezel/summary.txt
           grep -q "EVENTS THAT REACHED THE APP'S WINDOW: [1-9]" diag-bezel/summary.txt && echo "BEZEL TEST: events recorded" || { echo "BEZEL TEST: NO EVENTS"; FAIL=1; }
-          grep -q "^TIMELINE (same clock" diag-bezel/summary.txt && echo "BEZEL TEST: timeline on one clock" || { echo "BEZEL TEST: NO TIMELINE"; FAIL=1; }
+          # the emulator injects turns above the kernel (no raw events, so no timeline); check the app log is on the kernel clock
+          grep -qE "^ *[0-9]+\.[0-9]+ .*RBSBInput" diag-bezel/app-input.txt && echo "BEZEL TEST: app log on the kernel clock" || { echo "BEZEL TEST: APP LOG NOT ON THE KERNEL CLOCK"; head -3 diag-bezel/app-input.txt; FAIL=1; }
           echo "--- input information"
           RBSB_OUT=$PWD/diag-input bash installer/linux/rbsb-watch-perf inputinfo > /dev/null 2>&1
           head -40 diag-input/summary.txt; [ -s diag-input/input-dumpsys.txt ] && echo "INPUTINFO: recorded" || { echo "INPUTINFO: NOTHING"; FAIL=1; }

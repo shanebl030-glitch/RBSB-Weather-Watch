@@ -248,9 +248,11 @@ for i, l in enumerate(lines):
             if re.search(r"Sources|Classes|KeyboardType|AXIS|SCROLL|HSCROLL|Rotary|rotary|Scale|Resolution|Mapper|Name|Generation|Detent|Haptic|Cursor|Mode", x): block.append(x)
         print("\n".join(b.rstrip()[:150] for b in block)); print(); shown += 1
 if not shown: print("  (no bezel device found by name; see input-dumpsys.txt)")
+seen = set()
 for l in lines:
-    if re.search(r"rotary|scroll factor|ScaledVerticalScroll|wheel", l, re.I) and len(l) < 200 and shown < 40:
-        print("  " + l.strip()); shown += 1
+    k = l.strip()
+    if re.search(r"rotary|scroll factor|ScaledVerticalScroll|wheel", l, re.I) and len(l) < 200 and shown < 40 and k not in seen and not re.match(r"^(\d+|Device \d+):", k):
+        print("  " + k); seen.add(k); shown += 1
 print("\nCreated By Shane BlackbuRn")
 PY
   say ""
