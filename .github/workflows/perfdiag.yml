@@ -83,7 +83,7 @@ jobs:
           head -40 diag-input/summary.txt; [ -s diag-input/input-dumpsys.txt ] && echo "INPUTINFO: recorded" || { echo "INPUTINFO: NOTHING"; FAIL=1; }
           echo "--- summary re-run on existing folders (no watch)"
           bash installer/linux/rbsb-watch-perf summary diag-bezel > /dev/null && bash installer/linux/rbsb-watch-perf summary diag-debug > /dev/null \
-            && grep -q "60 Hz display\|Hz display" diag-debug/summary-1.0.1.txt && echo "SUMMARY MODE: ok" || { echo "SUMMARY MODE: FAILED"; FAIL=1; }
+            && grep -q "60 Hz display\|Hz display" diag-debug/summary-1.0.2.txt && echo "SUMMARY MODE: ok" || { echo "SUMMARY MODE: FAILED"; FAIL=1; }
           echo "--- perfcheck over the debug build"
           adb install -r wear/build/outputs/apk/perfcheck/wear-perfcheck.apk | tail -1
           adb shell dumpsys package io.github.shanebl030glitch.rbsbweather.dev | tr -d '\r' | grep -E "versionName|pkgFlags|privateFlags" | sed 's/^ */  /'

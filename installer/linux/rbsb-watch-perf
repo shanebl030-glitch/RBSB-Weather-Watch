@@ -21,7 +21,7 @@
 # Environment for CI: RBSB_AUTO=1 (does the scrolling itself), RBSB_SERIAL, RBSB_SECS, RBSB_OUT.
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.1"
+VERSION="1.0.2"
 LABEL="${1:-rbsb}"
 SECS="${RBSB_SECS:-20}"
 AUTO="${RBSB_AUTO:-0}"

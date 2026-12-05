@@ -4,7 +4,7 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
-## Diagnostic: what each bezel click actually moves (branch `claude/watch-perfdiag`, not merged)
+## Diagnostic 1.0.2: what each bezel click actually moves (branch `claude/watch-perfdiag`, not merged)
 
 Shane's bezel test with 1.0.1 (5 Dec 2026, 14:54): all 45 slow clicks reached the app, one `REL_WHEEL` each, each as a 136 px request, and none were lost on the way in. If the list still moves only on every second click, the loss is inside the app.
 
