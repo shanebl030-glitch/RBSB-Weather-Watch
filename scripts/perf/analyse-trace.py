@@ -8,7 +8,12 @@ from perfetto.trace_processor import TraceProcessor
 
 trace, pkg = sys.argv[1], sys.argv[2]
 tp = TraceProcessor(trace=trace)
-q = lambda s: list(tp.query(s))
+def q(s):
+    try:
+        return list(tp.query(s))
+    except Exception as e:
+        print(f"  (query not available on this trace: {str(e).splitlines()[0][:80]})")
+        return []
 
 def section(t): print(f"\n== {t}")
 
@@ -49,8 +54,8 @@ for r in q(f"""select s.name, count(*) as n, sum(s.dur)/1e6 as total, max(s.dur)
     print(f"  {r.total:8.1f} ms  x{r.n:<5} longest {r.longest:6.1f}  {r.name[:80]}")
 
 section("CPU frequency (MHz) per CPU: time-weighted average and max")
-for r in q("""select c.cpu, avg(c.value)/1000 as avg_mhz, max(c.value)/1000 as max_mhz from counter c
-              join cpu_counter_track t on c.track_id = t.id where t.name = 'cpufreq' group by c.cpu"""):
+for r in q("""select t.cpu as cpu, avg(c.value)/1000 as avg_mhz, max(c.value)/1000 as max_mhz from counter c
+              join cpu_counter_track t on c.track_id = t.id where t.name = 'cpufreq' group by t.cpu"""):
     print(f"  cpu{r.cpu}: avg {r.avg_mhz:.0f}, max {r.max_mhz:.0f}")
 
 section("SurfaceFlinger frame timeline: the app's frames by jank type")
