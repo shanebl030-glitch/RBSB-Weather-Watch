@@ -4,6 +4,16 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Diagnostic: what each bezel click actually moves (branch `claude/watch-perfdiag`, not merged)
+
+Shane's bezel test with 1.0.1 (5 Dec 2026, 14:54): all 45 slow clicks reached the app, one `REL_WHEEL` each, each as a 136 px request, and none were lost on the way in. If the list still moves only on every second click, the loss is inside the app.
+
+- **Debug builds only:** each bezel glide logs what it was asked to move, what the list really moved, its frames and its time (`ROTARY scrolled asked=… moved=… frames=… ms=…`). Release behaviour is unchanged.
+- **The bezel summary** now counts the glides that moved the full distance, moved less, or didn't move, and adds asked, moved and glide time to every row of the timeline. Each glide is matched to the click it started from.
+- Tested: synthetic folders (half the glides not moving are reported per click); shellcheck. The emulator run is in `perfdiag.yml`.
+
+Created By Shane BlackbuRn
+
 ## Diagnostic 1.0.1: bezel timeline, correct frame budget, re-run summaries (branch `claude/watch-perfdiag`, not merged)
 
 After Shane's first real-watch results (5 Dec 2026, 14:20). No app code changed.

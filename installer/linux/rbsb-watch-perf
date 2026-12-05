@@ -54,7 +54,7 @@ for _, _, d in reports:
     k = " + ".join(sorted(d)); kinds[k] = kinds.get(k, 0) + 1
 print(f"  reports (packets): {len(reports)}; " + ", ".join(f"{k} only: {n}" if "+" not in k else f"{k} together: {n}" for k, n in sorted(kinds.items())))
 # what the app saw (debug build logs); times either on the kernel clock (v1.0.1+) or wall clock (v1.0.0)
-win, comp, act, mono = [], [], [], False
+win, comp, act, glides, mono = [], [], [], [], False
 for l in r("app-input.txt").splitlines():
     mm = re.match(r"^\s*\[?\s*(\d+\.\d+)\]?\s", l)
     mw = re.match(r"^(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d\.\d+)", l)
@@ -67,11 +67,19 @@ for l in r("app-input.txt").splitlines():
         m = re.search(r"compose (-?[0-9.]+) px", l); comp.append((t, float(m.group(1)))) if m else None
     elif "ROTARY activity" in l:
         m = re.search(r"activity (-?[0-9.]+) px", l); act.append((t, float(m.group(1)))) if m else None
+    elif "ROTARY scrolled" in l:
+        m = re.search(r"asked=(-?[0-9.E]+) moved=(-?[0-9.E]+) frames=(\d+) ms=(\d+)", l)
+        if m: glides.append((t, float(m.group(1)), float(m.group(2)), int(m.group(3)), int(m.group(4))))
 print()
 print(f"EVENTS THAT REACHED THE APP'S WINDOW: {len(win)} (values {sorted(set(v for _, v in win))[:12]})")
 print(f"  handled by the list (Compose focus): {len(comp)}, pixels {sorted(set(v for _, v in comp))[:12]}")
 print(f"  handled by the fallback (activity):  {len(act)}, pixels {sorted(set(v for _, v in act))[:12]}")
 print(f"  reached the window but handled by neither: {len(win) - len(comp) - len(act)}")
+if glides:
+    full = sum(abs(g[2]) >= abs(g[1]) * 0.9 for g in glides)
+    none = sum(abs(g[2]) < 1 for g in glides)
+    print(f"  list movements (glides): {len(glides)}; moved the full distance: {full}, moved less: {len(glides) - full - none}, didn't move: {none}")
+    print(f"  glide length: frames {sorted(g[3] for g in glides)[len(glides)//2]} (median), time {sorted(g[4] for g in glides)[len(glides)//2]} ms (median), longest {max(g[4] for g in glides)} ms")
 # ---- timeline: line the app's events up with the hardware reports
 if reports:
     print()
@@ -94,14 +102,17 @@ if reports:
         else: m.append(rp)
     moves.append(m)
     print(f"TIMELINE ({how}); one row per separate turn, reports less than 0.25 s apart are one turn:")
-    print("  " + f"{'time s':>7} {'reports':>7} " + " ".join(f"{c:>11}" for c in codes) + f" {'app events':>10}")
+    print("  " + f"{'time s':>7} {'reports':>7} " + " ".join(f"{c:>11}" for c in codes) + f" {'app events':>10}" + (f" {'asked px':>9} {'moved px':>9} {'glide ms':>8}" if glides else ""))
     silent = 0
     for i, mv in enumerate(moves):
         a, b = mv[0][0] - 0.05, mv[-1][0] + 0.15
         n = sum(a <= t <= b for t, _ in at)
         silent += (n == 0)
         if i < 60:
-            print("  " + f"{mv[0][0]-t0:7.2f} {len(mv):7d} " + " ".join(f"{sum(d.get(c,0) for _,_,d in mv):11d}" for c in codes) + f" {n:10d}")
+            # a glide is logged when it ends; match it to the turn it started in
+            gl = [g for g in glides if a <= g[0] + (0 if mono else off) - g[4] / 1000 <= b + 0.1]
+            extra = (f" {sum(g[1] for g in gl):9.0f} {sum(g[2] for g in gl):9.0f} {max([g[4] for g in gl] or [0]):8d}" if glides else "")
+            print("  " + f"{mv[0][0]-t0:7.2f} {len(mv):7d} " + " ".join(f"{sum(d.get(c,0) for _,_,d in mv):11d}" for c in codes) + f" {n:10d}" + extra)
     if len(moves) > 60: print(f"  ... {len(moves) - 60} more turns not shown")
     print(f"  turns: {len(moves)}; turns that produced no app event: {silent}")
     # per report: does each code-kind reach the app?

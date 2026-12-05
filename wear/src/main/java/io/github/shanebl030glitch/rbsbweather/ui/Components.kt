@@ -70,14 +70,24 @@ fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modif
         launch { for (px in RotaryInput.events) pending.trySend(px) }
         while (true) {
             var remaining = pending.receive()                     // wait for a turn
+            // Debug builds log what each glide was asked to move and what the list really moved
+            // (diagnostic, 5 Dec 2026: tells "a click never arrived" from "it arrived but didn't move").
+            var asked = remaining; var moved = 0f; var frames = 0
+            val t0 = System.nanoTime()
             state.scroll {
                 while (kotlin.math.abs(remaining) >= 0.5f) {
-                    while (true) remaining += pending.tryReceive().getOrNull() ?: break
+                    while (true) { val more = pending.tryReceive().getOrNull() ?: break; remaining += more; asked += more }
                     withFrameNanos { }
                     val step = if (kotlin.math.abs(remaining) < 2f) remaining else remaining * ROTARY_CHASE
                     val used = scrollBy(step)
+                    moved += used; frames++
                     remaining = if (kotlin.math.abs(used) < kotlin.math.abs(step) * 0.5f) 0f else remaining - step   // at an end
                 }
+            }
+            if (io.github.shanebl030glitch.rbsbweather.BuildConfig.DEBUG) {
+                try {
+                    android.util.Log.i("RBSBInput", "ROTARY scrolled asked=$asked moved=$moved frames=$frames ms=${(System.nanoTime() - t0) / 1_000_000}")
+                } catch (e: Throwable) { }
             }
         }
     }

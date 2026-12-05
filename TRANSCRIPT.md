@@ -319,3 +319,11 @@ Done: diagnostic 1.0.1, with a bezel timeline, the budget from the display rate,
 
 Created By Shane BlackbuRn
 
+## 5 Dec 2026 (14:47 and 14:54): the bezel events all arrive
+
+The re-read of Shane's first bezel test and a new test with 1.0.1, logged on one clock, agree. Each slow click is one turn, 1.1 to 1.3 s apart, and sends exactly one `REL_WHEEL`, and every one reached the app. That was 45 of 45 in the new test, each a 136 px request through the activity fallback. `REL_HWHEEL` is a separate fine-grained stream (12, 15, 18 per click) that Android's standard bezel handling doesn't pass on. So nothing is lost before the app. Whether every request moves the list was not yet measured: the app logged arrivals, not movement.
+
+Done: debug-build logging of each glide (asked, moved, frames, time) and per-click columns in the bezel summary. Next: Shane installs the diagnostic debug build, repeats the slow-click test and counts the clicks that visibly moved the list.
+
+Created By Shane BlackbuRn
+
