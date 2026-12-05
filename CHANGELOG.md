@@ -4,6 +4,18 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Diagnostic 1.0.1: bezel timeline, correct frame budget, re-run summaries (branch `claude/watch-perfdiag`, not merged)
+
+After Shane's first real-watch results (5 Dec 2026, 14:20). No app code changed.
+
+- **Bezel timeline.** The raw hardware events are grouped into reports (one packet from the bezel per `SYN_REPORT`) and turns, and each turn is lined up with the app's own events. It shows which event kind arrives on every notch, and which notches never reach the app. The app log now uses the kernel's clock (`logcat -v monotonic`), the same clock as `getevent`, so the times line up exactly. Results from 1.0.0 are lined up by best fit, and the summary says so.
+- **Frame budget from the display's refresh rate.** 1.0.0 used the shortest gap between frames, which gave 14.5 ms (69 Hz) on the 60 Hz watch and overstated the "over budget" share. It now reads the display's rate, and falls back to the commonest gap.
+- **`summary <folder>`:** re-runs the summary on an earlier results folder without the watch, saved as `summary-1.0.1.txt`.
+- **`inputinfo`:** records how Android's input system maps the bezel (sources, scroll axes, rotary settings). It takes a few seconds and needs nothing done on the watch. The bezel test records it too.
+- Tested: shellcheck; synthetic folders on both clock formats; the budget on both paths; the emulator workflow runs all modes.
+
+Created By Shane BlackbuRn
+
 ## Measuring on the real watch: the scrolling and bezel diagnostic (branch `claude/watch-perfdiag`, not merged)
 
 Shane, 5 Dec 2026 (0.1.4-dev on his SM-R950): the bezel only scrolls on every second notch, and swiping is better than 0.1.3-dev but still slightly choppy. He asked for the actual bottleneck to be measured on the watch, not guessed. No app code changed in this step.

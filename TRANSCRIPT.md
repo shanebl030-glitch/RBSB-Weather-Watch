@@ -302,3 +302,20 @@ Shane: the bezel still lags and scrolls only on every second notch; swiping is b
 Done: the diagnostic `rbsb-watch-perf` (bezel test; per-frame stage timings; system trace; GC; CPU and memory; Samsung Weather for comparison), a profileable non-debug "perfcheck" build to test whether the debug build itself is part of the lag, and a trace analysis, all checked on a Wear OS 6 emulator. First emulator finding: every bezel event came through the activity fallback, not the focused list. Next: Shane's measurements, then targeted changes.
 
 Created By Shane BlackbuRn
+
+## 5 Dec 2026 (14:20): first real-watch measurements
+
+Shane ran the bezel test and the debug scrolling test on his SM-R950.
+
+**Bezel:** one hardware device (`detent_bezel`) sends two event kinds: `REL_HWHEEL` ±3 (97 events) and `REL_WHEEL` ±1 (20). The app received exactly 20 events (136 px each), all through the activity fallback and none through the list. So the app hears only one of the two kinds. Which kind arrives on each notch needs the timestamps.
+
+**Scrolling (debug build):** Android counted 48% janky frames; median frame 30 ms, p90 85 ms. There are two bottlenecks:
+- GPU: per frame 6, 17 and 25 ms at p50, p90 and p95; the biggest stage in 511 frames;
+- the app's main thread: 389 slow frames, start delay p90 30 ms, composition p99 88 ms, 726 frames with high input latency.
+
+Garbage collection is ruled out (4 collections, 17 ms in total). The diagnostic's 69 Hz frame budget was wrong: the watch runs at 60 Hz.
+
+Done: diagnostic 1.0.1, with a bezel timeline, the budget from the display rate, a `summary <folder>` re-run and an `inputinfo` mode. Perfetto's trace processor can't be downloaded in Claude's workspace, so Shane runs the trace analysis on his own computer and sends only the text, and the trace stays with him. Next: the summary re-run on his bezel folder, `inputinfo`, the local trace analysis, then the Samsung and perfcheck runs. No app changes until the evidence points at the cause.
+
+Created By Shane BlackbuRn
+

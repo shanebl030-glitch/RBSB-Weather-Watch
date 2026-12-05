@@ -5,6 +5,8 @@
 #   bash rbsb-watch-perf.sh [label]            measure RBSB-Weather (label: e.g. "debug" or "perfcheck")
 #   bash rbsb-watch-perf.sh samsung            measure Samsung's own Weather app the same way (for comparison)
 #   bash rbsb-watch-perf.sh bezel              the bezel test: what each notch produces, from the hardware to the app
+#   bash rbsb-watch-perf.sh inputinfo          how Android maps the bezel (a few seconds, nothing to do on the watch)
+#   bash rbsb-watch-perf.sh summary <folder>   re-run the summary on an earlier results folder (no watch needed)
 #
 # It records, for the 20 seconds you scroll:
 #   - every frame's timing from Android (dumpsys gfxinfo framestats): input, app work (composition,
@@ -19,11 +21,198 @@
 # Environment for CI: RBSB_AUTO=1 (does the scrolling itself), RBSB_SERIAL, RBSB_SECS, RBSB_OUT.
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.0"
+VERSION="1.0.1"
 LABEL="${1:-rbsb}"
 SECS="${RBSB_SECS:-20}"
 AUTO="${RBSB_AUTO:-0}"
 OUT="${RBSB_OUT:-$HOME/rbsb-watch-perf/$(date +%Y%m%d-%H%M%S)-$LABEL}"
+bezel_summary() { python3 - "$1" <<'PY'
+import re, sys, os
+from datetime import datetime
+out = sys.argv[1]
+r = lambda n: open(os.path.join(out, n), encoding="utf-8", errors="replace").read() if os.path.exists(os.path.join(out, n)) else ""
+print(r("device.txt").strip()); print()
+# raw hardware events, grouped into reports (one SYN_REPORT = one packet from the bezel)
+raw, reports, cur = [], [], {}
+for l in r("raw-input.txt").splitlines():
+    m = re.match(r"\[\s*([0-9.]+)\]\s+(\S+):\s+(EV_\w+)\s+(\S+)\s+(\S+)", l)
+    if not m: continue
+    t, dev, typ, code, val = float(m.group(1)), m.group(2), m.group(3), m.group(4), m.group(5)
+    if typ == "EV_REL":
+        v = int(val, 16); v = v - (1 << 32) if v >= 1 << 31 else v
+        raw.append((t, dev, code, v)); cur.setdefault(code, 0); cur[code] += v
+    elif typ == "EV_SYN" and code == "SYN_REPORT" and cur:
+        reports.append((t, dev, dict(cur))); cur = {}
+if cur and raw: reports.append((raw[-1][0], raw[-1][1], dict(cur)))
+print(f"RAW BEZEL EVENTS FROM THE HARDWARE: {len(raw)}")
+for dev in sorted({(d, c) for _, d, c, _ in raw}):
+    vs = [v for _, d, c, v in raw if (d, c) == dev]
+    print(f"  {dev[0]} {dev[1]}: {len(vs)} events, values {sorted(set(vs))}, negative {sum(v < 0 for v in vs)} / positive {sum(v > 0 for v in vs)}")
+codes = sorted({c for _, _, d in reports for c in d})
+kinds = {}
+for _, _, d in reports:
+    k = " + ".join(sorted(d)); kinds[k] = kinds.get(k, 0) + 1
+print(f"  reports (packets): {len(reports)}; " + ", ".join(f"{k} only: {n}" if "+" not in k else f"{k} together: {n}" for k, n in sorted(kinds.items())))
+# what the app saw (debug build logs); times either on the kernel clock (v1.0.1+) or wall clock (v1.0.0)
+win, comp, act, mono = [], [], [], False
+for l in r("app-input.txt").splitlines():
+    mm = re.match(r"^\s*\[?\s*(\d+\.\d+)\]?\s", l)
+    mw = re.match(r"^(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d\.\d+)", l)
+    if mm: t = float(mm.group(1)); mono = True
+    elif mw: t = int(mw.group(3)) * 3600 + int(mw.group(4)) * 60 + float(mw.group(5))
+    else: continue
+    if "ROTARY window" in l:
+        m = re.search(r"action=(\d+) scroll=(-?[0-9.]+)", l); win.append((t, float(m.group(2)))) if m else None
+    elif "ROTARY compose" in l:
+        m = re.search(r"compose (-?[0-9.]+) px", l); comp.append((t, float(m.group(1)))) if m else None
+    elif "ROTARY activity" in l:
+        m = re.search(r"activity (-?[0-9.]+) px", l); act.append((t, float(m.group(1)))) if m else None
+print()
+print(f"EVENTS THAT REACHED THE APP'S WINDOW: {len(win)} (values {sorted(set(v for _, v in win))[:12]})")
+print(f"  handled by the list (Compose focus): {len(comp)}, pixels {sorted(set(v for _, v in comp))[:12]}")
+print(f"  handled by the fallback (activity):  {len(act)}, pixels {sorted(set(v for _, v in act))[:12]}")
+print(f"  reached the window but handled by neither: {len(win) - len(comp) - len(act)}")
+# ---- timeline: line the app's events up with the hardware reports
+if reports:
+    print()
+    app = sorted(win) if win else sorted(comp + act)
+    off, how = 0.0, "same clock (exact)"
+    if app and not mono:
+        # different clocks: try each early report as the match for the first app event; keep the best fit
+        best = (-1, 0.0)
+        for rt, _, _ in reports[:40]:
+            o = rt - app[0][0]
+            hits = sum(any(abs(at + o - x) < 0.08 for x, _, _ in reports) for at, _ in app)
+            if hits > best[0]: best = (hits, o)
+        off, how = best[1], f"estimated alignment ({best[0]} of {len(app)} app events land on a report)"
+    at = [(t + off, v) for t, v in app]
+    t0 = reports[0][0]
+    # movements: reports closer than 0.25 s belong to one turn
+    moves, m = [], [reports[0]]
+    for rp in reports[1:]:
+        if rp[0] - m[-1][0] > 0.25: moves.append(m); m = [rp]
+        else: m.append(rp)
+    moves.append(m)
+    print(f"TIMELINE ({how}); one row per separate turn, reports less than 0.25 s apart are one turn:")
+    print("  " + f"{'time s':>7} {'reports':>7} " + " ".join(f"{c:>11}" for c in codes) + f" {'app events':>10}")
+    silent = 0
+    for i, mv in enumerate(moves):
+        a, b = mv[0][0] - 0.05, mv[-1][0] + 0.15
+        n = sum(a <= t <= b for t, _ in at)
+        silent += (n == 0)
+        if i < 60:
+            print("  " + f"{mv[0][0]-t0:7.2f} {len(mv):7d} " + " ".join(f"{sum(d.get(c,0) for _,_,d in mv):11d}" for c in codes) + f" {n:10d}")
+    if len(moves) > 60: print(f"  ... {len(moves) - 60} more turns not shown")
+    print(f"  turns: {len(moves)}; turns that produced no app event: {silent}")
+    # per report: does each code-kind reach the app?
+    if at:
+        for c in codes:
+            rs = [t for t, _, d in reports if c in d]
+            got = sum(any(abs(t - x) < 0.08 for x, _ in at) for t in rs)
+            print(f"  reports with {c}: {len(rs)}, followed by an app event: {got}")
+print("\nCreated By Shane BlackbuRn")
+PY
+}
+scroll_summary() { python3 - "$1" <<'PY'
+import re, sys, os, statistics as st
+out = sys.argv[1]
+def read(n):
+    p = os.path.join(out, n)
+    return open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
+print(read("device.txt").strip())
+print()
+# --- frames from framestats (deduplicated), stage times in ms
+rows, header = {}, None
+for block in read("framestats-raw.txt").split("---PROFILEDATA---"):
+    for line in block.strip().splitlines():
+        f = line.strip().rstrip(",").split(",")
+        if f[0] == "Flags": header = f; continue
+        if header and len(f) == len(header) and f[0].isdigit():
+            r = dict(zip(header, (int(x) if x.lstrip("-").isdigit() else 0 for x in f)))
+            if r.get("Flags") == 0 and r.get("IntendedVsync", 0) > 0 and r.get("FrameCompleted", 0) > 0:
+                rows[r["IntendedVsync"]] = r
+fr = [rows[k] for k in sorted(rows)]
+def ms(a, b, r):
+    return (r.get(b, 0) - r.get(a, 0)) / 1e6 if r.get(a, 0) > 0 and r.get(b, 0) > 0 else None
+def pct(v, q):
+    v = sorted(x for x in v if x is not None)
+    return v[min(len(v) - 1, int(q * len(v)))] if v else None
+def line(name, vals):
+    v = [x for x in vals if x is not None]
+    if not v: print(f"  {name:<34} -"); return
+    print(f"  {name:<34} median {pct(v,.5):6.1f}  p90 {pct(v,.9):6.1f}  p99 {pct(v,.99):6.1f}  max {max(v):6.1f} ms")
+if fr:
+    # frame budget: the display's refresh rate (device.txt), else the commonest gap between frames
+    hz = None
+    m = re.search(r"(?:renderFrameRate|fps)[ =]+([0-9.]+)", read("device.txt"))
+    if m and 20 <= float(m.group(1)) <= 240: hz = float(m.group(1))
+    if hz is None:
+        gaps = sorted((fr[i+1]["IntendedVsync"] - fr[i]["IntendedVsync"]) / 1e6 for i in range(len(fr)-1))
+        gaps = [g for g in gaps if 4 < g < 50]
+        hz = round(1000 / gaps[len(gaps)//2]) if gaps else 60
+    period = 1000 / hz
+    total = [ms("IntendedVsync", "FrameCompleted", r) for r in fr]
+    late = [ms("IntendedVsync", "HandleInputStart" if r.get("HandleInputStart", 0) > 0 else "AnimationStart", r) for r in fr]
+    stages = {
+        "start delay (app thread busy)": late,
+        "input handling": [ms("HandleInputStart", "AnimationStart", r) for r in fr],
+        "animation + composition": [ms("AnimationStart", "PerformTraversalsStart", r) for r in fr],
+        "measure + layout": [ms("PerformTraversalsStart", "DrawStart", r) for r in fr],
+        "draw (record)": [ms("DrawStart", "SyncQueued", r) for r in fr],
+        "render thread (sync + issue)": [ms("SyncStart", "SwapBuffers", r) for r in fr],
+        "GPU": [ms("IssueDrawCommandsStart", "GpuCompleted", r) for r in fr],
+        "whole frame": total,
+    }
+    janky = [r for r, t in zip(fr, total) if t is not None and t > period * 1.05]
+    print(f"FRAMES (framestats): {len(fr)} frames, frame budget {period:.1f} ms ({hz:.0f} Hz display)")
+    print(f"  over budget: {len(janky)} ({100*len(janky)/len(fr):.1f}%)")
+    for k, v in stages.items(): line(k, v)
+    # which stage is the biggest share of each over-budget frame
+    if janky:
+        keys = list(stages)[:-1]
+        idx = {id(r): i for i, r in enumerate(fr)}
+        cause = {}
+        for r in janky:
+            i = idx[id(r)]
+            vals = {k: (stages[k][i] or 0) for k in keys}
+            k = max(vals, key=vals.get); cause[k] = cause.get(k, 0) + 1
+        print("  over-budget frames by biggest stage: " + ", ".join(f"{k}: {n}" for k, n in sorted(cause.items(), key=lambda x: -x[1])))
+else:
+    print("FRAMES (framestats): none recorded (the app may not have been on screen)")
+print()
+# --- Android's own summary
+g = read("gfxinfo.txt")
+print("ANDROID'S FRAME SUMMARY (gfxinfo):")
+for k in ["Total frames rendered", "Janky frames", "Janky frames (legacy)", "50th percentile", "90th percentile", "95th percentile", "99th percentile",
+          "Number Missed Vsync", "Number High input latency", "Number Slow UI thread", "Number Slow bitmap uploads",
+          "Number Slow issue draw commands", "Number Frame deadline missed", "50th gpu percentile", "90th gpu percentile", "95th gpu percentile", "99th gpu percentile"]:
+    m = re.search(re.escape(k) + r": *([^\n]+)", g)
+    if m: print(f"  {k}: {m.group(1).strip()}")
+print()
+# --- garbage collection and skipped frames
+lg = read("logcat-gc-frames.txt")
+gcs = [l for l in lg.splitlines() if "GC freed" in l]
+pauses = [float(x) for l in gcs for x in re.findall(r"paused ([0-9.]+)ms", l)]
+print(f"GARBAGE COLLECTIONS: {len(gcs)} during the test" + (f", pauses total {sum(pauses):.1f} ms, longest {max(pauses):.1f} ms" if pauses else ""))
+sk = [int(x) for x in re.findall(r"Skipped (\d+) frames", lg)]
+print(f"SKIPPED-FRAMES WARNINGS: {len(sk)}" + (f" (up to {max(sk)} frames)" if sk else "") + f"; long frames reported (Davey): {lg.count('Davey')}")
+# --- CPU and memory
+cpu = [float(l.split()[8]) for l in read("top.txt").splitlines() if l.split() and l.split()[0].isdigit() and len(l.split()) > 9 and re.match(r"^[0-9.]+$", l.split()[8])]
+print(f"APP CPU: average {st.mean(cpu):.0f}%, peak {max(cpu):.0f}% (100% = one core)" if cpu else "APP CPU: -")
+m = re.search(r"TOTAL PSS: *(\d+)|^ *TOTAL +(\d+)", read("meminfo.txt"), re.M)
+if m: print(f"APP MEMORY: {int(m.group(1) or m.group(2))//1024} MB")
+tr = [f for f in os.listdir(out) if f.endswith(".pftrace")]
+print(f"SYSTEM TRACE: {tr[0]} ({os.path.getsize(os.path.join(out, tr[0]))//1024} KB)" if tr else "SYSTEM TRACE: not recorded")
+print("Android's own janky-frame figure above is the one to compare between builds.")
+print("\nCreated By Shane BlackbuRn")
+PY
+}
+if [ "$LABEL" = summary ]; then
+  F="${2:-}"; [ -d "$F" ] || { echo "Usage: bash rbsb-watch-perf.sh summary <results folder>"; exit 1; }
+  command -v python3 >/dev/null 2>&1 || { echo "python3 isn't installed (sudo apt install python3)."; exit 1; }
+  if [ -f "$F/raw-input.txt" ]; then bezel_summary "$F" | tee "$F/summary-$VERSION.txt"; else scroll_summary "$F" | tee "$F/summary-$VERSION.txt"; fi
+  echo; echo "Saved as $F/summary-$VERSION.txt"; exit 0
+fi
 mkdir -p "$OUT"
 say() { echo "$*" | tee -a "$OUT/log.txt"; }
 die() { say "PROBLEM: $*"; exit 1; }
@@ -39,6 +228,36 @@ fi
 [ -n "$W" ] || die "No watch is connected. In the RBSB-Weather Watch Installer choose 'Check the connection to the watch', close it when it says Connected, then run this again."
 A() { adb -s "$W" "$@"; }
 
+if [ "$LABEL" = inputinfo ]; then
+  # how Android sees the bezel: device sources, motion axes (SCROLL / HSCROLL) and its rotary settings
+  say "RBSB-Weather Watch input information $VERSION - Created By Shane BlackbuRn"
+  A shell dumpsys input 2>/dev/null | tr -d '\r' > "$OUT/input-dumpsys.txt"
+  A shell getevent -pl 2>/dev/null | tr -d '\r' > "$OUT/getevent-devices.txt"
+  python3 - "$OUT" <<'PY' | tee "$OUT/summary.txt"
+import re, sys, os
+out = sys.argv[1]
+d = open(os.path.join(out, "input-dumpsys.txt"), encoding="utf-8", errors="replace").read()
+lines = d.splitlines()
+print("BEZEL IN ANDROID'S INPUT SYSTEM (dumpsys input):")
+shown = 0
+for i, l in enumerate(lines):
+    if re.search(r"^\s*\d+: .*(bezel|rotary|wheel)", l, re.I) or re.search(r"Device \d+: .*(bezel|rotary|wheel)", l, re.I):
+        block = [l]
+        for x in lines[i+1:i+60]:
+            if re.match(r"^\s*\d+: |^\s*Device \d+:", x) and len(block) > 1: break
+            if re.search(r"Sources|Classes|KeyboardType|AXIS|SCROLL|HSCROLL|Rotary|rotary|Scale|Resolution|Mapper|Name|Generation|Detent|Haptic|Cursor|Mode", x): block.append(x)
+        print("\n".join(b.rstrip()[:150] for b in block)); print(); shown += 1
+if not shown: print("  (no bezel device found by name; see input-dumpsys.txt)")
+for l in lines:
+    if re.search(r"rotary|scroll factor|ScaledVerticalScroll|wheel", l, re.I) and len(l) < 200 and shown < 40:
+        print("  " + l.strip()); shown += 1
+print("\nCreated By Shane BlackbuRn")
+PY
+  say ""
+  say "Done. Please send Claude $OUT/summary.txt"
+  exit 0
+fi
+
 if [ "$LABEL" = bezel ]; then
   # ---- the bezel test: what each notch produces, from the hardware to the app (debug build logs)
   PKG="${RBSB_PKG:-io.github.shanebl030glitch.rbsbweather.dev}"
@@ -49,6 +268,7 @@ if [ "$LABEL" = bezel ]; then
     echo "scroll_factor_hint=$(A shell dumpsys input 2>/dev/null | tr -d '\r' | grep -m1 -iE 'rotary|scroll' | sed 's/^ *//' | cut -c1-80)"
     A shell getevent -pl 2>/dev/null | tr -d '\r' | grep -B1 -A6 -iE 'rotary|bezel|wheel|REL_' | head -40
   } > "$OUT/device.txt"
+  A shell dumpsys input 2>/dev/null | tr -d '\r' > "$OUT/input-dumpsys.txt"
   if [ "$AUTO" = 1 ]; then A shell am start -n "$PKG/io.github.shanebl030glitch.rbsbweather.MainActivity" >/dev/null 2>&1; sleep 8
   else
     say "On the watch: open RBSB-Weather, scroll a little way down (to Now), keep the screen on."
@@ -73,41 +293,8 @@ if [ "$LABEL" = bezel ]; then
   fi
   wait "$RAW" 2>/dev/null
   say "STOP."
-  A logcat -d -v time -s RBSBInput:I 2>/dev/null | tr -d '\r' > "$OUT/app-input.txt"
-  python3 - "$OUT" <<'PY' | tee "$OUT/summary.txt"
-import re, sys, os
-out = sys.argv[1]
-r = lambda n: open(os.path.join(out, n), encoding="utf-8", errors="replace").read() if os.path.exists(os.path.join(out, n)) else ""
-print(r("device.txt").strip()); print()
-# raw hardware events: "[   1234.567890] /dev/input/eventX: EV_REL REL_WHEEL ffffffff" (or REL_HWHEEL / vendor codes)
-raw = []
-for l in r("raw-input.txt").splitlines():
-    m = re.match(r"\[\s*([0-9.]+)\]\s+(\S+):\s+(EV_\w+)\s+(\S+)\s+(\S+)", l)
-    if m and m.group(3) == "EV_REL":
-        v = int(m.group(5), 16); v = v - (1 << 32) if v >= 1 << 31 else v
-        raw.append((float(m.group(1)), m.group(2), m.group(4), v))
-print(f"RAW BEZEL EVENTS FROM THE HARDWARE: {len(raw)}")
-for dev in sorted({(d, c) for _, d, c, _ in raw}):
-    vs = [v for _, d, c, v in raw if (d, c) == dev]
-    print(f"  {dev[0]} {dev[1]}: {len(vs)} events, values {sorted(set(vs))}, clockwise-ish {sum(v < 0 for v in vs)} / other way {sum(v > 0 for v in vs)}")
-# what the app saw (debug build logs)
-win, comp, act = [], [], []
-for l in r("app-input.txt").splitlines():
-    t = l[:18]
-    if "ROTARY window" in l:
-        m = re.search(r"action=(\d+) scroll=(-?[0-9.]+)", l); win.append((t, int(m.group(1)), float(m.group(2)))) if m else None
-    elif "ROTARY compose" in l:
-        m = re.search(r"compose (-?[0-9.]+) px", l); comp.append((t, float(m.group(1)))) if m else None
-    elif "ROTARY activity" in l:
-        m = re.search(r"activity (-?[0-9.]+) px", l); act.append((t, float(m.group(1)))) if m else None
-print()
-print(f"EVENTS THAT REACHED THE APP'S WINDOW: {len(win)} (values {sorted(set(v for _, _, v in win))[:12]})")
-print(f"  handled by the list (Compose focus): {len(comp)}, pixels {sorted(set(v for _, v in comp))[:12]}")
-print(f"  handled by the fallback (activity):  {len(act)}, pixels {sorted(set(v for _, v in act))[:12]}")
-lost = len(win) - len(comp) - len(act)
-print(f"  reached the window but handled by neither: {lost}")
-print("\nCreated By Shane BlackbuRn")
-PY
+  A logcat -d -v monotonic -s RBSBInput:I 2>/dev/null | tr -d '\r' > "$OUT/app-input.txt"
+  bezel_summary "$OUT" | tee "$OUT/summary.txt"
   say ""
   say "Done. Please send Claude $OUT/summary.txt (and how many of the 10 slow notches moved the list each way)."
   exit 0
@@ -203,91 +390,6 @@ if A pull "$TRACE_DEV" "$OUT/scroll-$LABEL.pftrace" >/dev/null 2>&1; then A shel
 else say "(the system trace couldn't be read from the watch; the other measurements are complete)"; fi
 
 # 4. summary
-python3 - "$OUT" <<'PY' | tee "$OUT/summary.txt"
-import re, sys, os, statistics as st
-out = sys.argv[1]
-def read(n):
-    p = os.path.join(out, n)
-    return open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else ""
-print(read("device.txt").strip())
-print()
-# --- frames from framestats (deduplicated), stage times in ms
-rows, header = {}, None
-for block in read("framestats-raw.txt").split("---PROFILEDATA---"):
-    for line in block.strip().splitlines():
-        f = line.strip().rstrip(",").split(",")
-        if f[0] == "Flags": header = f; continue
-        if header and len(f) == len(header) and f[0].isdigit():
-            r = dict(zip(header, (int(x) if x.lstrip("-").isdigit() else 0 for x in f)))
-            if r.get("Flags") == 0 and r.get("IntendedVsync", 0) > 0 and r.get("FrameCompleted", 0) > 0:
-                rows[r["IntendedVsync"]] = r
-fr = [rows[k] for k in sorted(rows)]
-def ms(a, b, r):
-    return (r.get(b, 0) - r.get(a, 0)) / 1e6 if r.get(a, 0) > 0 and r.get(b, 0) > 0 else None
-def pct(v, q):
-    v = sorted(x for x in v if x is not None)
-    return v[min(len(v) - 1, int(q * len(v)))] if v else None
-def line(name, vals):
-    v = [x for x in vals if x is not None]
-    if not v: print(f"  {name:<34} -"); return
-    print(f"  {name:<34} median {pct(v,.5):6.1f}  p90 {pct(v,.9):6.1f}  p99 {pct(v,.99):6.1f}  max {max(v):6.1f} ms")
-if fr:
-    gaps = [ (fr[i+1]["IntendedVsync"] - fr[i]["IntendedVsync"]) / 1e6 for i in range(len(fr)-1) ]
-    period = min([g for g in gaps if g > 4] or [16.67])
-    period = 1000 / round(1000 / period) if period > 0 else 16.67
-    total = [ms("IntendedVsync", "FrameCompleted", r) for r in fr]
-    late = [ms("IntendedVsync", "HandleInputStart" if r.get("HandleInputStart", 0) > 0 else "AnimationStart", r) for r in fr]
-    stages = {
-        "start delay (app thread busy)": late,
-        "input handling": [ms("HandleInputStart", "AnimationStart", r) for r in fr],
-        "animation + composition": [ms("AnimationStart", "PerformTraversalsStart", r) for r in fr],
-        "measure + layout": [ms("PerformTraversalsStart", "DrawStart", r) for r in fr],
-        "draw (record)": [ms("DrawStart", "SyncQueued", r) for r in fr],
-        "render thread (sync + issue)": [ms("SyncStart", "SwapBuffers", r) for r in fr],
-        "GPU": [ms("IssueDrawCommandsStart", "GpuCompleted", r) for r in fr],
-        "whole frame": total,
-    }
-    janky = [r for r, t in zip(fr, total) if t is not None and t > period * 1.05]
-    print(f"FRAMES (framestats): {len(fr)} frames, frame budget {period:.1f} ms ({1000/period:.0f} Hz)")
-    print(f"  over budget: {len(janky)} ({100*len(janky)/len(fr):.1f}%)")
-    for k, v in stages.items(): line(k, v)
-    # which stage is the biggest share of each over-budget frame
-    if janky:
-        keys = list(stages)[:-1]
-        idx = {id(r): i for i, r in enumerate(fr)}
-        cause = {}
-        for r in janky:
-            i = idx[id(r)]
-            vals = {k: (stages[k][i] or 0) for k in keys}
-            k = max(vals, key=vals.get); cause[k] = cause.get(k, 0) + 1
-        print("  over-budget frames by biggest stage: " + ", ".join(f"{k}: {n}" for k, n in sorted(cause.items(), key=lambda x: -x[1])))
-else:
-    print("FRAMES (framestats): none recorded (the app may not have been on screen)")
-print()
-# --- Android's own summary
-g = read("gfxinfo.txt")
-print("ANDROID'S FRAME SUMMARY (gfxinfo):")
-for k in ["Total frames rendered", "Janky frames", "Janky frames (legacy)", "50th percentile", "90th percentile", "95th percentile", "99th percentile",
-          "Number Missed Vsync", "Number High input latency", "Number Slow UI thread", "Number Slow bitmap uploads",
-          "Number Slow issue draw commands", "Number Frame deadline missed", "50th gpu percentile", "90th gpu percentile", "95th gpu percentile", "99th gpu percentile"]:
-    m = re.search(re.escape(k) + r": *([^\n]+)", g)
-    if m: print(f"  {k}: {m.group(1).strip()}")
-print()
-# --- garbage collection and skipped frames
-lg = read("logcat-gc-frames.txt")
-gcs = [l for l in lg.splitlines() if "GC freed" in l]
-pauses = [float(x) for l in gcs for x in re.findall(r"paused ([0-9.]+)ms", l)]
-print(f"GARBAGE COLLECTIONS: {len(gcs)} during the test" + (f", pauses total {sum(pauses):.1f} ms, longest {max(pauses):.1f} ms" if pauses else ""))
-sk = [int(x) for x in re.findall(r"Skipped (\d+) frames", lg)]
-print(f"SKIPPED-FRAMES WARNINGS: {len(sk)}" + (f" (up to {max(sk)} frames)" if sk else "") + f"; long frames reported (Davey): {lg.count('Davey')}")
-# --- CPU and memory
-cpu = [float(l.split()[8]) for l in read("top.txt").splitlines() if l.split() and l.split()[0].isdigit() and len(l.split()) > 9 and re.match(r"^[0-9.]+$", l.split()[8])]
-print(f"APP CPU: average {st.mean(cpu):.0f}%, peak {max(cpu):.0f}% (100% = one core)" if cpu else "APP CPU: -")
-m = re.search(r"TOTAL PSS: *(\d+)|^ *TOTAL +(\d+)", read("meminfo.txt"), re.M)
-if m: print(f"APP MEMORY: {int(m.group(1) or m.group(2))//1024} MB")
-tr = [f for f in os.listdir(out) if f.endswith(".pftrace")]
-print(f"SYSTEM TRACE: {tr[0]} ({os.path.getsize(os.path.join(out, tr[0]))//1024} KB)" if tr else "SYSTEM TRACE: not recorded")
-print("\nCreated By Shane BlackbuRn")
-PY
+scroll_summary "$OUT" | tee "$OUT/summary.txt"
 say ""
 say "Done. Please send Claude: $OUT/summary.txt and the .pftrace file in the same folder."
