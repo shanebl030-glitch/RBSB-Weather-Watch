@@ -1,0 +1,103 @@
+# The scrolling diagnostic (installer/linux/rbsb-watch-perf) checked end to end on a Wear OS 6
+# emulator before Shane runs it on his watch: recording, frame stats, system trace, summary, and the
+# trace analysis (scripts/perf/analyse-trace.py). Also builds the "perfcheck" build (release code,
+# profileable, test key, .dev) and checks it installs over the debug build, starts, and is not debuggable.
+# Created By Shane BlackbuRn
+name: Scrolling diagnostic
+
+on:
+  push:
+    branches: ["claude/watch-perfdiag"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: SDK
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          yes | "$SDK" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          { "$SDK" --list 2>/dev/null; "$SDK" --list --channel=3 2>/dev/null; } \
+            | grep -oE "system-images;android-36(\.[0-9]+)?;[a-z0-9_-]*wear[a-z0-9_-]*;x86_64" | sort -u > imgs.txt
+          IMG=$(head -1 imgs.txt); [ -n "$IMG" ] || exit 1
+          echo "IMG=$IMG" >> "$GITHUB_ENV"
+          CH=""; "$SDK" --list 2>/dev/null | grep -q "$IMG" || CH="--channel=3"
+          yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
+      - name: Build debug and perfcheck
+        run: |
+          ./gradlew --no-daemon -q :wear:assembleDebug :wear:assemblePerfcheck
+          ls wear/build/outputs/apk/*/
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          for a in wear/build/outputs/apk/debug/wear-debug.apk wear/build/outputs/apk/perfcheck/wear-perfcheck.apk; do
+            echo "$a: $("$BT/aapt2" dump badging "$a" | head -1)"
+            "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$a" | grep -E "debuggable|profileable|shell" | sed 's/^ */  /'
+            "$BT/apksigner" verify --print-certs "$a" | grep "SHA-256"
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator; the diagnostic on the debug build; perfcheck over it
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; mkdir -p "$ANDROID_AVD_HOME"
+          DEV=$("$AVDM" list device -c | grep -m1 -i "wearos_large_round" || "$AVDM" list device -c | grep -m1 -i round)
+          echo no | "$AVDM" create avd -n watch -k "$IMG" -d "$DEV" --force
+          CFG="$ANDROID_AVD_HOME/watch.avd/config.ini"
+          sed -i '/^hw.lcd.width/d;/^hw.lcd.height/d;/^hw.lcd.density/d;/^hw.rotaryInput/d;/^hw.ramSize/d' "$CFG"
+          printf 'hw.lcd.width=432\nhw.lcd.height=432\nhw.lcd.density=320\nhw.rotaryInput=yes\nhw.ramSize=2048\n' >> "$CFG"
+          mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
+          export ADB_VENDOR_KEYS="$HOME/.android/adbkey"; adb kill-server || true; adb start-server
+          emulator -avd watch -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > emulator.log 2>&1 &
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
+          sleep 45
+          adb shell svc power stayon true; adb shell input keyevent KEYCODE_WAKEUP
+          adb install -r wear/build/outputs/apk/debug/wear-debug.apk | tail -1
+          RBSB_AUTO=1 RBSB_OUT=$PWD/diag-debug bash installer/linux/rbsb-watch-perf debug
+          ls -la diag-debug
+          FAIL=0
+          grep -q "^FRAMES (framestats): [1-9]" diag-debug/summary.txt && echo "DIAG: frames recorded" || { echo "DIAG: NO FRAMES"; FAIL=1; }
+          ls diag-debug/*.pftrace > /dev/null 2>&1 && echo "DIAG: system trace recorded" || { echo "DIAG: NO TRACE"; cat diag-debug/perfetto.txt; FAIL=1; }
+          echo "--- the bezel test (emulator: 10 single steps each way)"
+          RBSB_AUTO=1 RBSB_SECS=25 RBSB_OUT=$PWD/diag-bezel bash installer/linux/rbsb-watch-perf bezel > /dev/null 2>&1
+          cat diag-bezel/summary.txt
+          grep -q "EVENTS THAT REACHED THE APP'S WINDOW: [1-9]" diag-bezel/summary.txt && echo "BEZEL TEST: events recorded" || { echo "BEZEL TEST: NO EVENTS"; FAIL=1; }
+          echo "--- perfcheck over the debug build"
+          adb install -r wear/build/outputs/apk/perfcheck/wear-perfcheck.apk | tail -1
+          adb shell dumpsys package io.github.shanebl030glitch.rbsbweather.dev | tr -d '\r' | grep -E "versionName|pkgFlags|privateFlags" | sed 's/^ */  /'
+          adb shell dumpsys package io.github.shanebl030glitch.rbsbweather.dev | grep -q "DEBUGGABLE" && { echo "PERFCHECK: still debuggable"; FAIL=1; } || echo "PERFCHECK: not debuggable"
+          adb logcat -c
+          adb shell am start -n io.github.shanebl030glitch.rbsbweather.dev/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null; sleep 12
+          adb shell pidof io.github.shanebl030glitch.rbsbweather.dev > /dev/null && echo "PERFCHECK: running" || { echo "PERFCHECK: not running"; FAIL=1; }
+          adb logcat -d | grep -A8 "FATAL EXCEPTION" | grep -q rbsbweather && { echo "PERFCHECK: CRASHED"; FAIL=1; } || echo "PERFCHECK: no crash"
+          RBSB_AUTO=1 RBSB_SECS=8 RBSB_OUT=$PWD/diag-perfcheck bash installer/linux/rbsb-watch-perf perfcheck > /dev/null 2>&1
+          grep -E "^debuggable|^FRAMES" diag-perfcheck/summary.txt; ls diag-perfcheck/*.pftrace > /dev/null 2>&1 && echo "PERFCHECK DIAG: system trace recorded (profileable)" || echo "PERFCHECK DIAG: no trace"
+          [ $FAIL = 0 ] && echo "DIAGNOSTIC: PASS" || { echo "DIAGNOSTIC: FAIL"; exit 1; }
+      - name: The trace analysis on the emulator's trace
+        run: |
+          pip install -q perfetto
+          python3 scripts/perf/analyse-trace.py diag-debug/*.pftrace io.github.shanebl030glitch.rbsbweather.dev
+      - name: The perfcheck APK into the log (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          F=wear/build/outputs/apk/perfcheck/wear-perfcheck.apk
+          echo "APKFILE-BEGIN rbsb-weather-watch_0.1.4-dev_perfcheck.apk $(stat -c %s $F) $(sha256sum $F | cut -d' ' -f1)"
+          base64 -w 4000 $F
+          echo "APKFILE-END"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: diag, path: "diag-*", retention-days: 7 }

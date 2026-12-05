@@ -45,6 +45,17 @@ android {
             // No signingConfig: release APKs come out unsigned and are signed only by the
             // protected release workflow (a later stage). The public debug key is never used.
         }
+        // Performance diagnosis on Shane's watch (5 Dec 2026): exactly the release build's code and
+        // settings (not debuggable, no sample data), but "profileable" so Android's frame tools can
+        // measure it, and the same .dev package and test key as the debug build, so it installs over
+        // it and still links with RBSB-Weather dev on the phone. Never released.
+        create("perfcheck") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "+perfcheck"
+            signingConfig = signingConfigs.getByName("sharedDebug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
