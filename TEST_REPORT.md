@@ -331,3 +331,73 @@ Screenshots: [docs/stage0/emulator-about-screens.png](docs/stage0/emulator-about
 2. The new permission check read the package name from the wrong field of `aapt2`'s output.
 3. `apksigner` cannot write a lineage file straight from an APK; a small extractor was added and proved byte-identical in CI.
 4. Signing the watch copy with key B only failed while v1/v2 signatures were enabled (they need the old key). The watch copy is signed v3 only, which every supported watch verifies.
+
+
+## RBSB-Weather Watch 0.1.5-dev: sky freeze investigation (W3), 6 Dec 2026
+
+Created By Shane BlackbuRn
+
+Branch `claude/watch-anim` (from `claude/watch-perfdiag` 8ca2b68), head 3887649. Not merged, not production-signed, not published.
+APK `rbsb-weather-watch_0.1.5-dev_debug.apk`: 25,281,800 bytes, SHA-256 `d0f98a9c7e37aff03ff5f8c8b134e422b53b385689155c56d3a4c104d36255cc`, versionCode 1000105. Same package (`…rbsbweather.dev`) and test key as 0.1.4-dev, so it installs over it and keeps its data. Production 0.7.3 isn't touched.
+
+## Root cause found
+
+The sky's frame loop measures itself in 10-second windows. At the end of each window it **waited** (`withContext(Dispatchers.IO)`) until the window had been saved to `sky-frame-timing.csv`. The save:
+
+1. appended a line;
+2. read the whole file back (up to 500 lines);
+3. once the file was full (after about 83 minutes of sky time), rewrote all 500 lines.
+
+No animation frame could be drawn while that ran. That's a pause every 10 seconds, in **every** weather condition, as long as the sky was animating. How long each pause lasts depends on the watch's storage and how busy it is. It's tiny on the emulator's fast host disk and longer on watch flash under load, and longer still once the file is full.
+
+## The fix (no change to visuals, frame rate or quality)
+
+- `SkyHero.kt`: the window is handed to `SkyStats.recordAsync`, which returns at once. The write happens on one low-priority background thread.
+- `SkyStats.kt`: an append is now one small write. The line count is kept in memory and recounted if the file was removed or changed elsewhere. The file still keeps exactly the last 500 windows.
+- **New diagnostics:** any frame arriving more than 100 ms late is logged as `SKY STALL` (logcat tag `RBSBSky`). Each entry records what else was happening: Moon or cloud pictures being made in the background, garbage-collection counts, weather kind, quality level and fades. If anything still pauses on the real watch, the log names it.
+- Unchanged: 30 fps (20 in power saving), the High/Standard/Light levels, clouds, rain, snow, stars, Sun, NASA Moon and atmosphere.
+
+## Other candidates checked (code review)
+
+| Candidate | Finding |
+|---|---|
+| Weather updates and data sync | A new snapshot changes the scene only when the weather kind or intensity changes, and then it cross-fades. Darkness comes from the kind, not the clock, so the per-minute refresh doesn't rebuild the scene. **Not a cause.** |
+| Quality adjustments | A level change rebuilds clouds and particles, which is visible. **None happened** in any emulator run, before or after. Any change on the watch shows in the logged windows. |
+| NASA Moon | When the phase or rotation moves by a rounding step (every few minutes at night), a new picture is made on a background thread. The old picture is shown meanwhile, so the main thread never waits. Possible CPU contention on the watch: **logged at any stall** (`moonPending`). |
+| Clouds | Sprites are made in the background and cached. Logged at any stall (`cloudsPending`). |
+| Scrolling | The sky pauses **by design** while the list scrolls or glides from the bezel, which keeps scrolling smooth. It isn't a fault, but it can look like a freeze if a glide is touched while the sky is in view. Your decision if you want that changed. |
+| Wake and ambient mode | The loop runs only while the screen is resumed. On return it restarts with a fresh frame clock, so there's no jump. **Tested:** it animates at 30 fps after screen off and on. |
+| Leaks | Memory (PSS) was steady across runs (66–80 MB, within the emulator's run-to-run variation). The caches are bounded (40 Moon pictures, a fixed number of cloud sprites, 100 windows in memory). |
+
+## Tests
+
+- **Unit tests (CI, whole baseline suite):** pass. Two are new: the background write lands correctly, and the count stays right when the file is deleted or changed elsewhere. The version test was updated to 0.1.5-dev.
+- **`skyidle.yml`:** the sky left alone for 120 s, then screen off for 8 s and on again. Each emulator ran before (0.1.4-dev), then after (0.1.5-dev), then before again.
+
+| Emulator | Build | CPU | Window fps (12 windows) | Worst frame work | Stalls >100 ms | Quality changes | After wake |
+|---|---|---|---|---|---|---|---|
+| Wear OS 6, 432 px | before / after / again | 22.3 / 22.5 / 22.3 % | all 30.0 / all 30.0 / all 30.0 | 1.2 / 1.4 / 1.3 ms | 0 / 0 / 0 | 0 | 30 fps in all |
+| Wear OS 6, 498 px | before / after / again | 30.4 / 30.3 / 30.3 % | all 30.0 in each | 3.3 / 1.8 / 3.5 ms | 0 / 0 / 0 | 0 | 30 fps in all |
+| Wear OS 4, 450 px | before / after / again | 25.3 / 25.9 / 25.6 % | 29.5–30 / 29.7–30 / 29.7–30 | 2.8 / 3.2 / 0.9 ms | 0 / 0 / 0 | 0 | 30 fps in all |
+
+Notes:
+- gfxinfo reports about 99% "janky" frames in **every** build. That's SwiftShader software drawing on the emulator ("slow issue draw commands"), not the app.
+- The CPU figures are the same before and after, so there's **no extra battery cost**.
+
+## What is and isn't proven
+
+- **Proven:**
+  - the old build paused its frame loop for a file write every 10 seconds, read from the code;
+  - the new build doesn't;
+  - smoothness, CPU, memory and wake behaviour are unchanged or better on three emulated watches.
+- **Not proven:** that this pause is the freeze you see. **The emulator could not reproduce a visible freeze in either build.** Its disk is fast, and it doesn't throttle for heat or battery. Only your watch can confirm it.
+
+## Please test on the watch (SM-R950)
+
+1. Install over 0.1.4-dev: `adb -s <watch> install -r rbsb-weather-watch_0.1.5-dev_debug.apk`. Then check: `adb -s <watch> shell dumpsys package io.github.shanebl030glitch.rbsbweather.dev | grep versionName` should show 0.1.5-dev.
+2. Open the app on the sky and leave it untouched for 2 minutes. Try a clear night (with the Moon) and a rainy or cloudy sky if you can.
+3. Watch whether it still freezes, and roughly how often.
+4. Send the log: `adb -s <watch> logcat -d -s RBSBSky:* > sky.txt`. Any `SKY STALL` lines name what was happening at the moment of each pause.
+5. To roll back: install `rbsb-weather-watch_0.1.4-dev_debug.apk` with `adb install -r -d`. Settings are kept.
+
+**Next step:** if `SKY STALL` lines still appear, their context points to the remaining cause (Moon render, cloud sprites, garbage collection or thermal throttling). That would be the next targeted fix.
