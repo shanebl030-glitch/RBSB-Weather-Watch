@@ -25,6 +25,7 @@ jobs:
           - { api: "33", px: 450, name: wearos4-450 }
     env:
       BASE: 8ca2b68
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
