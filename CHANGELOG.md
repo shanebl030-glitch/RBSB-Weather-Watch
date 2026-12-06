@@ -4,6 +4,18 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## 0.1.5-dev: the sky no longer pauses every 10 seconds (W3; branch `claude/watch-anim`, not merged)
+
+Shane's report (6 Dec 2026): the watch sky repeatedly freezes and resumes.
+
+- **Cause found in the code:** at the end of every 10-second measurement window the sky's frame loop waited until that window had been written to `sky-frame-timing.csv`. The write appended a line, then read the whole file back (up to 500 lines), and rewrote it once it was full. Each window therefore stopped the animation for as long as the watch's storage took: a periodic pause, in every weather.
+- **Fix:** the window is handed to a low-priority background thread and the frame loop carries straight on. The append no longer reads the file back each time (the line count is kept in memory and re-checked if the file changed). The file still keeps exactly the last 500 windows.
+- **Diagnostics (logcat, tag `RBSBSky`):** any frame arriving over 100 ms late is logged as `SKY STALL` with what else was going on (Moon or cloud pictures being made, garbage collections, weather kind, quality level, fades), so any remaining pause on the real watch can be traced to its cause.
+- **Unchanged:** frame rate (30 fps; 20 in power saving), quality levels, clouds, rain, snow, stars, Sun, NASA Moon and atmosphere.
+- Tests: two new unit tests (the background write; the count staying right when the file is removed or changed elsewhere). New emulator measurement `skyidle.yml` (before, after, before again; Wear OS 6 at 432 and 498 px, Wear OS 4 at 450 px).
+
+Created By Shane BlackbuRn
+
 ## Diagnostic 1.0.2: what each bezel click actually moves (branch `claude/watch-perfdiag`, not merged)
 
 Shane's bezel test with 1.0.1 (5 Dec 2026, 14:54): all 45 slow clicks reached the app, one `REL_WHEEL` each, each as a 136 px request, and none were lost on the way in. If the list still moves only on every second click, the loss is inside the app.

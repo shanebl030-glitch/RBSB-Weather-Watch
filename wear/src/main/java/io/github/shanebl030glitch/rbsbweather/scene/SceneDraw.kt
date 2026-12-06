@@ -76,6 +76,8 @@ private var lastMade: ImageBitmap? = null
 /** Clouds made on the main thread (for the tests: at most the very first one). */
 val mainThreadSprites = java.util.concurrent.atomic.AtomicInteger(0)
 private val spritePending = java.util.Collections.synchronizedSet(HashSet<String>())
+/** Cloud sprites being made in the background now (W3 stall diagnostics). */
+fun cloudSpritesPending(): Int = spritePending.size
 private val spriteWorker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "rbsb-clouds").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
 /** Goes up when a cloud made in the background is ready, so the sky redraws. */
 val sceneAssetsReady = androidx.compose.runtime.mutableIntStateOf(0)

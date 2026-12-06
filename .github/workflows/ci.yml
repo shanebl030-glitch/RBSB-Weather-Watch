@@ -134,7 +134,7 @@ jobs:
           echo "== Debug APK: $DBG"
           "$AAPT" dump badging "$DBG" | head -3 | tee badging.txt
           grep -q "package: name='io.github.shanebl030glitch.rbsbweather.dev'" badging.txt || { echo "Debug package is not ...rbsbweather.dev"; exit 1; }
-          grep -q "versionCode='1000104'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
+          grep -q "versionCode='1000105'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
           grep -q "minSdkVersion:'33'" <("$AAPT" dump badging "$DBG") || { echo "minSdk is not 33"; exit 1; }
           grep -q "targetSdkVersion:'36'" <("$AAPT" dump badging "$DBG") || { echo "targetSdk is not 36"; exit 1; }
           "$AS" verify --print-certs "$DBG" | tee dbg-signer.txt
@@ -186,14 +186,14 @@ jobs:
       - name: Name the debug APK and its checksum
         run: |
           mkdir -p out
-          cp wear/build/outputs/apk/debug/*.apk out/rbsb-weather-watch_0.1.4-dev_debug.apk
+          cp wear/build/outputs/apk/debug/*.apk out/rbsb-weather-watch_0.1.5-dev_debug.apk
           cd out && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
       - name: The private beta APK in the log (branch claude/stage-3-beta only; artifacts are not readable from the review environment)
         if: github.ref_name == 'claude/stage-3-beta'
         run: |
           cd out
-          echo "BETA-APK-BEGIN rbsb-weather-watch_0.1.4-dev_debug.apk $(stat -c %s rbsb-weather-watch_0.1.4-dev_debug.apk) $(sha256sum rbsb-weather-watch_0.1.4-dev_debug.apk | cut -d' ' -f1)"
-          base64 -w 4000 rbsb-weather-watch_0.1.4-dev_debug.apk
+          echo "BETA-APK-BEGIN rbsb-weather-watch_0.1.5-dev_debug.apk $(stat -c %s rbsb-weather-watch_0.1.5-dev_debug.apk) $(sha256sum rbsb-weather-watch_0.1.5-dev_debug.apk | cut -d' ' -f1)"
+          base64 -w 4000 rbsb-weather-watch_0.1.5-dev_debug.apk
           echo "BETA-APK-END"
       - uses: actions/upload-artifact@v4
         with:

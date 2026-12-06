@@ -31,6 +31,6 @@ class AboutInfoTest {
     fun buildIsTheStage0WatchVersion() {
         // Watch version codes use their own range (1_000_000 + major*10_000 + minor*100 + patch).
         assertEquals(1_000_104, BuildConfig.VERSION_CODE)
-        assertTrue(BuildConfig.VERSION_NAME.startsWith("0.1.4-dev"))
+        assertTrue(BuildConfig.VERSION_NAME.startsWith("0.1.5-dev"))
     }
 }

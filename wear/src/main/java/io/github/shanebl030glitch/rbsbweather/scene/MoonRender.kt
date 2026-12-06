@@ -112,6 +112,8 @@ object MoonRender {
     /** Goes up each time a picture asked for with [renderLater] is ready, so a screen reading it redraws. */
     val ready = androidx.compose.runtime.mutableIntStateOf(0)
     private val pending = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** Moon pictures being made in the background now (W3 stall diagnostics). */
+    val pendingCount: Int get() = pending.size
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "rbsb-moon").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
 
     /** The latest picture made at each size: shown while the next one is made (guarded by imgCache). */

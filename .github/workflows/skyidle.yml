@@ -1,0 +1,76 @@
+# The animated sky left alone, before and after the W3 freeze fix (6 Dec 2026): the build on Shane's
+# watch (8ca2b68, 0.1.4-dev) and this branch, one after the other on the same emulator, then the
+# old build again (checks the emulator stayed steady). Three watches: Wear OS 6 at 432 and 498 px,
+# Wear OS 4 at 450 px. scripts/emulator/sky-idle.sh. Created By Shane BlackbuRn
+name: Sky left alone
+
+on:
+  push:
+    branches: ["claude/watch-anim"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sky:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: "36", px: 432, name: wearos6-432 }
+          - { api: "36", px: 498, name: wearos6-498 }
+          - { api: "33", px: 450, name: wearos4-450 }
+    env:
+      BASE: 8ca2b68
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: SDK and a Wear OS image
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          yes | "$SDK" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          { "$SDK" --list 2>/dev/null; "$SDK" --list --channel=3 2>/dev/null; } \
+            | grep -oE "system-images;android-${{ matrix.api }}(\.[0-9]+)?;[a-z0-9_-]*wear[a-z0-9_-]*;x86_64" | sort -u > imgs.txt
+          cat imgs.txt; IMG=$(head -1 imgs.txt); [ -n "$IMG" ] || { echo "no Wear OS image for API ${{ matrix.api }}"; exit 1; }
+          echo "IMG=$IMG" >> "$GITHUB_ENV"
+          CH=""; "$SDK" --list 2>/dev/null | grep -q "$IMG" || CH="--channel=3"
+          yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
+      - name: Build both
+        run: |
+          ./gradlew --no-daemon -q :wear:assembleDebug && cp wear/build/outputs/apk/debug/wear-debug.apk after.apk
+          git worktree add ../base "$BASE"
+          (cd ../base && ./gradlew --no-daemon -q :wear:assembleDebug) && cp ../base/wear/build/outputs/apk/debug/wear-debug.apk before.apk
+          sha256sum before.apk after.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure, before then after, then before again
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; mkdir -p "$ANDROID_AVD_HOME"
+          DEV=$("$AVDM" list device -c | grep -m1 -i "wearos_large_round" || "$AVDM" list device -c | grep -m1 -i round)
+          echo no | "$AVDM" create avd -n watch -k "$IMG" -d "$DEV" --force
+          CFG="$ANDROID_AVD_HOME/watch.avd/config.ini"
+          sed -i '/^hw.lcd.width/d;/^hw.lcd.height/d;/^hw.lcd.density/d;/^hw.rotaryInput/d;/^hw.ramSize/d' "$CFG"
+          printf 'hw.lcd.width=${{ matrix.px }}\nhw.lcd.height=${{ matrix.px }}\nhw.lcd.density=320\nhw.rotaryInput=yes\nhw.ramSize=2048\n' >> "$CFG"
+          mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
+          export ADB_VENDOR_KEYS="$HOME/.android/adbkey"; adb kill-server || true; adb start-server
+          emulator -avd watch -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > emulator.log 2>&1 &
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
+          sleep 45
+          bash scripts/emulator/sky-idle.sh before.apk before out/before 120 | tee -a sky.txt
+          bash scripts/emulator/sky-idle.sh after.apk after out/after 120 | tee -a sky.txt
+          bash scripts/emulator/sky-idle.sh before.apk before-again out/before2 120 | tee -a sky.txt
+          echo "=== SUMMARY ${{ matrix.name }}"; grep '^SKY' sky.txt | sort -k3,3 -s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sky-${{ matrix.name }}, path: out, retention-days: 7 }

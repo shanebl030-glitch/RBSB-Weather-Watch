@@ -327,3 +327,11 @@ Done: debug-build logging of each glide (asked, moved, frames, time) and per-cli
 
 Created By Shane BlackbuRn
 
+## 6 Dec 2026, 16:45: watch sky freezing (W3), 0.1.5-dev
+
+Shane: the animations pause, freeze or stutter; find the root cause, fix it without lowering quality or frame rate, test across sizes and Wear OS versions, report before/after.
+
+Found in the code: the frame loop awaited the frame-timing file write at the end of every 10-second window (append, full read-back, rewrite when full). Fixed by writing on a background thread and making the append cheap; added `SKY STALL` logging with context; added the `skyidle.yml` before/after measurement. Other candidates checked: weather updates (the scene only rebuilds when the weather kind or intensity changes; darkness follows the kind, not the clock), the Moon picture (made in the background every few minutes while the Moon shows; logged at any stall), scrolling (the sky pauses by design while the list scrolls), wake (the loop restarts with a fresh frame clock).
+
+Created By Shane BlackbuRn
+

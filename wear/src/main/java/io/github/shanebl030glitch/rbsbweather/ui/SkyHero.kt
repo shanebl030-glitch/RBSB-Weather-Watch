@@ -56,13 +56,12 @@ import io.github.shanebl030glitch.rbsbweather.scene.Kind
 import io.github.shanebl030glitch.rbsbweather.scene.MoonRender
 import io.github.shanebl030glitch.rbsbweather.scene.QualityController
 import io.github.shanebl030glitch.rbsbweather.scene.SceneEngine
+import io.github.shanebl030glitch.rbsbweather.scene.cloudSpritesPending
 import io.github.shanebl030glitch.rbsbweather.scene.drawScene
 import io.github.shanebl030glitch.rbsbweather.scene.safeRadial
 import io.github.shanebl030glitch.rbsbweather.sky.SkyStats
 import io.github.shanebl030glitch.rbsbweather.sky.SkyText
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import kotlin.math.min
 
 /**
@@ -93,6 +92,7 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
             controller.resetWindow()
             controller.powerSave = power?.isPowerSaveMode == true
             var last = withFrameNanos { it }
+            var lastWorkMs = 0.0
             while (isActive) {
                 val now = withFrameNanos { it }
                 val dt = (now - last) / 1e9
@@ -103,8 +103,10 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
                 engine.advance(min(dt, 0.25))
                 val workMs = (System.nanoTime() - t0) / 1e6 + drawMs[0]
                 frame++
+                if (dt > STALL_S) SkyStats.stall(dt * 1000, lastWorkMs, stallContext(engine, cond))
+                lastWorkMs = workMs
                 controller.onFrame(dt, workMs, System.currentTimeMillis())?.let { stats ->
-                    withContext(Dispatchers.IO) { SkyStats.record(stats, ctx.filesDir) }
+                    SkyStats.recordAsync(stats, ctx.filesDir)            // W3: never awaited here
                     controller.powerSave = power?.isPowerSaveMode == true
                 }
             }
@@ -132,6 +134,15 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
 }
 
 private val Sky = SkyShadow
+
+/** A frame this much later than the previous one is logged as a stall (W3 diagnostics). */
+internal const val STALL_S = 0.1
+
+/** What else was happening at a stall: background Moon/cloud work, garbage collections, the scene. */
+private fun stallContext(engine: SceneEngine, cond: Conditions): String {
+    val gc = try { android.os.Debug.getRuntimeStat("art.gc.gc-count") + "/" + android.os.Debug.getRuntimeStat("art.gc.blocking-gc-count") } catch (e: Throwable) { "?" }
+    return "moonPending=${MoonRender.pendingCount} cloudsPending=${cloudSpritesPending()} gc=$gc kind=${cond.kind} quality=${engine.quality} fading=${engine.fading.size}"
+}
 
 /**
  * The sky with "now" over it, laid out in three bands sized from the screen so nothing collides
