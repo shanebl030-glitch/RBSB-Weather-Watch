@@ -187,6 +187,13 @@ run; sleep 1
 check "diagnose opens in a terminal" "grep -q 'rbsb-watch-diagnose' '$T/terminal'" "shown 'info: The connection diagnostic has opened'"
 unset RBSB_TERMINAL
 
+# 25. 1.0.2: after installing, the app is opened the way the watch's launcher opens it (MAIN/LAUNCHER), never with
+#     a plain "am start -n" (that made the watch add a copy of the app on every later tap of its icon, 9 Dec 2026)
+setup; connected_watch
+answers "$MENU_INSTALL" "0|" "$CLOSE"
+run
+check "opens like the launcher" installed "grep -q 'shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n io.github.shanebl030glitch.rbsbweather.dev/io.github.shanebl030glitch.rbsbweather.MainActivity' '$FA/calls'" "! grep -qE 'shell am start (-W )?-n' '$FA/calls'"
+
 echo
 echo "SCENARIOS: $PASS passed, $FAIL failed"
 [ $FAIL = 0 ] || { printf '  failed: %s\n' "${FAILED[@]}"; exit 1; }

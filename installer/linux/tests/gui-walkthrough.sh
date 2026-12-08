@@ -21,4 +21,4 @@ sleep 4; snap 8-done; key Return
 sleep 1; snap 9-menu-again; kill $P 2>/dev/null
 
 sleep 2
-if [ -f "$FA/pkgs/192.168.1.50:40001/io.github.shanebl030glitch.rbsbweather.dev" ] && grep -q "am start" "$FA/calls"; then echo "GUI WALKTHROUGH: PASSED (paired, installed, opened)"; else echo "GUI WALKTHROUGH: FAILED"; cat "$FA/calls"; exit 1; fi
+if [ -f "$FA/pkgs/192.168.1.50:40001/io.github.shanebl030glitch.rbsbweather.dev" ] && grep -q "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n" "$FA/calls"; then echo "GUI WALKTHROUGH: PASSED (paired, installed, opened)"; else echo "GUI WALKTHROUGH: FAILED"; cat "$FA/calls"; exit 1; fi

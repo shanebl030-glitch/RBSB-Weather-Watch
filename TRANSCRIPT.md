@@ -335,3 +335,19 @@ Found in the code: the frame loop awaited the frame-timing file write at the end
 
 Created By Shane BlackbuRn
 
+## 9 Dec 2026, 12:17: Stages 1–3 approved (A38); Stage 1 built
+
+Shane approved the Stage 1–3 plan (document 34) with requirements:
+- settings always restored;
+- no visual or functional change;
+- bezel lag measured separately from glide duration;
+- equivalent battery conditions;
+- each sub-stage tested and documented;
+- targets proven by evidence.
+
+There's no deadline; quality comes first.
+
+Stage 1: Installer 1.0.2 (launcher launch) and `rbsb-watch-perf` 1.1 (restored settings, counts, ZIP + SHA, session and battery modes), with tests.
+
+Created By Shane BlackbuRn
+

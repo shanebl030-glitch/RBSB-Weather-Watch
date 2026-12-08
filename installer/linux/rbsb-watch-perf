@@ -7,6 +7,15 @@
 #   bash rbsb-watch-perf.sh bezel              the bezel test: what each notch produces, from the hardware to the app
 #   bash rbsb-watch-perf.sh inputinfo          how Android maps the bezel (a few seconds, nothing to do on the watch)
 #   bash rbsb-watch-perf.sh summary <folder>   re-run the summary on an earlier results folder (no watch needed)
+#   bash rbsb-watch-perf.sh session            the guided validation session (1.1): every check and capture in one go,
+#                                              packaged as one ZIP with its SHA-256
+#   bash rbsb-watch-perf.sh battery start|end  the battery comparison routine (1.1): start before, end after the wear period
+#
+# 1.1 (9 Dec 2026): never opens the app with a plain "am start -n" (that request made the watch stack up copies
+# of the app); it uses the launcher's request (MAIN/LAUNCHER) in automatic mode and asks you to open the app from
+# the watch's app list otherwise. It keeps the screen awake during a capture and always puts the original
+# setting back, also when stopped with Ctrl+C or when something fails. It counts the app's activities before and
+# after, saves the full log, and packages the results as a ZIP with its SHA-256.
 #
 # It records, for the 20 seconds you scroll:
 #   - every frame's timing from Android (dumpsys gfxinfo framestats): input, app work (composition,
@@ -21,7 +30,7 @@
 # Environment for CI: RBSB_AUTO=1 (does the scrolling itself), RBSB_SERIAL, RBSB_SECS, RBSB_OUT.
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.2"
+VERSION="1.1.0"
 LABEL="${1:-rbsb}"
 SECS="${RBSB_SECS:-20}"
 AUTO="${RBSB_AUTO:-0}"
@@ -238,6 +247,45 @@ if [ -z "$W" ]; then
 fi
 [ -n "$W" ] || die "No watch is connected. In the RBSB-Weather Watch Installer choose 'Check the connection to the watch', close it when it says Connected, then run this again."
 A() { adb -s "$W" "$@"; }
+MAIN_ACT="io.github.shanebl030glitch.rbsbweather.MainActivity"
+# Opens the app the way the watch's launcher does, so Android reuses the running copy instead of adding another.
+launch_app() { A shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$1/$MAIN_ACT" >/dev/null 2>&1; }
+activity_count() { A shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -c "Hist  #.*$1/.*MainActivity"; }
+# Screen kept awake during a capture; the original value always goes back (normal end, failure, Ctrl+C, hang-up).
+STAY_ORIG=""
+restore_settings() {
+  if [ -n "$STAY_ORIG" ]; then
+    A shell settings put global stay_on_while_plugged_in "$STAY_ORIG" >/dev/null 2>&1
+    echo "restored=$(A shell settings get global stay_on_while_plugged_in 2>/dev/null | tr -d '\r')" >> "$OUT/stay-awake.txt"
+    STAY_ORIG=""
+  fi
+}
+stay_awake_on() {
+  [ -n "${RBSB_SESSION:-}" ] && return 0          # the session keeps the screen awake for all its steps
+  STAY_ORIG=$(A shell settings get global stay_on_while_plugged_in 2>/dev/null | tr -d '\r')
+  case "$STAY_ORIG" in ''|null) STAY_ORIG=0 ;; esac
+  echo "original=$STAY_ORIG" > "$OUT/stay-awake.txt"
+  trap restore_settings EXIT
+  trap 'restore_settings; echo; echo "Stopped. The original screen setting is back."; exit 130' INT TERM HUP
+  A shell svc power stayon true >/dev/null 2>&1
+}
+# One ZIP of the results folder next to it, tested, with its SHA-256 (python3, so no extra package is needed).
+package_results() {
+  python3 - "$1" <<'PY'
+import hashlib, os, sys, zipfile
+d = os.path.abspath(sys.argv[1]); z = d + ".zip"; base = os.path.basename(d)
+with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
+    for root, _, files in os.walk(d):
+        for n in sorted(files):
+            p = os.path.join(root, n); f.write(p, os.path.join(base, os.path.relpath(p, d)))
+with zipfile.ZipFile(z) as f:
+    bad = f.testzip(); count = len(f.namelist())
+if bad: print("ZIP TEST FAILED at " + bad); sys.exit(1)
+h = hashlib.sha256(open(z, "rb").read()).hexdigest()
+open(z + ".sha256", "w").write(f"{h}  {os.path.basename(z)}\n")
+print(f"ZIP: {z}\n  {count} files, integrity test passed\n  SHA-256: {h}")
+PY
+}
 
 if [ "$LABEL" = inputinfo ]; then
   # how Android sees the bezel: device sources, motion axes (SCROLL / HSCROLL) and its rotary settings
@@ -282,7 +330,7 @@ if [ "$LABEL" = bezel ]; then
     A shell getevent -pl 2>/dev/null | tr -d '\r' | grep -B1 -A6 -iE 'rotary|bezel|wheel|REL_' | head -40
   } > "$OUT/device.txt"
   A shell dumpsys input 2>/dev/null | tr -d '\r' > "$OUT/input-dumpsys.txt"
-  if [ "$AUTO" = 1 ]; then A shell am start -n "$PKG/io.github.shanebl030glitch.rbsbweather.MainActivity" >/dev/null 2>&1; sleep 8
+  if [ "$AUTO" = 1 ]; then launch_app "$PKG"; sleep 8
   else
     say "On the watch: open RBSB-Weather, scroll a little way down (to Now), keep the screen on."
     read -r -p "Press Enter when it's ready... " _
@@ -310,6 +358,161 @@ if [ "$LABEL" = bezel ]; then
   bezel_summary "$OUT" | tee "$OUT/summary.txt"
   say ""
   say "Done. Please send Claude $OUT/summary.txt (and how many of the 10 slow notches moved the list each way)."
+  exit 0
+fi
+
+if [ "$LABEL" = battery ]; then
+  # ---- the battery comparison routine (1.1): the same routine on both builds, compared afterwards
+  PKG="${RBSB_PKG:-io.github.shanebl030glitch.rbsbweather.dev}"
+  STEP="${2:-}"; CUR="$HOME/rbsb-watch-perf/battery-current"
+  rmdir "$OUT" 2>/dev/null
+  snapshot() {   # $1 file: everything that has to match between the two runs, and the battery itself
+    { echo "time=$(date '+%F %T')"
+      echo "app=$(A shell dumpsys package "$PKG" | tr -d '\r' | grep -m1 'versionName=' | sed 's/^ *//')"
+      echo "level=$(A shell dumpsys battery | tr -d '\r' | grep -m1 ' level:' | awk '{print $2}')"
+      echo "plugged=$(A shell dumpsys battery | tr -d '\r' | grep -E 'AC powered|USB powered|Wireless powered' | grep -c true)"
+      echo "brightness=$(A shell settings get system screen_brightness | tr -d '\r')"
+      echo "brightness_mode=$(A shell settings get system screen_brightness_mode | tr -d '\r')"
+      echo "screen_timeout_ms=$(A shell settings get system screen_off_timeout | tr -d '\r')"
+      echo "wifi_on=$(A shell settings get global wifi_on | tr -d '\r')"
+      echo "bluetooth_on=$(A shell settings get global bluetooth_on | tr -d '\r')"
+      echo "power_save=$(A shell settings get global low_power | tr -d '\r')"
+      echo "always_on_display=$(A shell settings get secure doze_always_on | tr -d '\r')"
+      echo "thermal=$(A shell dumpsys thermalservice 2>/dev/null | tr -d '\r' | grep -m1 'Thermal Status' | sed 's/^ *//')"
+    } > "$1"
+  }
+  case "$STEP" in
+    start)
+      B="$HOME/rbsb-watch-perf/$(date +%Y%m%d-%H%M%S)-battery"; mkdir -p "$B"; echo "$B" > "$CUR"
+      A shell pm path "$PKG" >/dev/null 2>&1 || die "$PKG isn't installed on the watch."
+      A shell dumpsys battery | tr -d '\r' | grep -E 'AC powered|USB powered|Wireless powered' | grep -q true && die "The watch is on its charger. Take it off the charger, then run this again."
+      A shell dumpsys batterystats --reset >/dev/null 2>&1
+      snapshot "$B/start.txt"; cat "$B/start.txt"
+      echo ""
+      echo "Started. Now:"
+      echo "  1. Turn off Wireless debugging on the watch (it uses battery; both runs do the same)."
+      echo "  2. Wear the watch normally for about 60 minutes: open RBSB-Weather about once every 10 minutes,"
+      echo "     look at the sky for about 30 seconds and scroll once through the list. Keep everything else as usual."
+      echo "  3. Afterwards turn Wireless debugging back on, reconnect, and run:  bash rbsb-watch-perf battery end"
+      exit 0 ;;
+    end)
+      [ -f "$CUR" ] || die "No battery run has been started (run: bash rbsb-watch-perf battery start)."
+      B=$(cat "$CUR"); snapshot "$B/end.txt"
+      A shell dumpsys batterystats 2>/dev/null | tr -d '\r' > "$B/batterystats.txt"
+      UID_=$(A shell dumpsys package "$PKG" | tr -d '\r' | grep -m1 -oE 'userId=[0-9]+' | cut -d= -f2)
+      python3 - "$B" "$UID_" <<'PY' | tee "$B/summary.txt"
+import os, re, sys
+from datetime import datetime
+b, uid = sys.argv[1], sys.argv[2]
+kv = lambda f: dict(l.split("=", 1) for l in open(os.path.join(b, f)).read().splitlines() if "=" in l)
+s, e = kv("start.txt"), kv("end.txt")
+t = lambda d: datetime.strptime(d["time"], "%Y-%m-%d %H:%M:%S")
+hours = (t(e) - t(s)).total_seconds() / 3600
+print("RBSB-Weather Watch battery routine - Created By Shane BlackbuRn")
+print(f"app: {s.get('app')}  ->  {e.get('app')}")
+print(f"duration: {hours:.2f} h; battery {s.get('level')}% -> {e.get('level')}%", end="")
+try:
+    drop = int(s["level"]) - int(e["level"])
+    print(f" (drop {drop} points" + (f", {drop / hours:.1f} points per hour)" if hours >= 0.1 else "; too short to give a rate)"))
+except Exception: print()
+same = [k for k in ("brightness", "brightness_mode", "screen_timeout_ms", "wifi_on", "bluetooth_on", "power_save", "always_on_display") if s.get(k) != e.get(k)]
+print("settings unchanged during the run" if not same else "CHANGED DURING THE RUN (makes the result less comparable): " + ", ".join(same))
+txt = open(os.path.join(b, "batterystats.txt")).read()
+u = "u0a" + str(int(uid) - 10000) if uid.isdigit() else "?"
+hit = [l.strip() for l in txt.splitlines() if re.search(r"\bUID " + re.escape(u) + r"\b|\bUid " + re.escape(u) + r"\b", l)]
+print(f"app ({u}) power lines from batterystats:"); print("\n".join("  " + h[:160] for h in hit[:6]) or "  (none found; the full batterystats.txt is in the folder)")
+print("Compare this summary with the other run's. Different weather, a different number of looks at the watch, or")
+print("changed settings make the comparison inconclusive; then the routine is repeated.")
+PY
+      rm -f "$CUR"
+      package_results "$B"
+      exit 0 ;;
+    *) echo "Usage: bash rbsb-watch-perf battery start   (then wear the watch)   bash rbsb-watch-perf battery end"; exit 1 ;;
+  esac
+fi
+
+if [ "$LABEL" = session ]; then
+  # ---- the guided validation session (1.1): all physical checks and captures in one go, one ZIP at the end
+  PKG="${RBSB_PKG:-io.github.shanebl030glitch.rbsbweather.dev}"
+  A shell pm path "$PKG" >/dev/null 2>&1 || die "$PKG isn't installed on the watch."
+  say "RBSB-Weather Watch validation session $VERSION - Created By Shane BlackbuRn"
+  say "Results go to $OUT. It takes about 25 minutes. Keep the watch on its charger and close to the laptop."
+  { echo "model=$(A shell getprop ro.product.model | tr -d '\r')"; echo "sdk=$(A shell getprop ro.build.version.sdk | tr -d '\r')"
+    echo "app=$(A shell dumpsys package "$PKG" | tr -d '\r' | grep -m1 'versionName=' | sed 's/^ *//')"
+    echo "battery=$(A shell dumpsys battery | tr -d '\r' | grep -m1 ' level:' | sed 's/^ *//')"
+    echo "thermal=$(A shell dumpsys thermalservice 2>/dev/null | tr -d '\r' | grep -m1 'Thermal Status' | sed 's/^ *//')"
+    echo "power_save=$(A shell settings get global low_power | tr -d '\r')"; } > "$OUT/device.txt"
+  cat "$OUT/device.txt"
+  stay_awake_on; export RBSB_SESSION=1
+  ask() { read -r -p "$1 Press Enter when done... " _; }
+  count_must_be_1() {   # $1 = step name
+    local n; n=$(activity_count "$PKG"); echo "$1: $n" >> "$OUT/activities.txt"
+    if [ "$n" = 1 ]; then say "  copies of the app: 1 (good)"; else say "  copies of the app: $n (EXPECTED 1, recorded)"; fi
+  }
+  child() {   # $1 label, $2 seconds
+    say ""; say "=== $1 ==="
+    RBSB_OUT="$OUT/$1" RBSB_SECS="${RBSB_SESSION_SECS:-$2}" bash "$0" "$1" || say "  ($1 did not complete; recorded in its folder)"
+  }
+  say ""; say "=== 1. Start from one copy, then reopen ==="
+  A shell am force-stop "$PKG"
+  ask "On the watch, open RBSB-Weather from the app list (not with adb) and stay at the top of the first screen."
+  count_must_be_1 "after opening"
+  ask "Press the watch's Home button, then open RBSB-Weather from the app list again. Do this 3 times."
+  count_must_be_1 "after 3 Home reopenings"
+  ask "Press Back to leave RBSB-Weather, then open it again from the app list."
+  count_must_be_1 "after a Back reopening"
+  ask "Lock the watch (cover the screen or press the side key), wait 5 seconds, wake it, and open RBSB-Weather again if needed."
+  count_must_be_1 "after lock and unlock"
+
+  say ""; say "=== 2. Bezel click count (main screen) ==="
+  ask "Go to the top of the first screen."
+  A logcat -c 2>/dev/null
+  : > "$OUT/bezel-count-phases.txt"
+  for ph in "slow-down|10 single clicks CLOCKWISE, about one per second" "slow-up|10 single clicks ANTICLOCKWISE, about one per second" \
+            "fast-down|10 clicks CLOCKWISE as fast as is comfortable" "fast-up|10 clicks ANTICLOCKWISE as fast as is comfortable" \
+            "reversals|quick back-and-forth: 2 clicks one way, 2 the other, 5 times"; do
+    name=${ph%%|*}; what=${ph#*|}
+    read -r -p "  Next: $what. Press Enter, then do it... " _
+    t0=$(A shell date +%s.%N | tr -d '\r')
+    read -r -p "  Press Enter when you've finished... " _
+    sleep 1; t1=$(A shell date +%s.%N | tr -d '\r')
+    read -r -p "  How many clicks did you actually make? " n
+    echo "$name|$t0|$t1|${n:-?}" >> "$OUT/bezel-count-phases.txt"
+  done
+  A logcat -d -v epoch 2>/dev/null | tr -d '\r' > "$OUT/bezel-count-logcat.txt"
+  python3 - "$OUT" <<'PY' | tee "$OUT/bezel-count.txt"
+import os, re, sys
+o = sys.argv[1]
+ev = []
+for l in open(os.path.join(o, "bezel-count-logcat.txt"), errors="replace"):
+    m = re.match(r"\s*(\d+\.\d+)\s", l)
+    if m: ev.append((float(m.group(1)), l))
+def n(t0, t1, pat): return sum(1 for t, l in ev if t0 <= t <= t1 and re.search(pat, l))
+print("BEZEL CLICK COUNT - Created By Shane BlackbuRn")
+print("phase       clicks made | delivered by system | received by window | consumed by app | moved (glides) | boundary stops")
+for line in open(os.path.join(o, "bezel-count-phases.txt")):
+    name, t0, t1, made = line.strip().split("|"); t0, t1 = float(t0), float(t1)
+    print(f"{name:<11} {made:>11} | {n(t0,t1,r'Delivering scroll to'):>19} | {n(t0,t1,r'ROTARY window'):>18} | "
+          f"{n(t0,t1,r'ROTARY (activity|compose|consumed)'):>15} | {n(t0,t1,r'ROTARY (scrolled|moved)'):>14} | {n(t0,t1,r'ROTARY boundary'):>14}")
+print("Physical clicks are what you counted; the other columns come from the watch's logs.")
+PY
+  child home-bezel 60
+  say ""; ask "Now go to the Hourly screen (from the first screen) and scroll to its top."
+  child hourly-bezel 60
+  say ""; ask "Go back to the first screen, at the top."
+  child touch-scroll 60
+  child idle-sky 60
+  say ""; say "=== 3. Your impressions ==="
+  read -r -p "  Bezel, slow (smooth? anything missed?): " a1
+  read -r -p "  Bezel, fast (smooth? jumps? missed clicks?): " a2
+  read -r -p "  Touch scrolling (same as before?): " a3
+  read -r -p "  Sky animation (freezes? looks the same as before?): " a4
+  printf 'bezel slow: %s\nbezel fast: %s\ntouch: %s\nsky: %s\n' "$a1" "$a2" "$a3" "$a4" > "$OUT/impressions.txt"
+  count_must_be_1 "at the end"
+  restore_settings
+  cat "$OUT/activities.txt"
+  package_results "$OUT"
+  say "Done. Please send Claude the ZIP above and its SHA-256."
   exit 0
 fi
 
@@ -341,12 +544,24 @@ say "Started $(date '+%F %T'); results in $OUT"
 cat "$OUT/device.txt" | tee -a "$OUT/log.txt"
 
 # 1. get ready
+stay_awake_on
 if [ "$AUTO" = 1 ]; then
-  A shell am start -n "$PKG/io.github.shanebl030glitch.rbsbweather.MainActivity" >/dev/null 2>&1; sleep 10
-else
+  launch_app "$PKG"; sleep 10
+elif [ -z "${RBSB_SESSION:-}" ]; then
   say ""
-  say "On the watch: open $APPNAME at the top of its first screen, keep the screen on, and leave it for a few seconds."
+  case "$LABEL" in
+    *hourly*) say "On the watch: open $APPNAME from the watch's app list, tap into Hourly and scroll to its top." ;;
+    *) say "On the watch: open $APPNAME from the watch's app list (not with adb), at the top of its first screen, and leave it for a few seconds." ;;
+  esac
   read -r -p "Press Enter when it's ready... " _
+fi
+if [ "$APPNAME" = "RBSB-Weather" ]; then
+  BEFORE=$(activity_count "$PKG"); echo "before=$BEFORE" > "$OUT/activities.txt"
+  say "Copies of the app running: $BEFORE"
+  if [ "$BEFORE" != 1 ] && [ "$AUTO" != 1 ] && [ -z "${RBSB_SESSION:-}" ]; then
+    say "Expected exactly 1. Force-stop the app (adb shell am force-stop $PKG), open it from the watch's app list, and run this again."
+    exit 1
+  fi
 fi
 PID=$(A shell pidof "$PKG" | tr -d '\r' | awk '{print $1}')
 [ -n "$PID" ] || die "$APPNAME isn't running on the watch. Open it, then run this again."
@@ -385,8 +600,14 @@ if [ "$AUTO" = 1 ]; then
   sleep "$(( SECS > 12 ? SECS - 12 : 1 ))"
 else
   say ""
-  say "GO: for $SECS seconds, swipe up and down through the whole list (some quick, some slow),"
-  say "    then turn the bezel both ways (slowly, then quickly). Keep going until it says STOP."
+  case "$LABEL" in
+    *bezel*) say "GO: for $SECS seconds use the BEZEL ONLY: bursts of about 5 quick clicks each way, short pauses,"
+             say "    some rapid reversals. Don't touch the screen or the buttons. Stop as soon as it says STOP." ;;
+    *idle*)  say "GO: for $SECS seconds DON'T TOUCH the watch at all (screen, bezel or buttons) until it says STOP." ;;
+    *touch*) say "GO: for $SECS seconds SWIPE ONLY: up and down through the whole list, some quick, some slow." ;;
+    *) say "GO: for $SECS seconds, swipe up and down through the whole list (some quick, some slow),"
+       say "    then turn the bezel both ways (slowly, then quickly). Keep going until it says STOP." ;;
+  esac
   for left in $(seq "$SECS" -1 1); do
     if [ $((left % 5)) = 0 ]; then printf '  %s seconds left\n' "$left"; fi
     sleep 1
@@ -402,7 +623,18 @@ A logcat -d -v time 2>/dev/null | tr -d '\r' | grep -E "GC freed|paused|Choreogr
 if A pull "$TRACE_DEV" "$OUT/scroll-$LABEL.pftrace" >/dev/null 2>&1; then A shell rm -f "$TRACE_DEV" 2>/dev/null
 else say "(the system trace couldn't be read from the watch; the other measurements are complete)"; fi
 
+A logcat -d -v threadtime 2>/dev/null | tr -d '\r' > "$OUT/full-logcat.txt"
+if [ "$APPNAME" = "RBSB-Weather" ]; then
+  A shell dumpsys activity activities 2>/dev/null | tr -d '\r' > "$OUT/after-activities.txt"
+  AFTER=$(grep -c "Hist  #.*$PKG/.*MainActivity" "$OUT/after-activities.txt"); echo "after=$AFTER" >> "$OUT/activities.txt"
+  say "Copies of the app running afterwards: $AFTER"
+fi
+restore_settings
+
 # 4. summary
 scroll_summary "$OUT" | tee "$OUT/summary.txt"
 say ""
-say "Done. Please send Claude: $OUT/summary.txt and the .pftrace file in the same folder."
+if [ -z "${RBSB_SESSION:-}" ]; then
+  package_results "$OUT" | tee -a "$OUT.log"
+  say "Done. Please send Claude the ZIP above and its SHA-256."
+fi

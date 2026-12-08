@@ -126,7 +126,7 @@ esac
 after=$(installed_version)
 [ -n "$after" ] || stop "the install said Success, but the beta can't be found on the watch."
 say "Installed: RBSB-Weather Watch $after"
-"$ADB" -s "$W" shell am start -n "$ACTIVITY" >/dev/null 2>&1 && say "Opened it on the watch." \
+"$ADB" -s "$W" shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$ACTIVITY" >/dev/null 2>&1 && say "Opened it on the watch." \
   || say "Open it from the watch's app list: 'RBSB-Weather'."
 say ""
 say "Done. Your phone and its RBSB-Weather 0.7.2 were not touched."

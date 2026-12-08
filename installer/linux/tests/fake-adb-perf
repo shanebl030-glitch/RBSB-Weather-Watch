@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# A simulated adb for rbsb-watch-perf's tests (1.1). State in $FA: stay (stay_on_while_plugged_in), acts (copies of
+# the app), plugged (1 = on the charger), level, nopid (app not running). Every call is logged in $FA/calls.
+# Created By Shane BlackbuRn
+echo "$*" >> "$FA/calls"
+[ "$1" = "-s" ] && shift 2
+PKG=io.github.shanebl030glitch.rbsbweather.dev
+case "$1" in
+  devices) printf 'List of devices attached\nemulator-5554\tdevice\n'; exit 0 ;;
+  logcat) [ "$2" = "-c" ] && exit 0; echo "12-09 11:00:00.000  100  100 I RBSBSky : SKY FRAME WINDOW 1,10.0,300,30.0,5,6,7,0.0,High,false,keep,High"; exit 0 ;;
+  pull) printf 'trace' > "$3"; exit 0 ;;
+  shell) shift ;;
+  *) exit 0 ;;
+esac
+c="$*"
+case "$c" in
+  "getprop ro.build.characteristics") echo "nosdcard,watch" ;;
+  getprop*) echo "x" ;;
+  "settings get global stay_on_while_plugged_in") cat "$FA/stay" ;;
+  "settings put global stay_on_while_plugged_in "*) echo "${c##* }" > "$FA/stay" ;;
+  "svc power stayon true") echo 15 > "$FA/stay" ;;
+  "settings get"*) echo 1 ;;
+  "am start"*) echo "$c" >> "$FA/launches"; echo "Starting: Intent" ;;
+  "am force-stop"*) cat "$FA/reopen" 2>/dev/null > "$FA/acts" || echo 1 > "$FA/acts" ;;   # the person then reopens it ($FA/reopen copies, default 1)
+  "dumpsys activity activities") n=$(cat "$FA/acts" 2>/dev/null || echo 1); for i in $(seq 1 "$n"); do echo "    * Hist  #$((i-1)): ActivityRecord{1 u0 $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity t1}"; done ;;
+  "dumpsys package"*) echo "    versionName=0.1.6-dev+debug"; echo "    userId=10005"; echo "  flags=[ DEBUGGABLE ]" ;;
+  "dumpsys battery") echo "  AC powered: $( [ "$(cat "$FA/plugged" 2>/dev/null)" = 1 ] && echo true || echo false)"; echo "  USB powered: false"; echo "  Wireless powered: false"; echo "  level: $(cat "$FA/level" 2>/dev/null || echo 80)" ;;
+  "dumpsys batterystats --reset") echo "Battery stats reset." ;;
+  "dumpsys batterystats") echo "  Estimated power use (mAh):"; echo "    UID u0a5: 12.3 ( cpu=10.1 )" ;;
+  "pm path"*) echo "package:/data/app/base.apk" ;;
+  "pidof"*) [ -f "$FA/nopid" ] || echo 4242 ;;
+  "date +%s.%N") date +%s.%N ;;
+  "dumpsys gfxinfo"*) echo "Total frames rendered: 100"; echo "Janky frames: 5 (5.00%)" ;;
+  "dumpsys meminfo"*) echo "  TOTAL PSS:    65536" ;;
+  "top -b"*) n=$(echo "$c" | sed 's/.*-n \([0-9]*\).*/\1/'); for _ in $(seq 1 "$n"); do echo " 4242 u0_a5 10 -10 1G 100M 50M S 50.0 5.0 0:01.00 rbsbweather.dev"; sleep 0.2; done ;;
+  "perfetto"*) cat > /dev/null; sleep 1 ;;
+  "wm size") echo "Physical size: 432x432" ;;
+  *) : ;;
+esac
+exit 0

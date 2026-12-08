@@ -17,7 +17,7 @@ adb uninstall $PKG > /dev/null 2>&1
 adb install -r "$APK" > /dev/null
 adb shell settings put global window_animation_scale 1; adb shell svc power stayon true
 adb shell input keyevent KEYCODE_WAKEUP
-adb shell am start -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null
 sleep 15
 PID=$(adb shell pidof $PKG | tr -d '\r')
 [ -n "$PID" ] || { p error "not running"; exit 1; }

@@ -32,7 +32,7 @@ front() { adb shell dumpsys activity activities 2>/dev/null | grep -E "topResume
 for attempt in 1 2 3; do
   adb shell input keyevent KEYCODE_WAKEUP || true
   adb shell wm dismiss-keyguard || true
-  adb shell am start -W -n "$PKG/$ACT" > "$OUT/start.txt" 2>&1
+  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$PKG/$ACT" > "$OUT/start.txt" 2>&1
   sleep 8
   if front; then note "LAUNCH: app in front (attempt $attempt)"; break; fi
   note "LAUNCH: app not in front after attempt $attempt; retrying"
@@ -43,7 +43,7 @@ front || note "LAUNCH: app NOT in front"
 
 dump() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null; }
 found() { dump; grep -q "$1" "$OUT/ui.xml"; }
-launch() { adb shell am start -S -W -n "$PKG/$ACT" "$@" > "$OUT/start.txt" 2>&1; sleep 6; }
+launch() { adb shell am start -S -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$PKG/$ACT" "$@" > "$OUT/start.txt" 2>&1; sleep 6; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 # Round-screen fit (criterion A8) for screens that don't scroll mid-content.
 fit() { dump; python3 "$(dirname "$0")/round_fit.py" "$OUT/ui.xml" "$W" "$1" | tee -a "$R"; }

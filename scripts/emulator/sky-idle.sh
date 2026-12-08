@@ -15,7 +15,7 @@ p() { echo "SKY $LABEL $1 $2"; }
 adb uninstall $PKG > /dev/null 2>&1
 adb install -r "$APK" > /dev/null
 adb shell svc power stayon true; adb shell input keyevent KEYCODE_WAKEUP
-adb shell am start -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null
 sleep 20
 PID=$(adb shell pidof $PKG | tr -d '\r'); [ -n "$PID" ] || { p error "not running"; exit 1; }
 adb logcat -c; adb shell dumpsys gfxinfo $PKG reset > /dev/null
@@ -40,7 +40,7 @@ p stalls "$(grep -c 'SKY STALL' "$OUT/sky.log")"
 grep 'SKY STALL' "$OUT/sky.log" | head -5 | sed 's/.*SKY STALL/  stall:/'
 # wake: screen off 8 s, on again; the sky must draw again (new windows with frames)
 adb logcat -c; adb shell input keyevent KEYCODE_SLEEP; sleep 8; adb shell input keyevent KEYCODE_WAKEUP; sleep 1
-adb shell am start -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null; sleep 25
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null; sleep 25
 adb logcat -d -s RBSBSky:* | tr -d '\r' | grep "SKY FRAME WINDOW" | sed 's/.*SKY FRAME WINDOW //' > "$OUT/wake.csv"
 p wake_windows "$(wc -l < "$OUT/wake.csv")"
 p wake_fps "$(awk -F, '{printf "%s ", $4}' "$OUT/wake.csv")"

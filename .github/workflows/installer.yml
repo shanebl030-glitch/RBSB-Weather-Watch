@@ -5,8 +5,8 @@ name: Linux installer
 
 on:
   push:
-    branches: ["claude/watch-installer", "claude/stage-*"]
-    paths: ["installer/**", ".github/workflows/installer.yml"]
+    branches: ["claude/watch-installer", "claude/stage-*", "claude/watch-0.1.6"]
+    paths: ["installer/**", "scripts/**", ".github/workflows/installer.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,8 +25,12 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq shellcheck lintian fakeroot desktop-file-utils xvfb xdotool imagemagick zenity > /dev/null
           zenity --version
       - name: shellcheck
-        run: shellcheck -S warning installer/linux/rbsb-watch-installer installer/linux/build-deb.sh installer/linux/tests/*.sh
-      - name: Scenario tests (21)
+        run: shellcheck -S warning installer/linux/rbsb-watch-installer installer/linux/rbsb-watch-perf installer/linux/build-deb.sh installer/linux/tests/*.sh
+      - name: Every launch of the watch app uses the launcher's request (1.0.2)
+        run: bash installer/linux/tests/launch-intent.sh
+      - name: Diagnostic utility 1.1 tests (settings restored on success, failure and Ctrl+C; counts; ZIP; battery; session)
+        run: bash installer/linux/tests/perf-tests.sh
+      - name: Scenario tests (25)
         run: bash installer/linux/tests/run-tests.sh
       - name: Build the .deb and lint it
         run: |

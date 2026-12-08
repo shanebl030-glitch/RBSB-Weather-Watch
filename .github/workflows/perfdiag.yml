@@ -89,7 +89,7 @@ jobs:
           adb shell dumpsys package io.github.shanebl030glitch.rbsbweather.dev | tr -d '\r' | grep -E "versionName|pkgFlags|privateFlags" | sed 's/^ */  /'
           adb shell dumpsys package io.github.shanebl030glitch.rbsbweather.dev | grep -q "DEBUGGABLE" && { echo "PERFCHECK: still debuggable"; FAIL=1; } || echo "PERFCHECK: not debuggable"
           adb logcat -c
-          adb shell am start -n io.github.shanebl030glitch.rbsbweather.dev/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null; sleep 12
+          adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n io.github.shanebl030glitch.rbsbweather.dev/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null; sleep 12
           adb shell pidof io.github.shanebl030glitch.rbsbweather.dev > /dev/null && echo "PERFCHECK: running" || { echo "PERFCHECK: not running"; FAIL=1; }
           adb logcat -d | grep -A8 "FATAL EXCEPTION" | grep -q rbsbweather && { echo "PERFCHECK: CRASHED"; FAIL=1; } || echo "PERFCHECK: no crash"
           RBSB_AUTO=1 RBSB_SECS=8 RBSB_OUT=$PWD/diag-perfcheck bash installer/linux/rbsb-watch-perf perfcheck > /dev/null 2>&1

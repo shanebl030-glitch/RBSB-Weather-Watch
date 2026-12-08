@@ -16,7 +16,7 @@
 # Created By Shane BlackbuRn
 
 set -u
-VERSION="1.0.1"
+VERSION="1.0.2"
 APP="RBSB-Weather Watch Installer"
 PKG_RELEASE="io.github.shanebl030glitch.rbsbweather"
 PKG_BETA="io.github.shanebl030glitch.rbsbweather.dev"
@@ -431,7 +431,9 @@ Check that Wireless debugging is still on, then try again."
   local after; after=$(installed_version "$pkg")
   if [ -z "$after" ]; then problem "The watch said Success, but the app can't be found on it. Try again."; return; fi
   log "installed $pkg $after on $WMODEL"
-  "$ADB" -s "$W" shell am start -n "$pkg/$MAIN_ACTIVITY" >/dev/null 2>&1
+  # 1.0.2: opened the way the watch's launcher opens it (MAIN/LAUNCHER). A plain "am start -n" made the watch
+  # add a new copy of the app on every later tap of its icon (found 9 Dec 2026).
+  "$ADB" -s "$W" shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$pkg/$MAIN_ACTIVITY" >/dev/null 2>&1
   info "Done: RBSB-Weather Watch $after is installed on your $WMODEL and open on the watch.
 
 When you've finished, choose 'Turn off Wireless debugging on the watch' in the menu. It saves battery, and you can turn it on again next time."

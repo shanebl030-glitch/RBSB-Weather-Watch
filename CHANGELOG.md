@@ -4,6 +4,27 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## Installer 1.0.2 and diagnostic utility 1.1 (Stage 1; branch `claude/watch-0.1.6`, not merged)
+
+Approved by Shane on 9 Dec 2026 (A38).
+
+- **Cause (found and reproduced on Shane's watch, 9 Dec):** the installer opened the app with a plain `am start -n`. Every later tap of the app's icon then added another copy of the app (40 were found; reproduced 1 → 4). The launcher's request (MAIN/LAUNCHER) gave 1 → 1.
+- **Installer 1.0.2:** opens the app with the launcher's request. Checksum check, pairing and installing are unchanged.
+- **Every script and workflow** that opens the app (beta install script, emulator scripts, `perfdiag.yml`) does the same.
+- **New check `tests/launch-intent.sh`** fails if any plain launch comes back. It's proven to catch one.
+- **New installer scenario 25.** The real-ADB emulator test now counts the copies after 3 launcher reopenings.
+- **`rbsb-watch-perf` 1.1:**
+  - launcher request in automatic mode;
+  - the screen-awake setting is always restored (normal end, failure, Ctrl+C, hang-up);
+  - activity counts before and after (it refuses to measure unless there's exactly 1);
+  - full logcat saved; results packaged as a tested ZIP with SHA-256;
+  - each mode's instructions match its test (bezel only, hands off, swipes only);
+  - new `session` mode: the whole physical validation in one guided run, including the bezel click count;
+  - new `battery start|end` routine: refuses on the charger, records the settings that must match between runs, reports the drop and the app's power use.
+- **25 utility tests** with a simulated adb (`tests/perf-tests.sh`), including Ctrl+C and failure restoring the setting. The installer's 25 scenarios pass.
+
+Created By Shane BlackbuRn
+
 ## 0.1.5-dev: the sky no longer pauses every 10 seconds (W3; branch `claude/watch-anim`, not merged)
 
 Shane's report (6 Dec 2026): the watch sky repeatedly freezes and resumes.

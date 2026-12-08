@@ -10,7 +10,7 @@ on the same Wi-Fi network.
 
 ## 1. Install the installer (once)
 
-1. Download `rbsb-watch-installer_1.0.1_all.deb`. (Version 1.0.0 is kept as a known-good fallback: double-click its .deb to go back to it.)
+1. Download `rbsb-watch-installer_1.0.2_all.deb`. (Version 1.0.1 is kept as a known-good fallback: double-click its .deb to go back to it.)
 2. Double-click it, then click **Install Package**, and type your Linux password if asked.
    - This also installs the three tools it needs from Linux Mint's own software sources: `adb`,
      `zenity` and `avahi-utils`.
@@ -99,3 +99,18 @@ In the installer's menu choose **Diagnose a connection problem** (it opens in a 
 - **The watch only:** only devices that report themselves as a watch are used. Your phone is never
   touched, even when it's plugged in.
 - **RBSB-Weather Watch only:** it only installs or removes RBSB-Weather Watch, never anything else.
+
+## Version 1.0.2 (9 Dec 2026)
+
+- After installing, the installer opens RBSB-Weather Watch **the same way the watch's app list does**. Version 1.0.1 opened it with a plain request, and from then on every tap of the app's icon added another copy of the app on the watch (up to 40 were found). Those copies ran in the background, made the sky freeze and took bezel turns. Nothing else changed: checksum check, pairing and installing work exactly as before.
+- If an older installer was used before, clear the extra copies once: `adb shell am force-stop io.github.shanebl030glitch.rbsbweather.dev`, then open the app from the watch's app list.
+
+## Diagnostic utility `rbsb-watch-perf` 1.1 (9 Dec 2026)
+
+- **Never opens the app with the plain request**: in automatic mode it uses the launcher's request; otherwise it asks you to open the app from the watch's app list.
+- **Keeps the screen awake during a capture and always puts your original setting back**: at the end, when something fails, and when you stop it with Ctrl+C.
+- **Counts the app's copies** before and after each capture (it stops if there isn't exactly one), saves the full log, and packages the results as a tested ZIP with its SHA-256.
+- **`bash rbsb-watch-perf session`**: the guided validation session. It checks the copies after Home, Back and lock/unlock reopenings, runs the bezel click count (you type how many clicks you made), the main-screen and Hourly bezel captures, a touch-scrolling capture and the sky left alone, asks for your impressions, and packages everything as one ZIP. About 25 minutes.
+- **`bash rbsb-watch-perf battery start`, then `battery end`**: the battery comparison routine. It refuses to start on the charger, resets Android's battery statistics, records the settings that must match between runs (brightness, screen timeout, Wi-Fi, Bluetooth, power saving, always-on display) and reports the drop and the app's power use. A changed setting is reported as making the comparison less reliable.
+
+Created By Shane BlackbuRn
