@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.material.Text
+import io.github.shanebl030glitch.rbsbweather.Perf
 import io.github.shanebl030glitch.rbsbweather.data.Freshness
 import io.github.shanebl030glitch.rbsbweather.scene.Conditions
 import io.github.shanebl030glitch.rbsbweather.scene.Kind
@@ -99,11 +100,16 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
                 if (dt < controller.frameInterval - 0.004) continue      // pace to the target frame rate
                 last = now
                 val t0 = System.nanoTime()
+                Perf.begin("Sky.advance")
                 engine.quality = controller.quality
                 engine.advance(min(dt, 0.25))
+                Perf.end()
                 val workMs = (System.nanoTime() - t0) / 1e6 + drawMs[0]
                 frame++
-                if (dt > STALL_S) SkyStats.stall(dt * 1000, lastWorkMs, stallContext(engine, cond))
+                Perf.counter("sky.frameGapMs", (dt * 1000).toLong())
+                // 0.1.6-dev: the conditions the engine is drawing now. Before, this effect's own copy
+                // of `cond` from when it started was logged, so a stall in rain could say CLEAR.
+                if (dt > STALL_S) SkyStats.stall(dt * 1000, lastWorkMs, stallContext(engine, engine.cond))
                 lastWorkMs = workMs
                 controller.onFrame(dt, workMs, System.currentTimeMillis())?.let { stats ->
                     SkyStats.recordAsync(stats, ctx.filesDir)            // W3: never awaited here
@@ -116,6 +122,7 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
     // drawn again only for a new animation frame. Before, every scroll frame redrew the whole sky.
     Canvas(modifier.fillMaxSize().graphicsLayer().background(Color.Black)) {
         frame                                            // redraw on each animation frame
+        Perf.begin("Sky.draw")
         val t0 = System.nanoTime()
         // First frame: the weather before the size, so the sky opens as itself (no fade from the
         // engine's default daytime sky). Later changes still cross-fade.
@@ -130,6 +137,7 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
         })
         if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
         drawMs[0] = (System.nanoTime() - t0) / 1e6
+        Perf.end()
     }
 }
 

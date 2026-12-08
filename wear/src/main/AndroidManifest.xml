@@ -22,7 +22,10 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:taskAffinity="">
+            <!-- singleTop (0.1.6-dev): opening the app while it is in front reuses that screen
+                 (onNewIntent) instead of stacking another copy (documents 29, 30 and 34). -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -351,3 +351,20 @@ Stage 1: Installer 1.0.2 (launcher launch) and `rbsb-watch-perf` 1.1 (restored s
 
 Created By Shane BlackbuRn
 
+## 9 Dec 2026: Stage 1 CI result; Stage 2a and 2b (0.1.6-dev)
+
+Stage 1 passed CI (run 48186944008). On both real-adb emulators (Wear OS 4 and 6), the installer's launch followed by 3 reopenings left 1 copy. The old plain request with 0.1.5 still gave 4, as on Shane's watch. Handover v1.15 records A38 and Stage 1 (document 35).
+
+Stage 2a (instrumentation):
+- trace sections for the sky layers, builders, sections, rows and glides;
+- a glide log that keeps total time, time after the last event, and first movement apart;
+- the stale `SKY STALL` weather fixed;
+- lifecycle and timer logs.
+
+Stage 2b (lifecycle):
+- `singleTop` with `onNewIntent`;
+- the screen clock and icon clock only while the app is in front, and the icon clock only while icons are visible.
+
+The version is now 0.1.6-dev. No visual change. CI and emulator results are to be recorded in document 35 before Stage 2c.
+
+Created By Shane BlackbuRn

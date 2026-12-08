@@ -41,6 +41,7 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.scrollAway
 import io.github.shanebl030glitch.rbsbweather.AboutInfo
+import io.github.shanebl030glitch.rbsbweather.Perf
 import io.github.shanebl030glitch.rbsbweather.data.Freshness
 import io.github.shanebl030glitch.rbsbweather.scene.LocalIconClock
 import io.github.shanebl030glitch.rbsbweather.scene.conditionsFromSnapshot
@@ -74,24 +75,29 @@ fun HomeScreen(
         if (i > 0) listState.scrollToItem(firstItemOf(i))
     }
 
-    val lines = remember(snapshot, settings, nowMs / 30_000) { SkyLinesBuilder.build(snapshot, settings, nowMs, ZoneId.systemDefault()) }
+    // Each builder is a named trace section (0.1.6-dev Stage 2a), so its cost shows in a trace.
+    val lines = remember(snapshot, settings, nowMs / 30_000) { Perf.trace("Build.lines") { SkyLinesBuilder.build(snapshot, settings, nowMs, ZoneId.systemDefault()) } }
     val forecastHour = lines.freshness == Freshness.STALE || lines.freshness == Freshness.VERY_STALE
     // The sky's conditions are refreshed each minute so the Sun and Moon move on.
-    val cond = remember(snapshot, nowMs / 60_000, forecastHour) { conditionsFromSnapshot(snapshot, nowMs, forecastHour = forecastHour) }
-    val hours = remember(snapshot, settings, nowMs / 60_000) { Rows.hours(snapshot, settings, nowMs) }
-    val days = remember(snapshot, settings, nowMs / 60_000) { Rows.days(snapshot, settings, nowMs) }
-    val details = remember(snapshot, settings, nowMs / 60_000) { Rows.nowDetails(snapshot, settings, nowMs) }
-    val wind = remember(snapshot, settings, nowMs / 60_000) { Rows.wind(snapshot, settings, nowMs) }
-    val warnings = remember(snapshot, settings, nowMs / 60_000) { Rows.warnings(snapshot, settings, nowMs) }
-    val warningsNote = remember(snapshot, settings, nowMs / 60_000) { Rows.warningsNote(snapshot, settings, nowMs) }
-    val moon = remember(snapshot, settings, nowMs / 60_000) { MoonInfoBuilder.build(snapshot, nowMs, settings.clock) }
+    val cond = remember(snapshot, nowMs / 60_000, forecastHour) { Perf.trace("Build.cond") { conditionsFromSnapshot(snapshot, nowMs, forecastHour = forecastHour) } }
+    val hours = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.hours") { Rows.hours(snapshot, settings, nowMs) } }
+    val days = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.days") { Rows.days(snapshot, settings, nowMs) } }
+    val details = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.details") { Rows.nowDetails(snapshot, settings, nowMs) } }
+    val wind = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.wind") { Rows.wind(snapshot, settings, nowMs) } }
+    val warnings = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.warnings") { Rows.warnings(snapshot, settings, nowMs) } }
+    val warningsNote = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.warningsNote") { Rows.warningsNote(snapshot, settings, nowMs) } }
+    val moon = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.moon") { MoonInfoBuilder.build(snapshot, nowMs, settings.clock) } }
     val animate = settings.animations
     val side = Round.side()
     // Performance, 5 Dec 2026: while the list moves (finger or bezel), the sky and the icons hold
     // still and carry on from the same moment when it stops, so all the watch's time goes to the
     // scrolling. At rest they look and move exactly as before.
     val scrolling = listState.isScrollInProgress
-    val iconClock = rememberIconClock(running = animate && !scrolling)
+    // 0.1.6-dev Stage 2b: the icon clock runs only while a section with animated icons is on
+    // screen (it ran 12 times a second behind the sky before, waking the watch for nothing). The
+    // icons look and move exactly as before whenever they can be seen.
+    val iconsShown by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key in ICON_SECTIONS } } }
+    val iconClock = rememberIconClock(running = animate && !scrolling && iconsShown)
 
     CompositionLocalProvider(LocalIconClock provides iconClock) {
     Scaffold(
@@ -175,15 +181,20 @@ fun HomeScreen(
     }
 }
 
+/** Sections with animated weather icons (the icon clock runs only while one is on screen). */
+private val ICON_SECTIONS = setOf<Any>("hourly", "daily")
+
 /** Each section after the sky is one list item, so the debug "scrollTo" and the position indicator line up. */
 private fun firstItemOf(section: Int) = section
 
 private fun LazyListScope.section(key: String, side: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
     item(key = key) {
+        Perf.begin("Home.$key")                           // the section's build cost in a trace (Stage 2a)
         Column(Modifier.fillMaxWidth().padding(horizontal = side), horizontalAlignment = Alignment.CenterHorizontally) {
             content()
             Spacer(Modifier.height(6.dp))
         }
+        Perf.end()
     }
 }
 

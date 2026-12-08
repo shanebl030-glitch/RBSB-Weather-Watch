@@ -6,6 +6,7 @@ package io.github.shanebl030glitch.rbsbweather.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,6 +16,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
@@ -54,8 +58,7 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
     val useSample = real == null && samples.isNotEmpty() && debug.noData == null
 
     // The clock: real time, or for a sample its own moment moving on (plus the debug "age").
-    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(15_000); tick = System.currentTimeMillis() } }
+    val tick by rememberScreenClock()
     val openedAt = remember(sampleIndex) { System.currentTimeMillis() }
     val sample = if (useSample) samples[sampleIndex] else null
     val shown = Shown(
@@ -112,6 +115,33 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
             composable("moonFull") { current.snapshot?.let { MoonFullScreen(it, current.settings, current.nowMs, onClose = { nav.popBackStack() }) } }
         }
     }
+}
+
+/**
+ * The screens' clock: the time now, moved on every [intervalMs].
+ * 0.1.6-dev Stage 2b: it runs only while the app is in front, and catches up at once when the app
+ * comes back. Before, it ticked every 15 s in the background and with the screen off.
+ */
+@Composable
+internal fun rememberScreenClock(intervalMs: Long = 15_000, now: () -> Long = System::currentTimeMillis): State<Long> {
+    val tick = remember { mutableLongStateOf(now()) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle, intervalMs) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            clockLog("run")
+            try {
+                tick.longValue = now()
+                while (true) { delay(intervalMs); tick.longValue = now() }
+            } finally { clockLog("stop") }
+        }
+    }
+    return tick
+}
+
+/** Debug builds: when the screen clock starts and stops (Stage 2a timer log). */
+private fun clockLog(what: String) {
+    if (!BuildConfig.DEBUG) return
+    try { android.util.Log.i("RBSBInput", "TIMER clock $what") } catch (e: Throwable) { }
 }
 
 /** "day/0" (debug: the first forecast day) or a real date. */

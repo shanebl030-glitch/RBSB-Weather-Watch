@@ -16,8 +16,8 @@ android {
         targetSdk = 36                  // Wear OS 6 / Android 16 behaviour (see docs/SDK_LEVELS.md)
         // Watch version codes live in their own range so they can never be confused with the
         // phone app's (14 for 0.7.2): 1_000_000 + major*10_000 + minor*100 + patch.
-        versionCode = 1_000_105
-        versionName = "0.1.5-dev"
+        versionCode = 1_000_106
+        versionName = "0.1.6-dev"
         // On-device tests on the emulators (Moon parity and memory; Data Layer from Stage 3).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

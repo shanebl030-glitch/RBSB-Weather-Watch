@@ -2,7 +2,7 @@
 
 Created By Shane BlackbuRn
 
-**Version 0.1.0-dev (Stage 3, in progress).** A development build. The weather screens work, but until RBSB-Weather for Android 0.8.0 sends real weather, development builds show built-in sample weather, always labelled **SAMPLE DATA**.
+**Version 0.1.6-dev (development build, in progress).** A development build. The weather screens work, but until RBSB-Weather for Android 0.8.0 sends real weather, development builds show built-in sample weather, always labelled **SAMPLE DATA**.
 
 RBSB-Weather for Galaxy Watch is a **weather app, not a watch face**. It never replaces or changes Samsung's watch face or clock.
 
@@ -31,7 +31,8 @@ The place, temperature and conditions over the live animated sky, with today's h
   - The Moon is lit on the side it really is lit in that sky, even after sunset.
   - Clouds and rain drift with the wind the same way round: east is on the right in the Southern Hemisphere and on the left in the Northern.
   - Details: `docs/SKY_PROJECTION.md`.
-- **Saving battery:** the sky moves only while you can see it. It stops when you scroll down, leave the app or the watch dims.
+- **Saving battery:** the sky moves only while you can see it. It stops when you scroll down, leave the app or the watch dims. From 0.1.6-dev, the screen's clock and the small animated forecast icons also rest while the app is in the background, and the icons move only while they're on screen. They look and move exactly as before when you can see them.
+- **Opening the app again** (from the app list, while it's already open) returns to the same screen. It never opens a second copy (0.1.6-dev).
 - **Detail adjusts by itself:** if the watch can't keep up, the sky uses less detail (fewer drops, simpler clouds) rather than dropping any effect.
 
 ## The Moon
@@ -67,7 +68,7 @@ Galaxy Watch6 / Watch6 Classic and every newer Galaxy Watch generation, decided 
 
 Development builds are only for testing. They install as a separate app (`...rbsbweather.dev`) on the watch only, and never touch the phone or a future release.
 
-**The easy way (recommended): the RBSB-Weather Watch Installer for Linux Mint.** A free program with windows and buttons, no typing of commands. It finds the watch on your Wi-Fi, pairs with it, checks the APK's checksum, installs or updates the app, opens it on the watch, and explains any problem in plain English. Install `rbsb-watch-installer_1.0.1_all.deb` (double-click it), then open **RBSB-Weather Watch Installer** from the Menu, choose **Check the connection to the watch**, then **Install now**. Full guide: `installer/linux/INSTALLER_GUIDE.md`.
+**The easy way (recommended): the RBSB-Weather Watch Installer for Linux Mint.** A free program with windows and buttons, no typing of commands. It finds the watch on your Wi-Fi, pairs with it, checks the APK's checksum, installs or updates the app, opens it on the watch, and explains any problem in plain English. Install `rbsb-watch-installer_1.0.2_all.deb` (1.0.2 opens the app on the watch the same way the watch's app list does) (double-click it), then open **RBSB-Weather Watch Installer** from the Menu, choose **Check the connection to the watch**, then **Install now**. Full guide: `installer/linux/INSTALLER_GUIDE.md`.
 
 On the watch, once only: **Settings → About watch → Software information**, tap **Software version** several times; then **Settings → Developer options**: turn on **ADB debugging**, **Turn off automatic Wi-Fi** and **Wireless debugging**. If it can't connect, the installer's **Diagnose a connection problem** finds where the connection fails. The installer shows these steps too, and tells you when to tap **Pair new device**.
 

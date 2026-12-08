@@ -69,7 +69,7 @@ jobs:
       - name: The new watch APK into the log (manual runs only; the exact file measured above)
         if: github.event_name == 'workflow_dispatch'
         run: |
-          echo "APKFILE-BEGIN rbsb-weather-watch_0.1.5-dev_debug.apk $(stat -c %s after.apk) $(sha256sum after.apk | cut -d' ' -f1)"
+          echo "APKFILE-BEGIN rbsb-weather-watch_0.1.6-dev_debug.apk $(stat -c %s after.apk) $(sha256sum after.apk | cut -d' ' -f1)"
           base64 -w 4000 after.apk
           echo "APKFILE-END"
       - uses: actions/upload-artifact@v4

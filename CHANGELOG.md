@@ -4,6 +4,30 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## 0.1.6-dev (Stage 2; branch `claude/watch-0.1.6`, in progress, not merged)
+
+Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this section changes what the app looks like.
+
+### Stage 2a: instrumentation (measuring, no visible change)
+
+- **Named trace sections** so a Perfetto trace shows where time goes:
+  - each sky layer (gradient, stars, Sun and Moon, clouds, weather, lightning), the scene's step (`Sky.advance`) and the whole sky draw (`Sky.draw`);
+  - each data builder (`Build.hours`, `Build.days` and so on);
+  - each first-screen section (`Home.hourly` …) and each forecast row (`Row.hour`, `Row.day`);
+  - each bezel glide (`Rotary.glide`) and each glide step (`Rotary.step`), plus the distance still to go.
+- **Bezel glide log** (debug builds) now separates the glide's total time from the time it went on after the last bezel event it received, and from the time to the first movement (A38 condition 4). `rbsb-watch-perf` reports both; older logs are still read.
+- **Stall log fix:** `SKY STALL` now names the weather being drawn at the time. Before, it could name the weather from when the sky started.
+- **Debug logs** for each copy of the screen opened and closed (with the live count), and when the screen clock and the icon clock start and stop.
+
+### Stage 2b: lifecycle (fewer wake-ups, one copy)
+
+- **One copy of the app:** the screen is now `singleTop`. Opening the app while it's in front reuses it instead of stacking another copy. A plain reopening keeps what's shown; debug test options sent with a new request still apply.
+- **The 15-second screen clock** runs only while the app is in front, and catches up at once when the app returns.
+- **The icon clock** (12 updates a second) runs only while the app is in front **and** animated icons are on screen. Before, it also ran behind the sky and on screens with no icons. The icons look and move as before when visible.
+- **Tests:** a new `LifecycleTimersTest` covers both clocks stopping in the background and carrying on without a jump, the debug options on a new request, and `singleTop` in the manifest.
+
+Created By Shane BlackbuRn
+
 ## Installer 1.0.2 and diagnostic utility 1.1 (Stage 1; branch `claude/watch-0.1.6`, not merged)
 
 Approved by Shane on 9 Dec 2026 (A38).

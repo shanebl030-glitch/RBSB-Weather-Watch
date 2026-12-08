@@ -15,6 +15,8 @@
 //    (including the wrap fix, Android commit 88f4ddd).
 package io.github.shanebl030glitch.rbsbweather.scene
 
+import io.github.shanebl030glitch.rbsbweather.Perf
+
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -166,9 +168,14 @@ fun DrawScope.drawScene(e: SceneEngine, rounded: Float = 0f, scrim: Boolean = tr
     sceneAssetsReady.intValue                                     // redraw when a cloud made in the background is ready
     clipPath(clip) {
         val c = e.cond
+        // Trace sections per layer (0.1.6-dev Stage 2a): what each layer costs to record on the
+        // main thread. The GPU's share is measured separately (RenderThread in the trace).
+        Perf.begin("Sky.gradient")
         val (top, bot) = e.shownSkyColors()
         drawRect(Brush.verticalGradient(listOf(top, bot)))
+        Perf.end()
         val amount = e.shownCloudAmount()
+        Perf.begin("Sky.stars")
         if (c.daylight < 0.6 && amount < 0.95) {
             val vis = (1 - c.daylight / 0.6) * (1 - amount * 0.8)
             for (s in e.stars) {
@@ -176,13 +183,17 @@ fun DrawScope.drawScene(e: SceneEngine, rounded: Float = 0f, scrim: Boolean = tr
                 drawCircle(Color(255, 255, 240).a((220 * max(0.0, a)).toInt()), (s.size * 0.6).toFloat(), Offset(s.x.toFloat(), s.y.toFloat()))
             }
         }
+        Perf.end()
         underSun?.invoke(this)
+        Perf.begin("Sky.sunMoon")
         drawn?.sun = null; drawn?.moon = null; drawn?.moonLitAngle = null
         if (amount < 0.97) {
             val veil = if (amount > 0.4) 1 - max(0.0, amount - 0.4) / 0.6 else 1.0
             if (c.daylight > 0.05) drawSun(e, veil * min(1.0, c.daylight * 1.5), drawn)
             drawMoon(e, veil * (1.0 - DAY_MOON_FADE * c.daylight), drawn, moonImage)
         }
+        Perf.end()
+        Perf.begin("Sky.clouds")
         val layers = e.fading.map { Triple(it.first, it.second, it.third) } + Triple(e.clouds.toList(), c.darkness, e.cloudFade)
         for ((clouds, darkness, alpha) in layers) {
             for (cl in clouds.sortedBy { it.layer }) {
@@ -198,8 +209,12 @@ fun DrawScope.drawScene(e: SceneEngine, rounded: Float = 0f, scrim: Boolean = tr
                     IntOffset(cl.x.roundToInt(), cl.y.roundToInt()), IntSize(max(1, cl.w), max(1, cl.h)), alpha = al)
             }
         }
+        Perf.end()
+        Perf.begin("Sky.weather")
         for (old in e.oldWeather) drawWeather(e, old, old.alpha)
         drawWeather(e, e.weather, e.cloudFade)
+        Perf.end()
+        Perf.begin("Sky.lightning")
         val bolt = e.bolt
         if (c.kind == Kind.THUNDER && e.flash > 0) {
             if (bolt != null && e.flash > 0.45) {
@@ -213,6 +228,7 @@ fun DrawScope.drawScene(e: SceneEngine, rounded: Float = 0f, scrim: Boolean = tr
             val flicker = e.flash * (0.6 + 0.4 * abs(sin(e.flash * 25)))
             drawRect(Color(235, 240, 255).a((120 * flicker).toInt()))
         }
+        Perf.end()
         if (scrim) drawRect(Brush.horizontalGradient(0f to Color(0, 0, 0, 105), 1f to Color(0, 0, 0, 0), startX = 0f, endX = w * 0.7f))
         overlay?.invoke(this)
     }

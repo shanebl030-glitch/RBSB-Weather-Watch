@@ -63,4 +63,16 @@ ok "session: screen setting restored" "[ \"\$(cat '$FA/stay')\" = 0 ]"
 ok "session: never a plain am start -n" "! grep -E 'am start( -W)? -n' '$FA/calls'"
 rm -rf "$T"
 
+# 7. re-analysis of a bezel capture: old (0.1.5) and new (0.1.6, with firstMs/afterLastMs) glide lines both read
+T=$(mktemp -d); mkdir -p "$T/b"
+printf '[  100.000000] /dev/input/event2: EV_REL REL_WHEEL 00000001\n[  100.000000] /dev/input/event2: EV_SYN SYN_REPORT 00000000\n' > "$T/b/raw-input.txt"
+printf '%s\n' "  100.010 I RBSBInput: ROTARY window action=8 scroll=-1.0" \
+  "  100.020 I RBSBInput: ROTARY compose 136.0 px" \
+  "  100.400 I RBSBInput: ROTARY scrolled asked=136.0 moved=136.0 frames=10 ms=380" \
+  "  101.400 I RBSBInput: ROTARY scrolled asked=272.0 moved=272.0 frames=12 ms=420 events=2 firstMs=16 afterLastMs=300" > "$T/b/app-input.txt"
+bash "$PERF" summary "$T/b" > "$T/log" 2>&1; rc=$?
+ok "summary: reads old and new glide lines" "[ $rc = 0 ] && grep -q 'list movements (glides): 2' '$T/log'"
+ok "summary: after-last-event time reported apart from glide time" "grep -q 'after the last event of a glide: 300 ms' '$T/log' && grep -q 'first movement after a glide.s first event: 16 ms' '$T/log'"
+rm -rf "$T"
+
 echo; echo "PERF TESTS: $PASS passed, $FAIL failed"; [ $FAIL = 0 ]

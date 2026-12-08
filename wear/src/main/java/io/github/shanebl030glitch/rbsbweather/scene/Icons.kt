@@ -13,6 +13,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -167,16 +170,31 @@ val LocalIconClock = staticCompositionLocalOf<State<Float>?> { null }
 @Composable
 fun rememberIconClock(running: Boolean): State<Float> {
     val t = remember { mutableFloatStateOf(0f) }
+    val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        val base = t.floatValue
-        val start = withFrameNanos { it }
-        while (true) {
-            delay(ICON_TICK_MS)
-            withFrameNanos { now -> t.floatValue = base + (now - start) / 1e9f }
+        // 0.1.6-dev Stage 2b: only while the app is in front. Before, the clock kept waking the
+        // watch 12 times a second in the background and with the screen off. It carries on from
+        // the same moment when the app comes back, so the icons look the same.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            iconClockLog("run")
+            try {
+                val base = t.floatValue
+                val start = withFrameNanos { it }
+                while (true) {
+                    delay(ICON_TICK_MS)
+                    withFrameNanos { now -> t.floatValue = base + (now - start) / 1e9f }
+                }
+            } finally { iconClockLog("stop") }
         }
     }
     return t
+}
+
+/** Debug builds: when an icon clock starts and stops (Stage 2a timer log). */
+private fun iconClockLog(what: String) {
+    if (!io.github.shanebl030glitch.rbsbweather.BuildConfig.DEBUG) return
+    try { android.util.Log.i("RBSBInput", "TIMER iconClock $what") } catch (e: Throwable) { }
 }
 
 const val ICON_TICK_MS = 83L                 // about 12 updates a second, as the icons always had

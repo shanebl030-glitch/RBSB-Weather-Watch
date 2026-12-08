@@ -1,7 +1,10 @@
 // RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 package io.github.shanebl030glitch.rbsbweather
 
+import android.content.Intent
 import android.os.Bundle
+import androidx.compose.runtime.mutableStateOf
+import java.util.concurrent.atomic.AtomicInteger
 import android.view.KeyEvent
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -22,10 +25,43 @@ import io.github.shanebl030glitch.rbsbweather.ui.WatchApp
  * release builds ignore them.
  */
 class MainActivity : ComponentActivity() {
+    /** The debug launch options; a new request to an open app can change them (see onNewIntent). */
+    private val debug = mutableStateOf(DebugOptions())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val debug = DebugOptions.from(intent)
-        setContent { WatchApp(BuildConfig.VERSION_NAME, debug) }
+        debug.value = DebugOptions.from(intent)
+        lifecycleLog("create", live.incrementAndGet())
+        setContent { WatchApp(BuildConfig.VERSION_NAME, debug.value) }
+    }
+
+    /**
+     * 0.1.6-dev Stage 2b: the app is "singleTop" (AndroidManifest.xml), so opening it again while
+     * it is already in front comes here instead of stacking another copy (the pile-up found on
+     * Shane's watch, documents 29 and 30). Debug builds take any new test options it carries; a
+     * plain reopening (no options) keeps what is shown.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        lifecycleLog("newIntent", live.get())
+        debug.value = DebugOptions.afterNewIntent(debug.value, intent)
+    }
+
+    override fun onDestroy() {
+        lifecycleLog("destroy", live.decrementAndGet())
+        super.onDestroy()
+    }
+
+    /** Debug builds: each copy of the screen opened and closed, and how many are alive (Stage 2a). */
+    private fun lifecycleLog(what: String, alive: Int) {
+        if (!BuildConfig.DEBUG) return
+        try { android.util.Log.i("RBSBInput", "ACTIVITY $what task=$taskId live=$alive") } catch (e: Throwable) { }
+    }
+
+    companion object {
+        /** Copies of this screen alive in the process (one is expected). */
+        val live = AtomicInteger(0)
     }
 
     /** Each time the app comes to the front: the phone link's start-up check (PhoneLink). */

@@ -78,7 +78,11 @@ for l in r("app-input.txt").splitlines():
         m = re.search(r"activity (-?[0-9.]+) px", l); act.append((t, float(m.group(1)))) if m else None
     elif "ROTARY scrolled" in l:
         m = re.search(r"asked=(-?[0-9.E]+) moved=(-?[0-9.E]+) frames=(\d+) ms=(\d+)", l)
-        if m: glides.append((t, float(m.group(1)), float(m.group(2)), int(m.group(3)), int(m.group(4))))
+        if m:
+            # 0.1.6-dev adds firstMs (first movement) and afterLastMs (glide time after the last event received)
+            e2 = re.search(r"firstMs=(-?\d+) afterLastMs=(\d+)", l)
+            glides.append((t, float(m.group(1)), float(m.group(2)), int(m.group(3)), int(m.group(4)),
+                           int(e2.group(1)) if e2 else None, int(e2.group(2)) if e2 else None))
 print()
 print(f"EVENTS THAT REACHED THE APP'S WINDOW: {len(win)} (values {sorted(set(v for _, v in win))[:12]})")
 print(f"  handled by the list (Compose focus): {len(comp)}, pixels {sorted(set(v for _, v in comp))[:12]}")
@@ -89,6 +93,13 @@ if glides:
     none = sum(abs(g[2]) < 1 for g in glides)
     print(f"  list movements (glides): {len(glides)}; moved the full distance: {full}, moved less: {len(glides) - full - none}, didn't move: {none}")
     print(f"  glide length: frames {sorted(g[3] for g in glides)[len(glides)//2]} (median), time {sorted(g[4] for g in glides)[len(glides)//2]} ms (median), longest {max(g[4] for g in glides)} ms")
+    al = sorted(g[6] for g in glides if g[6] is not None)
+    fm = sorted(g[5] for g in glides if g[5] is not None and g[5] >= 0)
+    if al:
+        # A38 condition 4: total glide time and the time after the final delivered event are different measures
+        print(f"  after the last event of a glide: {al[len(al)//2]} ms (median), {al[min(len(al)-1, int(len(al)*0.95))]} ms (95th), longest {al[-1]} ms")
+    if fm:
+        print(f"  first movement after a glide's first event: {fm[len(fm)//2]} ms (median), longest {fm[-1]} ms")
 # ---- timeline: line the app's events up with the hardware reports
 if reports:
     print()

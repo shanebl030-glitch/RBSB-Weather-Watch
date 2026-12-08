@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Text
+import io.github.shanebl030glitch.rbsbweather.Perf
 import io.github.shanebl030glitch.rbsbweather.scene.AnimatedWeatherIcon
 import io.github.shanebl030glitch.rbsbweather.scene.MoonRender
 import io.github.shanebl030glitch.rbsbweather.sky.RotaryInput
@@ -72,21 +73,38 @@ fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modif
             var remaining = pending.receive()                     // wait for a turn
             // Debug builds log what each glide was asked to move and what the list really moved
             // (diagnostic, 5 Dec 2026: tells "a click never arrived" from "it arrived but didn't move").
-            var asked = remaining; var moved = 0f; var frames = 0
+            // 0.1.6-dev Stage 2a (A38 condition 4): the glide's total time is kept apart from the time
+            // it went on after the last bezel event it received (afterLastMs), and from how long the
+            // first movement took (firstMs). events: bezel events taken into this glide.
+            var asked = remaining; var moved = 0f; var frames = 0; var events = 1
             val t0 = System.nanoTime()
+            var lastEvent = t0; var firstMove = 0L
+            val cookie = ++glideCount
+            Perf.asyncBegin("Rotary.glide", cookie)
             state.scroll {
                 while (kotlin.math.abs(remaining) >= 0.5f) {
-                    while (true) { val more = pending.tryReceive().getOrNull() ?: break; remaining += more; asked += more }
+                    while (true) {
+                        val more = pending.tryReceive().getOrNull() ?: break
+                        remaining += more; asked += more; events++; lastEvent = System.nanoTime()
+                    }
                     withFrameNanos { }
                     val step = if (kotlin.math.abs(remaining) < 2f) remaining else remaining * ROTARY_CHASE
+                    Perf.begin("Rotary.step")
                     val used = scrollBy(step)
+                    Perf.end()
+                    if (firstMove == 0L && used != 0f) firstMove = System.nanoTime()
                     moved += used; frames++
+                    Perf.counter("rotary.remainingPx", remaining.toLong())
                     remaining = if (kotlin.math.abs(used) < kotlin.math.abs(step) * 0.5f) 0f else remaining - step   // at an end
                 }
             }
+            val tEnd = System.nanoTime()
+            Perf.asyncEnd("Rotary.glide", cookie)
+            Perf.counter("rotary.remainingPx", 0)
             if (io.github.shanebl030glitch.rbsbweather.BuildConfig.DEBUG) {
                 try {
-                    android.util.Log.i("RBSBInput", "ROTARY scrolled asked=$asked moved=$moved frames=$frames ms=${(System.nanoTime() - t0) / 1_000_000}")
+                    android.util.Log.i("RBSBInput", "ROTARY scrolled asked=$asked moved=$moved frames=$frames ms=${(tEnd - t0) / 1_000_000}" +
+                        " events=$events firstMs=${if (firstMove == 0L) -1 else (firstMove - t0) / 1_000_000} afterLastMs=${(tEnd - lastEvent) / 1_000_000}")
                 } catch (e: Throwable) { }
             }
         }
@@ -96,6 +114,9 @@ fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modif
         .focusRequester(focus)
         .focusable()
 }
+
+/** Numbers each bezel glide in the trace. */
+private var glideCount = 0
 
 /** How much of the remaining bezel distance is scrolled each frame. */
 const val ROTARY_CHASE = 0.34f
@@ -120,6 +141,7 @@ fun Modifier.edgeFade(enabled: Boolean = true, fraction: Float = 0.14f, backgrou
 /** One forecast hour: time, icon, temperature, rain chance (and amount when it rains). */
 @Composable
 fun HourRowView(r: HourRow, animate: Boolean, modifier: Modifier = Modifier) {
+    Perf.begin("Row.hour")
     Row(modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(r.time, style = if (r.time == "Now") Type.RowBold else Type.Row, modifier = Modifier.weight(1.15f), maxLines = 1)
         AnimatedWeatherIcon(r.code, r.isDay, size = 26.dp, animate = animate)
@@ -129,11 +151,13 @@ fun HourRowView(r: HourRow, animate: Boolean, modifier: Modifier = Modifier) {
             r.rainAmount?.let { Text(it, style = TextStyle(fontSize = 10.sp, color = Palette.Rain), maxLines = 1) }
         }
     }
+    Perf.end()
 }
 
 /** One forecast day: day, icon, high/low, rain chance. Tappable for the day's details. */
 @Composable
 fun DayRowView(r: DayRow, animate: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Perf.begin("Row.day")
     Row(modifier.fillMaxWidth().height(42.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         Text(r.label, style = if (r.label == "Today") Type.RowBold else Type.Row, modifier = Modifier.weight(1.1f), maxLines = 1)
         AnimatedWeatherIcon(r.code, true, size = 26.dp, animate = animate)
@@ -143,6 +167,7 @@ fun DayRowView(r: DayRow, animate: Boolean, onClick: () -> Unit, modifier: Modif
         }
         Text(r.rainChance, style = TextStyle(fontSize = 13.sp, color = Palette.Rain), modifier = Modifier.weight(0.8f), textAlign = TextAlign.End, maxLines = 1)
     }
+    Perf.end()
 }
 
 /** A label and value on one line. */

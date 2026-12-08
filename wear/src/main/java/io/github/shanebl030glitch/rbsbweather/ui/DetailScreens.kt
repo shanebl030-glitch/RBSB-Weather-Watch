@@ -45,11 +45,12 @@ import java.util.Locale
 
 /** A standard Wear OS detail list with the time, position indicator and bezel scrolling. */
 @Composable
-fun DetailList(tag: String, content: ScalingLazyListScope.() -> Unit) {
+fun DetailList(tag: String, icons: Boolean = false, content: ScalingLazyListScope.() -> Unit) {
     val state = rememberScalingLazyListState()   // the title starts near the top, the next item centred
     val side = Round.side()
     // one clock for the screen's animated icons, holding still while the list moves (performance, 5 Dec 2026)
-    val iconClock = rememberIconClock(running = !state.isScrollInProgress)
+    // 0.1.6-dev Stage 2b: only on screens with animated icons ([icons]); the Moon and warning screens have none.
+    val iconClock = rememberIconClock(running = icons && !state.isScrollInProgress)
     androidx.compose.runtime.CompositionLocalProvider(io.github.shanebl030glitch.rbsbweather.scene.LocalIconClock provides iconClock) {
     Scaffold(
         timeText = { TimeText(modifier = Modifier.scrollAway(state)) },
@@ -70,7 +71,7 @@ fun DetailList(tag: String, content: ScalingLazyListScope.() -> Unit) {
 fun HoursScreen(s: Snapshot, st: SyncSettings, nowMs: Long) {
     val rows = remember(s, st, nowMs / 60_000) { Rows.hours(s, st, nowMs) }
     val note = remember(s, st, nowMs / 60_000) { Rows.warningsNote(s, st, nowMs)?.replace("· may be out of date", "· forecast") }
-    DetailList("hours") {
+    DetailList("hours", icons = st.animations) {
         item { SectionTitle("Hourly") }
         note?.let { item { Text(it, style = Type.Caption, textAlign = TextAlign.Center) } }
         if (rows.isEmpty()) item { Text("No forecast hours left", style = Type.Body) }
@@ -81,7 +82,7 @@ fun HoursScreen(s: Snapshot, st: SyncSettings, nowMs: Long) {
 @Composable
 fun DayScreen(s: Snapshot, st: SyncSettings, nowMs: Long, date: String) {
     val day = s.daily.firstOrNull { it.date == date }
-    DetailList("day") {
+    DetailList("day", icons = st.animations) {
         if (day == null) { item { Text("This day is no longer in the forecast", style = Type.Body, textAlign = TextAlign.Center) }; return@DetailList }
         val d = try { LocalDate.parse(date) } catch (e: Exception) { null }
         val today = WeatherView.localNow(s, nowMs).toLocalDate()

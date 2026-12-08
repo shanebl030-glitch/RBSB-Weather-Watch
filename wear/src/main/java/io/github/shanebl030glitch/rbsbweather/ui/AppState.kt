@@ -56,6 +56,14 @@ data class DebugOptions(
     val clock12: Boolean = false,
 ) {
     companion object {
+        /**
+         * Options after a new request reaches the open app (singleTop, 0.1.6-dev): a request with
+         * options replaces them (debug builds); a plain reopening, as from the watch's app list,
+         * keeps what is shown.
+         */
+        fun afterNewIntent(current: DebugOptions, intent: Intent?): DebugOptions =
+            if (intent?.extras?.isEmpty == false) from(intent) else current
+
         fun from(intent: Intent?): DebugOptions {
             if (!BuildConfig.DEBUG || intent == null) return DebugOptions()
             return DebugOptions(
