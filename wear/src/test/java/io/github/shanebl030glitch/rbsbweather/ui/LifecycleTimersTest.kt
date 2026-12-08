@@ -26,12 +26,31 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class LifecycleTimersTest {
     @get:Rule val rule = createComposeRule()
+
+    /**
+     * Moves the test's frame clock and Android's main thread on together, a frame at a time: the
+     * clocks run their loop on the main thread (repeatOnLifecycle), which the frame clock alone
+     * doesn't drive in these tests.
+     */
+    private fun advance(ms: Long) {
+        var left = ms
+        while (left > 0) {
+            val step = minOf(16L, left)
+            rule.mainClock.advanceTimeBy(step)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            left -= step
+        }
+    }
+
+    private fun timerLog() = ShadowLog.getLogsForTag("RBSBInput").map { it.msg }.filter { it.startsWith("TIMER") }
 
     /** A lifecycle the test moves by hand (resumed = in front, created = in the background). */
     private class Owner : LifecycleOwner {
@@ -80,24 +99,24 @@ class LifecycleTimersTest {
         rule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) { t = rememberIconClock(running) }
         }
-        rule.mainClock.advanceTimeBy(2_000)
+        advance(2_000)
         rule.runOnIdle { assertEquals("not asked to run: still", 0f, t.value) }
 
         rule.runOnIdle { running = true }
-        rule.mainClock.advanceTimeBy(2_000)
+        advance(2_000)
         val afterRun = rule.runOnIdle { t.value }
-        assertTrue("runs when asked and in front ($afterRun)", afterRun in 1.5f..2.2f)
+        assertTrue("runs when asked and in front ($afterRun; ${timerLog()})", afterRun in 1.5f..2.2f)
 
         rule.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
-        rule.mainClock.advanceTimeBy(100)
+        advance(100)
         val stopped = rule.runOnIdle { t.value }
-        rule.mainClock.advanceTimeBy(5_000)
+        advance(5_000)
         rule.runOnIdle { assertEquals("still in the background", stopped, t.value) }
 
         rule.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
-        rule.mainClock.advanceTimeBy(1_000)
+        advance(1_000)
         val resumed = rule.runOnIdle { t.value }
-        assertTrue("carries on from the same moment, no jump ($stopped -> $resumed)", resumed > stopped && resumed - stopped < 1.3f)
+        assertTrue("carries on from the same moment, no jump ($stopped -> $resumed; ${timerLog()})", resumed > stopped && resumed - stopped < 1.3f)
     }
 
     @Test fun plainReopeningKeepsDebugOptionsAndARequestWithOptionsReplacesThem() {
