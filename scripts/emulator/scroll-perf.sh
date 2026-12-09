@@ -96,6 +96,39 @@ al = [int(m.group(1)) for m in (re.search(r"afterLastMs=(\d+)", l) for l in g) i
 if ms: print(f"PERF {label} bezel.glides n={len(ms)} total_ms_p50={pct(ms,.5)} total_ms_max={max(ms)}" + (f" after_last_p50={pct(al,.5)} after_last_max={max(al)}" if al else ""))
 PY
 
+# 2b. bezel clicks on their own (0.1.6-dev, A38 condition 4): 10 slow clicks each way, 1.2 s apart,
+# then 10 fast clicks each way; per click the glide's total time and the time after the last click
+# (debug logs). Delivered (window) and received (compose/activity) are counted too. Then the same on
+# the Hours screen (0.1.6 handles the bezel there with the same glide; 0.1.5 used Wear's handler,
+# which logs no glides).
+bezel_phase() {   # name, then the shell commands that turn the bezel
+  local name="$1"; shift
+  adb logcat -c; "$@"; sleep 2
+  adb logcat -d -s RBSBInput:I | tr -d '\r' > "$OUT/input-$name.log"
+  python3 - "$OUT/input-$name.log" "$LABEL" "$name" <<'PY'
+import sys, re
+f, label, name = sys.argv[1:4]
+L = open(f).read().splitlines()
+win = sum("ROTARY window" in l for l in L); rec = sum(("ROTARY compose" in l) or ("ROTARY activity" in l) for l in L)
+g = [l for l in L if "ROTARY scrolled" in l]
+num = lambda k: [float(m.group(1)) for m in (re.search(k + r"=(-?[0-9.E]+)", l) for l in g) if m]
+ms, al, asked, moved = num(" ms"), num("afterLastMs"), num("asked"), num("moved")
+bd = sum("ROTARY boundary" in l for l in L)
+def pct(a, q): a = sorted(a); return a[min(len(a) - 1, int(len(a) * q))] if a else float("nan")
+print(f"PERF {label} bezel.{name} delivered={win} received={rec} glides={len(g)} asked={sum(asked):.0f}px moved={sum(moved):.0f}px boundary={bd}"
+      + (f" total_ms_p50={pct(ms,.5):.0f} total_ms_max={max(ms):.0f}" if ms else "")
+      + (f" after_last_p50={pct(al,.5):.0f} after_last_p95={pct(al,.95):.0f} after_last_max={max(al):.0f}" if al else ""))
+PY
+}
+slow() { for _ in $(seq 1 10); do rot "$1"; sleep 1.2; done; }
+fast() { for _ in $(seq 1 10); do rot "$1"; sleep 0.08; done; }
+for _ in 1 2 3; do swipe_down; done; sleep 2
+bezel_phase home-slow eval 'slow -1; slow 1'
+bezel_phase home-fast eval 'fast -1; sleep 1.5; fast 1'
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity --es route hours > /dev/null; sleep 6
+bezel_phase hours-slow eval 'slow -1; slow 1'
+bezel_phase hours-fast eval 'fast -1; sleep 1.5; fast 1'
+
 # 3. memory
 p memory.pss "$(adb shell dumpsys meminfo $PKG | tr -d '\r' | grep -m1 -E '^ *TOTAL' | awk '{print $2}') KB"
 adb shell pidof $PKG > /dev/null && p crash none || p crash "the app stopped"
