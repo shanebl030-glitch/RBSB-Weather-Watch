@@ -22,8 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,7 +54,7 @@ import java.time.ZoneId
 @Config(sdk = [36], qualifiers = "w216dp-h3000dp-round-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeItemsPictureTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val samples = File(System.getProperty("rbsb.samples") ?: "../sync/samples", "snapshot/valid").let { d ->
         SampleData.decode(d.listFiles { f -> f.name.endsWith(".json") }!!.associate { it.name.removeSuffix(".json") to it.readText() })
@@ -131,6 +132,23 @@ class HomeItemsPictureTest {
     }
 
     // ---------------------------------------------------------------------------------- the test
+    /**
+     * The list as drawn: the window drawn into a bitmap and cut to the list's bounds. (Compose's
+     * own captureToImage waits for a hardware redraw that Robolectric doesn't make.)
+     */
+    private fun capture(): ImageBitmap {
+        rule.waitForIdle()
+        val b = rule.onNodeWithTag("list").fetchSemanticsNode().boundsInWindow
+        return rule.runOnIdle {
+            val view = rule.activity.window.decorView
+            val full = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(full))
+            val x = b.left.toInt().coerceAtLeast(0); val y = b.top.toInt().coerceAtLeast(0)
+            val w = b.width.toInt().coerceAtMost(full.width - x); val h = b.height.toInt().coerceAtMost(full.height - y)
+            android.graphics.Bitmap.createBitmap(full, x, y, w, h).asImageBitmap()
+        }
+    }
+
     private fun pictures(m: HomeModel): Pair<ImageBitmap, ImageBitmap> {
         var which by mutableStateOf(0)
         rule.setContent {
@@ -142,13 +160,11 @@ class HomeItemsPictureTest {
         }
         // the Moon picture is made in the background: wait for it, so both pictures have it
         rule.waitUntil(20_000) { MoonRender.pendingCount == 0 }
-        rule.waitForIdle()
-        val legacy = rule.onNodeWithTag("list").captureToImage()
+        val legacy = capture()
         which = 1
         rule.waitForIdle()
         rule.waitUntil(20_000) { MoonRender.pendingCount == 0 }
-        rule.waitForIdle()
-        return legacy to rule.onNodeWithTag("list").captureToImage()
+        return legacy to capture()
     }
 
     private fun assertSamePixels(what: String, a: ImageBitmap, b: ImageBitmap) {
@@ -167,6 +183,10 @@ class HomeItemsPictureTest {
             ZoneId.of("Pacific/Auckland"), wallMs = now), null)
         val (legacy, items) = pictures(m)
         assertTrue("$sample: the picture has content (${legacy.height} px tall)", legacy.height > 600)
+        val px = legacy.toPixelMap()
+        var lit = 0
+        for (y in 0 until legacy.height step 2) for (x in 0 until legacy.width step 2) if (px[x, y].red + px[x, y].green + px[x, y].blue > 0.3f) lit++
+        assertTrue("$sample: text and rows were really drawn ($lit lit sample points)", lit > 500)
         assertSamePixels("$sample +${ageMs / 60_000} min", legacy, items)
     }
 
