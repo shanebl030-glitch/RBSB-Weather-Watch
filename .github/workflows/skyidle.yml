@@ -13,6 +13,10 @@ on:
         description: "Commit to compare against (default 8ca2b68; 3887649 is 0.1.5-dev)"
         required: false
         default: "8ca2b68"
+      compare:
+        description: "base: this branch against the base commit; perfcheck: this branch's debug build against its perfcheck build (same source)"
+        required: false
+        default: "base"
       sample:
         description: "Sample weather to open with (0.1.6-dev and later), e.g. rain-night-warnings; empty: the first sample"
         required: false
@@ -57,9 +61,16 @@ jobs:
           yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
       - name: Build both
         run: |
-          ./gradlew --no-daemon -q :wear:assembleDebug && cp wear/build/outputs/apk/debug/wear-debug.apk after.apk
-          git worktree add ../base "$BASE"
-          (cd ../base && ./gradlew --no-daemon -q :wear:assembleDebug) && cp ../base/wear/build/outputs/apk/debug/wear-debug.apk before.apk
+          if [ "${{ inputs.compare }}" = perfcheck ]; then
+            # 0.1.6-dev Stage 2h: the same source as a debug build (before) and a perfcheck build (after)
+            ./gradlew --no-daemon -q :wear:assembleDebug :wear:assemblePerfcheck
+            cp wear/build/outputs/apk/debug/wear-debug.apk before.apk
+            cp wear/build/outputs/apk/perfcheck/wear-perfcheck.apk after.apk
+          else
+            ./gradlew --no-daemon -q :wear:assembleDebug && cp wear/build/outputs/apk/debug/wear-debug.apk after.apk
+            git worktree add ../base "$BASE"
+            (cd ../base && ./gradlew --no-daemon -q :wear:assembleDebug) && cp ../base/wear/build/outputs/apk/debug/wear-debug.apk before.apk
+          fi
           sha256sum before.apk after.apk
       - name: Enable KVM
         run: |

@@ -26,6 +26,19 @@ class SkyStatsTest {
         } finally { dir.deleteRecursively() }
     }
 
+    // 0.1.6-dev Stage 2g: a file from 0.1.5 (fewer columns) is kept aside and a new one is started
+    @Test fun anOlderFileIsKeptAsideNotMixed() {
+        val dir = Files.createTempDirectory("skystats3").toFile()
+        try {
+            val f = java.io.File(dir, SkyStats.FILE)
+            val old = "startedAtMs,seconds,frames,fps,workP50Ms,workP90Ms,workMaxMs,slowShare,quality,powerSave,decision,next"
+            f.writeText(old + "\n1,10.0,300,30.0,1,2,3,0.0,High,false,keep,High\n")
+            SkyStats.append(f, "new 0")
+            assertEquals(listOf(WindowStats.CSV_HEADER, "new 0"), f.readLines())
+            assertEquals(old, java.io.File(dir, SkyStats.FILE + ".old").readLines().first())
+        } finally { dir.deleteRecursively() }
+    }
+
     // W3: the window count is kept in memory, so it must stay right when the file changes behind it.
     @Test fun countStaysRightWhenTheFileIsRemovedOrChangedElsewhere() {
         val dir = Files.createTempDirectory("skystats2").toFile()

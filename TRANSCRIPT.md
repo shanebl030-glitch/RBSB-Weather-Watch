@@ -457,3 +457,9 @@ Stage 2g:
 - two new log columns.
 
 Created By Shane BlackbuRn
+
+## 9 Dec 2026: Stage 2h tools (debug vs perfcheck)
+
+The perfcheck build gets the samples and test options so it can be measured on emulators. Release builds are checked in CI to contain no samples. The perf and sky workflows compare debug and perfcheck from the same source, and a trace summary was added. One SkyStats test was added for the `.old` file.
+
+Created By Shane BlackbuRn

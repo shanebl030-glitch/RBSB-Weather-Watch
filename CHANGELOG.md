@@ -86,6 +86,12 @@ Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this s
   - `sky-frames.sh`: still pictures of every weather from two builds, compared on a device's real graphics;
   - `sky-idle.sh`: can open a chosen weather and reports main-thread, RenderThread and drawing time per frame.
 
+### Stage 2h: debug and perfcheck builds compared (same source)
+
+- **The perfcheck build** (release code and settings, profileable, the test key) now also carries the sample weather and the test launch options (`BuildConfig.TEST_SAMPLES`), so it can be measured on an emulator, which has no phone. **Release builds still never contain sample weather:** CI now builds perfcheck and checks the sample files are in debug and perfcheck and absent from release.
+- **`perf.yml` and `skyidle.yml`** can compare this branch's debug build with its perfcheck build (`compare=perfcheck`).
+- **`perf.yml`** can record a Perfetto trace of the scrolling and print a summary (`trace=1`, `trace-summary.py`): main-thread frame times and the app's own named sections.
+
 ### Stage 2g: the detail level reacts only to the sky's own load, and changes without a jump
 
 - **Cause (Stage 0):** frames that came late because the watch was busy with something else (building list rows, garbage collection) counted as the sky being too slow, so the detail could drop when the sky wasn't the problem. And every change of level rebuilt the sky from scratch, so the picture visibly jumped.
@@ -97,7 +103,7 @@ Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this s
 
   A still sky (animations off) still changes at once.
 - **The sky's frame log** gains two columns: external frames and drawing-time p90. An older log file is kept aside as `.old`.
-- **Tests:** late-but-cheap frames don't lower the level; slow drawing does; an hour with a 200 ms stall every 2 s never lowers it; a level change keeps every drop and star where it was, reaches the new count within 2 s, and comes back up from the top; snow too.
+- **Tests:** a 0.1.5 log file is kept aside, not mixed; late-but-cheap frames don't lower the level; slow drawing does; an hour with a 200 ms stall every 2 s never lowers it; a level change keeps every drop and star where it was, reaches the new count within 2 s, and comes back up from the top; snow too.
 
 Created By Shane BlackbuRn
 

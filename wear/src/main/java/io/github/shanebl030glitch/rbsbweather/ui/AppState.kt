@@ -39,7 +39,7 @@ object WeatherRepository {
 }
 
 /**
- * Debug-only launch options for the emulator tests and screenshots. Release builds ignore them all.
+ * Launch options for the emulator tests and screenshots: debug and perfcheck builds (BuildConfig.TEST_SAMPLES). Release builds ignore them all.
  *  - sample: show this Stage 1 sample (when there is no real data)
  *  - ageMinutes: pretend the data is this many minutes old (sample mode only)
  *  - phone: "waiting", "noapp" or "nophone" to show the no-data screens instead of a sample
@@ -68,7 +68,7 @@ data class DebugOptions(
             if (intent?.extras?.isEmpty == false) from(intent) else current
 
         fun from(intent: Intent?): DebugOptions {
-            if (!BuildConfig.DEBUG || intent == null) return DebugOptions()
+            if (!BuildConfig.TEST_SAMPLES || intent == null) return DebugOptions()
             return DebugOptions(
                 sample = intent.getStringExtra("sample"),
                 ageMinutes = intent.getLongExtra("ageMinutes", intent.getIntExtra("ageMinutes", 0).toLong()).coerceIn(0, 60L * 24 * 30),

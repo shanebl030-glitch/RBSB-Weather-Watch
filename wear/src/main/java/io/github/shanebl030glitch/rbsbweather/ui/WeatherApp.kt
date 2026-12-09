@@ -51,7 +51,7 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
     }
 
     // Debug builds only: the Stage 1 samples when no real data has arrived (always labelled).
-    val samples = remember { if (BuildConfig.DEBUG) SampleData.load(ctx.assets) else emptyList() }
+    val samples = remember { if (BuildConfig.TEST_SAMPLES) SampleData.load(ctx.assets) else emptyList() }
     var sampleIndex by remember { mutableIntStateOf(samples.indexOfFirst { it.name == debug.sample }.coerceAtLeast(0)) }
     val useSample = real == null && samples.isNotEmpty() && debug.noData == null
 

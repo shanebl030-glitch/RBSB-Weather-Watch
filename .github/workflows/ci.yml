@@ -115,8 +115,17 @@ jobs:
               print(f"  {i.get('severity')}: {i.get('id')}: {i.get('message')}")
           PY
 
-      - name: Build debug and release APKs
-        run: ./gradlew --no-daemon :wear:assembleDebug :wear:assembleRelease
+      - name: Build debug, release and perfcheck APKs
+        run: ./gradlew --no-daemon :wear:assembleDebug :wear:assembleRelease :wear:assemblePerfcheck
+
+      - name: Sample weather is in debug and perfcheck only, never in release (decision D2)
+        run: |
+          set -e
+          n() { unzip -l "$1" | grep -c 'assets/samples/.*\.json' || true; }
+          D=$(n wear/build/outputs/apk/debug/*.apk); P=$(n wear/build/outputs/apk/perfcheck/*.apk); R=$(n wear/build/outputs/apk/release/*.apk)
+          echo "sample files: debug $D, perfcheck $P, release $R"
+          [ "$D" -gt 0 ] && [ "$P" -gt 0 ] && [ "$R" = 0 ] || { echo "SAMPLES CHECK FAILED"; exit 1; }
+          echo "SAMPLES CHECK OK"
 
       - name: 64-bit check
         run: python3 scripts/check-64bit.py wear/build/outputs/apk/debug/*.apk wear/build/outputs/apk/release/*.apk

@@ -20,6 +20,10 @@ android {
         versionName = "0.1.6-dev"
         // On-device tests on the emulators (Moon parity and memory; Data Layer from Stage 3).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Sample weather and the test launch options (DebugOptions): debug and perfcheck builds only
+        // (0.1.6-dev Stage 2h: perfcheck needs them to be measured on an emulator, which has no phone).
+        // Release builds never contain or show sample weather (Stage 3 decision D2).
+        buildConfigField("boolean", "TEST_SAMPLES", "false")
     }
 
     signingConfigs {
@@ -39,6 +43,7 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "+debug"
             signingConfig = signingConfigs.getByName("sharedDebug")
+            buildConfigField("boolean", "TEST_SAMPLES", "true")
         }
         getByName("release") {
             isMinifyEnabled = false
@@ -54,6 +59,7 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "+perfcheck"
             signingConfig = signingConfigs.getByName("sharedDebug")
+            buildConfigField("boolean", "TEST_SAMPLES", "true")
             matchingFallbacks += listOf("release")
         }
     }
@@ -73,6 +79,7 @@ android {
         // Sample data: the Stage 1 valid snapshots, copied in at build time (one source of truth).
         // Debug builds only (Stage 3 decision D2): a release APK never contains or shows sample weather.
         getByName("debug").assets.srcDir(layout.buildDirectory.dir("generated/sampleAssets"))
+        getByName("perfcheck").assets.srcDir(layout.buildDirectory.dir("generated/sampleAssets"))
         // Moon parity helpers shared by the Robolectric and on-device tests, and the Desktop
         // reference pictures (test resources) as on-device test assets (Moon decisions D7 to D10).
         getByName("test").java.srcDir("src/sharedTest/java")

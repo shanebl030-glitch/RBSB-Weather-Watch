@@ -57,12 +57,30 @@ adb shell dumpsys gfxinfo $PKG reset > /dev/null
 ( adb shell top -b -d 1 -n 20 -p "$PID" | tr -d '\r' | awk -v pid="$PID" '$1==pid {s+=$9; n++} END {if (n) printf "%.1f", s/n}' > "$OUT/cpu-scroll.txt" ) &
 # framestats keeps only the last ~120 frames, so it's read every second during the scrolling (0.1.6-dev)
 ( for _ in $(seq 1 24); do adb shell dumpsys gfxinfo $PKG framestats; sleep 1; done | tr -d '\r' > "$OUT/framestats-scroll.txt" ) &
+# TRACE=1 (0.1.6-dev Stage 2h): a Perfetto trace of this scrolling, summarised in the log
+if [ "${TRACE:-0}" = 1 ]; then
+  printf '%s\n' 'buffers { size_kb: 65536 fill_policy: RING_BUFFER }' \
+    'data_sources { config { name: "linux.ftrace" ftrace_config { ftrace_events: "sched/sched_switch"' \
+    '  atrace_categories: "gfx" atrace_categories: "view" atrace_categories: "input" atrace_categories: "dalvik"' \
+    "  atrace_apps: \"$PKG\" buffer_size_kb: 8192 drain_period_ms: 1000 } } }" \
+    'data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }' \
+    'duration_ms: 26000' > "$OUT/trace-config.txt"
+  adb shell rm -f /data/misc/perfetto-traces/scroll.pftrace
+  ( adb shell perfetto --txt -c - -o /data/misc/perfetto-traces/scroll.pftrace < "$OUT/trace-config.txt" > "$OUT/perfetto.txt" 2>&1 ) &
+  TRACEJOB=$!; sleep 2
+fi
 for _ in $(seq 1 8); do swipe_up; sleep 0.4; done
 for _ in $(seq 1 8); do swipe_down; sleep 0.4; done
 for _ in $(seq 1 20); do rot -1; done; sleep 0.5
 for _ in $(seq 1 20); do rot 1; done
 sleep 2; wait
 p scroll.cpu "$(cat "$OUT/cpu-scroll.txt")%"
+if [ "${TRACE:-0}" = 1 ]; then
+  wait "$TRACEJOB" 2>/dev/null
+  adb pull /data/misc/perfetto-traces/scroll.pftrace "$OUT/scroll.pftrace" > /dev/null 2>&1 \
+    && python3 "$(dirname "$0")/trace-summary.py" "$OUT/scroll.pftrace" "$PKG" "$LABEL" \
+    || p trace.error "no trace ($(tail -c 300 "$OUT/perfetto.txt" | tr '\n' ' '))"
+fi
 gfx scroll
 # The app's own main-thread time per frame (0.1.6-dev): from gfxinfo framestats, input handling to
 # handing the frame to the RenderThread. This leaves out the emulator's slow software drawing, so it

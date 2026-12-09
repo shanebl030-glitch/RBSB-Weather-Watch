@@ -13,6 +13,14 @@ on:
         description: "Commit to compare against (default 7f053fa; 3887649 is 0.1.5-dev)"
         required: false
         default: "7f053fa"
+      compare:
+        description: "base: this branch against the base commit; perfcheck: this branch's debug build against its perfcheck build (same source)"
+        required: false
+        default: "base"
+      trace:
+        description: "1: also record and summarise a Perfetto trace of the scrolling"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -43,9 +51,16 @@ jobs:
           yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
       - name: Build both (the watch's current build, and this branch)
         run: |
-          ./gradlew --no-daemon -q :wear:assembleDebug && cp wear/build/outputs/apk/debug/wear-debug.apk after.apk
-          git worktree add ../base "$BASE"
-          (cd ../base && ./gradlew --no-daemon -q :wear:assembleDebug) && cp ../base/wear/build/outputs/apk/debug/wear-debug.apk before.apk
+          if [ "${{ inputs.compare }}" = perfcheck ]; then
+            # 0.1.6-dev Stage 2h: the same source as a debug build (before) and a perfcheck build (after)
+            ./gradlew --no-daemon -q :wear:assembleDebug :wear:assemblePerfcheck
+            cp wear/build/outputs/apk/debug/wear-debug.apk before.apk
+            cp wear/build/outputs/apk/perfcheck/wear-perfcheck.apk after.apk
+          else
+            ./gradlew --no-daemon -q :wear:assembleDebug && cp wear/build/outputs/apk/debug/wear-debug.apk after.apk
+            git worktree add ../base "$BASE"
+            (cd ../base && ./gradlew --no-daemon -q :wear:assembleDebug) && cp ../base/wear/build/outputs/apk/debug/wear-debug.apk before.apk
+          fi
           sha256sum before.apk after.apk
       - name: Enable KVM
         run: |
@@ -67,6 +82,7 @@ jobs:
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
           [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
           sleep 45
+          if [ "${{ inputs.trace }}" = 1 ]; then pip install --quiet perfetto; export TRACE=1; fi
           bash scripts/emulator/scroll-perf.sh before.apk before perf-out/before | tee -a perf.txt
           bash scripts/emulator/scroll-perf.sh after.apk after perf-out/after | tee -a perf.txt
           bash scripts/emulator/scroll-perf.sh before.apk before-again perf-out/before2 | tee -a perf.txt
