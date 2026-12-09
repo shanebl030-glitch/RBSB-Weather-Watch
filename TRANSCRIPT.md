@@ -463,3 +463,11 @@ Created By Shane BlackbuRn
 The perfcheck build gets the samples and test options so it can be measured on emulators. Release builds are checked in CI to contain no samples. The perf and sky workflows compare debug and perfcheck from the same source, and a trace summary was added. One SkyStats test was added for the `.old` file.
 
 Created By Shane BlackbuRn
+
+## 9 Dec 2026: Stage 2h results; Stage 3 consolidation
+
+The perfcheck build of the same source does about 2.4× less main-thread work per row and about 40 % less in total while scrolling. Drawing is identical. A second sky run showed 2g still changes level on the 498 px emulator, without the dips; recorded as a correction in handover v1.22.
+
+`docs/TEST_REPORT_0.1.6-dev.md` added. Both APKs (debug and perfcheck) are built and verified from one commit for Shane's review. No physical installation, merge or signing.
+
+Created By Shane BlackbuRn

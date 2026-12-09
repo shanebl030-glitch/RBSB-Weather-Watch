@@ -4,7 +4,9 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
-## 0.1.6-dev (Stage 2; branch `claude/watch-0.1.6`, in progress, not merged)
+## 0.1.6-dev (Stages 1–2 complete; branch `claude/watch-0.1.6`, awaiting Shane's review, not merged)
+
+Automated and emulator testing complete: `docs/TEST_REPORT_0.1.6-dev.md`. Not yet tested on the watch.
 
 Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this section changes what the app looks like.
 
