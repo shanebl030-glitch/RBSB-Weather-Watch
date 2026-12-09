@@ -26,6 +26,24 @@ Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this s
 - **The icon clock** (12 updates a second) runs only while the app is in front **and** animated icons are on screen. Before, it also ran behind the sky and on screens with no icons. The icons look and move as before when visible.
 - **Tests:** a new `LifecycleTimersTest` covers both clocks stopping in the background and carrying on without a jump, the debug options on a new request, and `singleTop` in the manifest.
 
+### Stage 2c: screen content built off the main thread
+
+- **`HomeModel`:** everything the first screen shows (the sky's words and conditions, Now, Hourly, Daily, Wind, Warnings, Moon, About) is worked out in one place. It changes at the same moments as before: the sky's words every 30 seconds; the forecast, Sun, Moon and wind each minute; the "Now" title and About lines with the clock.
+- **`rememberBackgroundBuild`:**
+  - the first picture is built at once, so screens open complete and unchanged;
+  - every later update is built on a background thread and handed over whole;
+  - an older build never replaces a newer one;
+  - parts that haven't changed stay the same objects, so their rows aren't redrawn.
+- **The clock no longer recomposes the whole app every 15 seconds.** Screens read the time from their background builders. The first screen redraws only when what it shows changes. The sky's clock is now given as a fixed offset (0 for live weather).
+- **Detail screens** (all hours, a day, a warning, the Moon, the full-screen Moon) build their content the same way, each minute as before.
+- **Tests:** `HomeModelTest`:
+  - for six hours of 15-second ticks on several samples, every part equals what 0.1.5 showed at that tick;
+  - unchanged parts stay the same objects;
+  - the sky clock offset is correct;
+  - an older build never overwrites a newer one;
+  - nothing is rebuilt when nothing that matters changed.
+- **Debug logs:** `BUILD home` (time and thread) and `COMPOSE home`. `sky-idle.sh` counts both.
+
 Created By Shane BlackbuRn
 
 ## Installer 1.0.2 and diagnostic utility 1.1 (Stage 1; branch `claude/watch-0.1.6`, not merged)

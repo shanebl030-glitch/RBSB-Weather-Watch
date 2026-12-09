@@ -71,14 +71,16 @@ import kotlin.math.min
  * (the real time, or a debug sample's own moment); the Sun and Moon are placed for it and move on
  * from it in real time. Found in the Stage 3 screenshots: the scene clock was always the real
  * time while a sample's sky was for its own moment, so sample skies showed no Sun or Moon.
+ * 0.1.6-dev: given as [clockOffsetMs], the shown moment minus real time (0 for live weather), which
+ * stays the same while the clock ticks, so the sky isn't recomposed every 15 seconds.
  */
 @Composable
 fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: Modifier = Modifier, dim: Float = 0f,
-                nowMs: Long? = null) {
+                clockOffsetMs: Long = 0L) {
     val ctx = LocalContext.current
     remember { try { MoonRender.init(ctx.applicationContext.assets) } catch (e: Exception) { }; true }
     val engine = remember { SceneEngine(seed = 7).apply { round = true } }
-    val offset = remember(nowMs) { if (nowMs == null) 0L else nowMs - System.currentTimeMillis() }
+    val offset = clockOffsetMs
     engine.clock = { System.currentTimeMillis() + offset }
     val controller = remember { QualityController() }
     val power = remember { ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager }
@@ -169,12 +171,12 @@ fun SkyHero(
     onWarnings: () -> Unit,
     onSkyTap: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    nowMs: Long? = null,
+    clockOffsetMs: Long = 0L,
 ) {
     val narrow = Round.narrow()
     val h = LocalConfiguration.current.screenHeightDp.dp
     Box(modifier.testTag("sky").pointerInput(onSkyTap != null) { if (onSkyTap != null) detectTapGestures(onTap = { onSkyTap() }) }) {
-        AnimatedSky(cond, active, animate, dim = if (lines.freshness == Freshness.EXPIRED) 0.35f else if (lines.freshness == Freshness.VERY_STALE) 0.2f else 0f, nowMs = nowMs)
+        AnimatedSky(cond, active, animate, dim = if (lines.freshness == Freshness.EXPIRED) 0.35f else if (lines.freshness == Freshness.VERY_STALE) 0.2f else 0f, clockOffsetMs = clockOffsetMs)
         // top band
         Box(Modifier.align(Alignment.TopCenter).padding(top = h * 0.125f).widthIn(max = h * 0.72f)) {
             when {

@@ -368,3 +368,22 @@ Stage 2b (lifecycle):
 The version is now 0.1.6-dev. No visual change. CI and emulator results are to be recorded in document 35 before Stage 2c.
 
 Created By Shane BlackbuRn
+
+## 9 Dec 2026: Stage 2a/2b results; Stage 2c (builders off the main thread)
+
+Stage 2a and 2b passed:
+- CI: 212/212 unit tests, lint;
+- 5 emulators;
+- real-adb on Wear OS 4 and 6: 1 copy even after the old plain request (0.1.5: 4);
+- idle sky against 0.1.5 on 3 emulators: 30 fps, no stalls; the icon clock's timer thread is gone from the busiest threads; total wake-ups down 19–23 % on Wear OS 4 and 2–6 % on Wear OS 6.
+
+Found and fixed: the beta install script still named the 0.1.4-dev APK. Recorded in handover v1.16, document 35 §2.1.
+
+Stage 2c:
+- `HomeModel` and `rememberBackgroundBuild`: the first screen's and the detail screens' content is built off the main thread after the first frame, at the same moments as before;
+- the 15-s clock no longer recomposes the app;
+- `HomeModelTest` proves the content equals 0.1.5's at every tick over six hours.
+
+Nothing visible changes, so the user guide needs no update for this sub-stage.
+
+Created By Shane BlackbuRn

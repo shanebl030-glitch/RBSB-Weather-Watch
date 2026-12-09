@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -41,26 +42,20 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.scrollAway
 import io.github.shanebl030glitch.rbsbweather.AboutInfo
+import io.github.shanebl030glitch.rbsbweather.BuildConfig
 import io.github.shanebl030glitch.rbsbweather.Perf
 import io.github.shanebl030glitch.rbsbweather.data.Freshness
 import io.github.shanebl030glitch.rbsbweather.scene.LocalIconClock
-import io.github.shanebl030glitch.rbsbweather.scene.conditionsFromSnapshot
 import io.github.shanebl030glitch.rbsbweather.scene.rememberIconClock
 import io.github.shanebl030glitch.rbsbweather.sky.SkyStats
-import io.github.shanebl030glitch.rbsbweather.sync.Snapshot
-import io.github.shanebl030glitch.rbsbweather.sync.SyncSettings
-import java.time.ZoneId
 
 /** Item keys of the first screen, in order (also the debug "scrollTo" names). */
 val HOME_SECTIONS = listOf("sky", "details", "hourly", "daily", "wind", "warnings", "moon", "about")
 
 @Composable
 fun HomeScreen(
-    snapshot: Snapshot,
-    settings: SyncSettings,
-    nowMs: Long,
+    inputs: () -> HomeInputs,
     sampleLine: String?,
-    aboutLines: List<String>,
     onSkyTap: (() -> Unit)?,
     onOpen: (String) -> Unit,
     scrollTo: String?,
@@ -75,18 +70,28 @@ fun HomeScreen(
         if (i > 0) listState.scrollToItem(firstItemOf(i))
     }
 
-    // Each builder is a named trace section (0.1.6-dev Stage 2a), so its cost shows in a trace.
-    val lines = remember(snapshot, settings, nowMs / 30_000) { Perf.trace("Build.lines") { SkyLinesBuilder.build(snapshot, settings, nowMs, ZoneId.systemDefault()) } }
-    val forecastHour = lines.freshness == Freshness.STALE || lines.freshness == Freshness.VERY_STALE
-    // The sky's conditions are refreshed each minute so the Sun and Moon move on.
-    val cond = remember(snapshot, nowMs / 60_000, forecastHour) { Perf.trace("Build.cond") { conditionsFromSnapshot(snapshot, nowMs, forecastHour = forecastHour) } }
-    val hours = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.hours") { Rows.hours(snapshot, settings, nowMs) } }
-    val days = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.days") { Rows.days(snapshot, settings, nowMs) } }
-    val details = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.details") { Rows.nowDetails(snapshot, settings, nowMs) } }
-    val wind = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.wind") { Rows.wind(snapshot, settings, nowMs) } }
-    val warnings = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.warnings") { Rows.warnings(snapshot, settings, nowMs) } }
-    val warningsNote = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.warningsNote") { Rows.warningsNote(snapshot, settings, nowMs) } }
-    val moon = remember(snapshot, settings, nowMs / 60_000) { Perf.trace("Build.moon") { MoonInfoBuilder.build(snapshot, nowMs, settings.clock) } }
+    // 0.1.6-dev Stage 2c: everything shown is worked out in HomeModel, built off the main thread
+    // after the first frame (the clock ticking or new phone data no longer rebuilds the forecast
+    // inside the frames that draw the sky). The screen redraws only when what it shows changes.
+    val model by rememberBackgroundBuild(key = inputs, same = { a, b -> a.copy(wallMs = 0) == b.copy(wallMs = 0) }) { k, prev ->
+        val t0 = System.nanoTime()
+        HomeModel.build(k, prev).also { m ->
+            if (BuildConfig.DEBUG) debugLog("BUILD home ms=${(System.nanoTime() - t0) / 1_000_000} thread=${Thread.currentThread().name} changed=${m !== prev}")
+        }
+    }
+    // Debug builds: each time the first screen is recomposed (Stage 2c evidence: with the clock
+    // ticking every 15 s, this should now happen only when what's shown changes).
+    if (BuildConfig.DEBUG) SideEffect { debugLog("COMPOSE home") }
+    val settings = model.built.settings
+    val lines = model.lines
+    val cond = model.cond
+    val hours = model.hours
+    val days = model.days
+    val details = model.details
+    val wind = model.wind
+    val warnings = model.warnings
+    val warningsNote = model.warningsNote
+    val moon = model.moon
     val animate = settings.animations
     val side = Round.side()
     // Performance, 5 Dec 2026: while the list moves (finger or bezel), the sky and the icons hold
@@ -116,10 +121,10 @@ fun HomeScreen(
                         if (warnings.size == 1) onOpen("warning/${android.net.Uri.encode(warnings[0].id)}")
                         else scope.launch { listState.animateScrollToItem(HOME_SECTIONS.indexOf("warnings")) }
                     },
-                    onSkyTap = onSkyTap, modifier = Modifier.fillMaxWidth().height(LocalConfiguration.current.screenHeightDp.dp), nowMs = nowMs)
+                    onSkyTap = onSkyTap, modifier = Modifier.fillMaxWidth().height(LocalConfiguration.current.screenHeightDp.dp), clockOffsetMs = model.skyOffsetMs)
             }
             section("details", side) {
-                SectionTitle(Rows.nowTitle(snapshot, settings, nowMs))
+                SectionTitle(model.nowTitle)
                 if (details.isEmpty()) Text("No details for now", style = Type.Caption, textAlign = TextAlign.Center)
                 details.forEach { DetailRowView(it) }
                 if (lines.freshness != Freshness.FRESH && lines.freshness != Freshness.AGEING) {
@@ -167,7 +172,7 @@ fun HomeScreen(
             section("about", side) {
                 SectionTitle("About")
                 val perf = SkyStats.latest.value
-                (aboutLines + listOfNotNull(perf?.let { "Sky: $it" })).forEachIndexed { i, line ->
+                (model.about + listOfNotNull(perf?.let { "Sky: $it" })).forEachIndexed { i, line ->
                     Text(line, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         style = when {
                             i == 0 -> TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
@@ -226,3 +231,6 @@ fun WindSection(w: WindInfo) {
         }
     }
 }
+
+/** Debug log line (tag RBSBInput, like the other screen diagnostics). */
+internal fun debugLog(line: String) { try { android.util.Log.i("RBSBInput", line) } catch (e: Throwable) { } }

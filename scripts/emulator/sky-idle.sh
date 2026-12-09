@@ -27,6 +27,7 @@ adb shell top -b -d 2 -n $((SECS / 2)) -p "$PID" | tr -d '\r' | awk -v pid="$PID
 ctx > "$OUT/ctx-end.txt"
 adb shell dumpsys gfxinfo $PKG | tr -d '\r' > "$OUT/gfx.txt"
 adb logcat -d -s RBSBSky:* | tr -d '\r' > "$OUT/sky.log"
+adb logcat -d -s RBSBInput:I | tr -d '\r' > "$OUT/input.log"
 g() { grep -m1 "$1" "$OUT/gfx.txt" | grep -oE "$2" | tail -1; }
 p cpu "$(cat "$OUT/cpu.txt")%"
 p frames "$(g 'Total frames rendered' '[0-9]+$')"
@@ -42,6 +43,9 @@ p window_fps "$(awk -F, '{printf "%s ", $4}' "$OUT/windows.csv")"
 p window_maxwork_ms "$(awk -F, '{printf "%s ", $7}' "$OUT/windows.csv")"
 p quality_changes "$(awk -F, '$11 ~ /step/ {n++} END {print n+0}' "$OUT/windows.csv")"
 p stalls "$(grep -c 'SKY STALL' "$OUT/sky.log")"
+# 0.1.6-dev and later (debug): first-screen recompositions and background content builds in the window
+p home_recompositions "$(grep -c 'COMPOSE home' "$OUT/input.log")"
+p home_builds "$(grep -c 'BUILD home' "$OUT/input.log") (main thread: $(grep 'BUILD home' "$OUT/input.log" | grep -c 'thread=main'))"
 # wake-ups per second, all threads, and the five busiest thread names (by name, summed)
 python3 - "$OUT" "$SECS" "$LABEL" <<'PY'
 import sys, os, collections

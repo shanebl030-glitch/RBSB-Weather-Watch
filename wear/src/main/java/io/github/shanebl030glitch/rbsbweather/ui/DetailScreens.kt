@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,6 +33,7 @@ import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.scrollAway
+import io.github.shanebl030glitch.rbsbweather.Perf
 import io.github.shanebl030glitch.rbsbweather.data.Units
 import io.github.shanebl030glitch.rbsbweather.data.WeatherView
 import io.github.shanebl030glitch.rbsbweather.scene.AnimatedWeatherIcon
@@ -42,6 +43,27 @@ import io.github.shanebl030glitch.rbsbweather.scene.rememberIconClock
 import java.time.LocalDate
 import java.time.format.TextStyle as DateStyle
 import java.util.Locale
+
+/**
+ * What a detail screen is built from (0.1.6-dev Stage 2c): the weather, the settings, the moment
+ * shown and anything else the screen depends on ([extra]: the day or the warning). The content is
+ * rebuilt in the background when the minute changes (as before) or anything else does.
+ */
+data class MinuteKey(val s: Snapshot, val st: SyncSettings, val nowMs: Long, val extra: Any? = null) {
+    fun sameMinute(o: MinuteKey) = s === o.s && st == o.st && nowMs / 60_000 == o.nowMs / 60_000 && extra == o.extra
+}
+
+/** A built value that may be null (the background builder needs an object). */
+data class Holder<T>(val value: T)
+
+/** A detail screen's content, built in the background each minute (see rememberBackgroundBuild). */
+@Composable
+private fun <T> rememberMinuteBuild(s: Snapshot, st: SyncSettings, now: () -> Long, extra: Any? = null, build: (MinuteKey) -> T): T {
+    val built by rememberBackgroundBuild(key = { MinuteKey(s, st, now(), extra) }, same = { a, b -> a.sameMinute(b) }) { k, prev: Holder<T>? ->
+        keep(prev, Holder(build(k)))
+    }
+    return built.value
+}
 
 /** A standard Wear OS detail list with the time, position indicator and bezel scrolling. */
 @Composable
@@ -68,9 +90,9 @@ fun DetailList(tag: String, icons: Boolean = false, content: ScalingLazyListScop
 }
 
 @Composable
-fun HoursScreen(s: Snapshot, st: SyncSettings, nowMs: Long) {
-    val rows = remember(s, st, nowMs / 60_000) { Rows.hours(s, st, nowMs) }
-    val note = remember(s, st, nowMs / 60_000) { Rows.warningsNote(s, st, nowMs)?.replace("· may be out of date", "· forecast") }
+fun HoursScreen(s: Snapshot, st: SyncSettings, now: () -> Long) {
+    val rows = rememberMinuteBuild(s, st, now) { k -> Perf.trace("Build.hours") { Rows.hours(k.s, k.st, k.nowMs) } }
+    val note = rememberMinuteBuild(s, st, now) { k -> Rows.warningsNote(k.s, k.st, k.nowMs)?.replace("· may be out of date", "· forecast") }
     DetailList("hours", icons = st.animations) {
         item { SectionTitle("Hourly") }
         note?.let { item { Text(it, style = Type.Caption, textAlign = TextAlign.Center) } }
@@ -80,13 +102,17 @@ fun HoursScreen(s: Snapshot, st: SyncSettings, nowMs: Long) {
 }
 
 @Composable
-fun DayScreen(s: Snapshot, st: SyncSettings, nowMs: Long, date: String) {
+fun DayScreen(s: Snapshot, st: SyncSettings, now: () -> Long, date: String) {
     val day = s.daily.firstOrNull { it.date == date }
+    // the title ("Today", "Tomorrow" …) depends on the time; built with the rest each minute
+    val title = rememberMinuteBuild(s, st, now, date) { k ->
+        val d = try { LocalDate.parse(date) } catch (e: Exception) { null }
+        val today = WeatherView.localNow(k.s, k.nowMs).toLocalDate()
+        d?.let { "${Units.dayLabel(it, today)} ${it.dayOfMonth} ${it.month.getDisplayName(DateStyle.SHORT, Locale.ENGLISH)}" } ?: date
+    }
+    val details = rememberMinuteBuild(s, st, now, date) { k -> day?.let { Rows.dayDetails(k.s, k.st, it) } ?: emptyList() }
     DetailList("day", icons = st.animations) {
         if (day == null) { item { Text("This day is no longer in the forecast", style = Type.Body, textAlign = TextAlign.Center) }; return@DetailList }
-        val d = try { LocalDate.parse(date) } catch (e: Exception) { null }
-        val today = WeatherView.localNow(s, nowMs).toLocalDate()
-        val title = d?.let { "${Units.dayLabel(it, today)} ${it.dayOfMonth} ${it.month.getDisplayName(DateStyle.SHORT, Locale.ENGLISH)}" } ?: date
         item { SectionTitle(title) }
         item { AnimatedWeatherIcon(day.weatherCode, true, size = 44.dp, animate = st.animations) }
         item { Text(Rows.condition(day.weatherCode), style = Type.Row, textAlign = TextAlign.Center) }
@@ -94,14 +120,14 @@ fun DayScreen(s: Snapshot, st: SyncSettings, nowMs: Long, date: String) {
             Text("H ${Units.fmtTemp(day.tempMax, st.temperatureUnit)}  L ${Units.fmtTemp(day.tempMin, st.temperatureUnit)}",
                 style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text))
         }
-        Rows.dayDetails(s, st, day).forEach { item { DetailRowView(it) } }
+        details.forEach { item { DetailRowView(it) } }
     }
 }
 
 @Composable
-fun WarningScreen(s: Snapshot, st: SyncSettings, nowMs: Long, id: String) {
-    val w = remember(s, st, id, nowMs / 60_000) { Rows.warnings(s, st, nowMs).firstOrNull { it.id == id } }
-    val note = remember(s, st, nowMs / 60_000) { Rows.warningsNote(s, st, nowMs) }
+fun WarningScreen(s: Snapshot, st: SyncSettings, now: () -> Long, id: String) {
+    val w = rememberMinuteBuild(s, st, now, id) { k -> Rows.warnings(k.s, k.st, k.nowMs).firstOrNull { it.id == id } }
+    val note = rememberMinuteBuild(s, st, now) { k -> Rows.warningsNote(k.s, k.st, k.nowMs) }
     DetailList("warning") {
         if (w == null) { item { Text("This warning has ended", style = Type.Body, textAlign = TextAlign.Center) }; return@DetailList }
         val (bg, fg) = Palette.warning(w.level)
@@ -116,8 +142,8 @@ fun WarningScreen(s: Snapshot, st: SyncSettings, nowMs: Long, id: String) {
 }
 
 @Composable
-fun MoonScreen(s: Snapshot, st: SyncSettings, nowMs: Long, onFullScreen: () -> Unit) {
-    val m = remember(s, st, nowMs / 60_000) { MoonInfoBuilder.build(s, nowMs, st.clock) }
+fun MoonScreen(s: Snapshot, st: SyncSettings, now: () -> Long, onFullScreen: () -> Unit) {
+    val m = rememberMinuteBuild(s, st, now) { k -> Perf.trace("Build.moon") { MoonInfoBuilder.build(k.s, k.nowMs, k.st.clock) } }
     val screen = LocalConfiguration.current.screenWidthDp
     DetailList("moon") {
         item { Text("Moon", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Palette.MoonTitle)) }
@@ -141,8 +167,8 @@ fun MoonScreen(s: Snapshot, st: SyncSettings, nowMs: Long, onFullScreen: () -> U
 
 /** The Moon filling the round screen (decision D8): the shared NASA renderer at full watch resolution, on its own. Tap or swipe to close. */
 @Composable
-fun MoonFullScreen(s: Snapshot, st: SyncSettings, nowMs: Long, onClose: () -> Unit) {
-    val m = remember(s, st, nowMs / 60_000) { MoonInfoBuilder.build(s, nowMs, st.clock) }
+fun MoonFullScreen(s: Snapshot, st: SyncSettings, now: () -> Long, onClose: () -> Unit) {
+    val m = rememberMinuteBuild(s, st, now) { k -> MoonInfoBuilder.build(k.s, k.nowMs, k.st.clock) }
     val screen = LocalConfiguration.current.screenWidthDp
     Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose).testTag("moonFull"), contentAlignment = Alignment.Center) {
         if (m != null) MoonPicture(m.phaseAngle, m.brightLimb, m.rotation, (screen * 0.86f).dp)

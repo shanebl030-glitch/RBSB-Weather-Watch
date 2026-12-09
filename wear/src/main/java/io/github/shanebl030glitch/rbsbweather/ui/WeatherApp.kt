@@ -23,7 +23,6 @@ import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
-import io.github.shanebl030glitch.rbsbweather.AboutInfo
 import io.github.shanebl030glitch.rbsbweather.BuildConfig
 import io.github.shanebl030glitch.rbsbweather.data.Units
 import io.github.shanebl030glitch.rbsbweather.data.WeatherView
@@ -34,10 +33,9 @@ import io.github.shanebl030glitch.rbsbweather.sync.SyncSettings
 import io.github.shanebl030glitch.rbsbweather.datalayer.PhoneLink
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.ZoneId
 
 /** What the screens show right now. */
-private data class Shown(val snapshot: Snapshot?, val settings: SyncSettings, val nowMs: Long, val sampleLine: String?, val sampleName: String?)
+private data class Shown(val snapshot: Snapshot?, val settings: SyncSettings, val sampleLine: String?, val sampleName: String?)
 
 @Composable
 fun WatchApp(versionName: String, debug: DebugOptions) {
@@ -58,13 +56,20 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
     val useSample = real == null && samples.isNotEmpty() && debug.noData == null
 
     // The clock: real time, or for a sample its own moment moving on (plus the debug "age").
-    val tick by rememberScreenClock()
+    // 0.1.6-dev Stage 2c: the clock isn't read here. The screens read the moment through [now] from
+    // their background builders, so a tick no longer recomposes the whole app every 15 seconds.
+    val clock = rememberScreenClock()
     val openedAt = remember(sampleIndex) { System.currentTimeMillis() }
     val sample = if (useSample) samples[sampleIndex] else null
+    val ageMinutes = debug.ageMinutes
+    val nowFn = rememberUpdatedState {
+        val tick = clock.value
+        sample?.let { it.snapshot.fetchedAt + ageMinutes * 60_000L + (tick - openedAt).coerceAtLeast(0) } ?: tick
+    }
+    val now: () -> Long = remember { { nowFn.value() } }
     val shown = Shown(
         snapshot = real ?: sample?.snapshot,
         settings = settings,
-        nowMs = sample?.let { it.snapshot.fetchedAt + debug.ageMinutes * 60_000L + (tick - openedAt).coerceAtLeast(0) } ?: tick,
         sampleLine = sample?.let { "${sampleIndex + 1}/${samples.size}" },
         sampleName = sample?.name,
     )
@@ -91,8 +96,8 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
                     }, onRetry = if (debug.noData != null) null else ({ scope.launch { try { PhoneLink.onAppStarted(ctx.applicationContext) } catch (e: Exception) { } } }))
                 } else {
                     HomeScreen(
-                        snapshot = s, settings = current.settings, nowMs = current.nowMs, sampleLine = current.sampleLine,
-                        aboutLines = AboutInfo.lines(versionName, statusLines(s, current.settings, current.nowMs, currentPhone, current.sampleName)),
+                        inputs = { HomeInputs(current.snapshot ?: s, current.settings, now(), versionName, currentPhone, current.sampleName) },
+                        sampleLine = current.sampleLine,
                         onSkyTap = if (current.sampleName != null) ({
                             android.util.Log.i("RBSBInput", "SKY TAP: next sample")
                             sampleIndex = (sampleIndex + 1) % samples.size
@@ -102,17 +107,17 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
                     )
                 }
             }
-            composable("hours") { current.snapshot?.let { HoursScreen(it, current.settings, current.nowMs) } }
+            composable("hours") { current.snapshot?.let { HoursScreen(it, current.settings, now) } }
             composable("day/{date}") { e ->
                 val date = e.arguments?.getString("date") ?: ""
-                current.snapshot?.let { DayScreen(it, current.settings, current.nowMs, resolveDay(it, current.nowMs, date)) }
+                current.snapshot?.let { DayScreen(it, current.settings, now, resolveDay(it, unobserved(now), date)) }
             }
             composable("warning/{id}") { e ->
                 val id = e.arguments?.getString("id") ?: ""
-                current.snapshot?.let { WarningScreen(it, current.settings, current.nowMs, resolveWarning(it, current, id)) }
+                current.snapshot?.let { WarningScreen(it, current.settings, now, resolveWarning(it, current.settings, unobserved(now), id)) }
             }
-            composable("moon") { current.snapshot?.let { MoonScreen(it, current.settings, current.nowMs, onFullScreen = { nav.navigate("moonFull") }) } }
-            composable("moonFull") { current.snapshot?.let { MoonFullScreen(it, current.settings, current.nowMs, onClose = { nav.popBackStack() }) } }
+            composable("moon") { current.snapshot?.let { MoonScreen(it, current.settings, now, onFullScreen = { nav.navigate("moonFull") }) } }
+            composable("moonFull") { current.snapshot?.let { MoonFullScreen(it, current.settings, now, onClose = { nav.popBackStack() }) } }
         }
     }
 }
@@ -149,24 +154,9 @@ private fun resolveDay(s: Snapshot, nowMs: Long, date: String): String =
     date.toIntOrNull()?.let { i -> WeatherView.daysAhead(s, nowMs).getOrNull(i)?.date } ?: date
 
 /** "warning/0" (debug: the first active warning) or a real id. */
-private fun resolveWarning(s: Snapshot, shown: Shown, id: String): String =
-    id.toIntOrNull()?.let { i -> WeatherView.activeWarnings(s, shown.nowMs, shown.settings.minWarningLevel).getOrNull(i)?.id } ?: id
+private fun resolveWarning(s: Snapshot, st: SyncSettings, nowMs: Long, id: String): String =
+    id.toIntOrNull()?.let { i -> WeatherView.activeWarnings(s, nowMs, st.minWarningLevel).getOrNull(i)?.id } ?: id
 
-/** The data's status for the About section. */
-private fun statusLines(s: Snapshot, st: SyncSettings, nowMs: Long, phone: PhoneStatus, sampleName: String?): List<String> {
-    val place = listOf(s.place.name, s.place.admin1, s.place.country).filter { it.isNotBlank() }.distinct().joinToString(", ")
-    val zone = WeatherView.zone(s)
-    val fetched = Units.clockAt(s.fetchedAt, zone, ZoneId.systemDefault(), st.clock)
-    return listOfNotNull(
-        sampleName?.let { "Sample data (debug build): $it" },
-        place,
-        "${s.provider} · fetched $fetched",
-        WeatherView.ageText(WeatherView.ageMs(s, nowMs)),
-        when (phone) {
-            PhoneStatus.CONNECTED -> "Phone: connected"
-            PhoneStatus.NO_APP -> "Phone: RBSB-Weather 0.8.0 needed"
-            PhoneStatus.NOT_CONNECTED -> "Phone: not connected"
-            PhoneStatus.UNKNOWN -> null
-        },
-    )
-}
+/** The time now without making the screen redraw when it moves on (it's only used to open a debug route). */
+private fun unobserved(now: () -> Long): Long = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { now() }
+
