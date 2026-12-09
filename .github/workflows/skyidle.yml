@@ -8,6 +8,11 @@ on:
   push:
     branches: ["claude/watch-anim"]
   workflow_dispatch:
+    inputs:
+      base:
+        description: "Commit to compare against (default 8ca2b68; 3887649 is 0.1.5-dev)"
+        required: false
+        default: "8ca2b68"
 
 permissions:
   contents: read
@@ -24,7 +29,7 @@ jobs:
           - { api: "36", px: 498, name: wearos6-498 }
           - { api: "33", px: 450, name: wearos4-450 }
     env:
-      BASE: 8ca2b68
+      BASE: ${{ inputs.base || '8ca2b68' }}
       ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v4
