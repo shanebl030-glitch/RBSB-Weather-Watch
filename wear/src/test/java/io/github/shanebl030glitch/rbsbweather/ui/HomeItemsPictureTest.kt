@@ -149,13 +149,13 @@ class HomeItemsPictureTest {
         }
     }
 
-    private fun pictures(m: HomeModel): Pair<ImageBitmap, ImageBitmap> {
+    private fun pictures(m: HomeModel, extraSide: Dp = 0.dp): Pair<ImageBitmap, ImageBitmap> {
         var which by mutableStateOf(0)
         rule.setContent {
             val side = Round.side()
             Column(Modifier.fillMaxWidth().background(Color.Black).testTag("list")) {
                 if (which == 0) Legacy(m, side, animate = false, onOpen = {})
-                else homeItems(m).forEach { HomeItemView(it, side, animate = false, onOpen = {}) }
+                else homeItems(m).forEach { HomeItemView(it, side + extraSide, animate = false, onOpen = {}) }
             }
         }
         // the Moon picture is made in the background: wait for it, so both pictures have it
@@ -165,6 +165,28 @@ class HomeItemsPictureTest {
         rule.waitForIdle()
         rule.waitUntil(20_000) { MoonRender.pendingCount == 0 }
         return legacy to capture()
+    }
+
+    private fun differingPixels(a: ImageBitmap, b: ImageBitmap): Int {
+        if (a.width != b.width || a.height != b.height) return Int.MAX_VALUE
+        val pa = a.toPixelMap(); val pb = b.toPixelMap()
+        var diff = 0
+        for (y in 0 until a.height) for (x in 0 until a.width) if (pa[x, y] != pb[x, y]) diff++
+        return diff
+    }
+
+    /**
+     * Control: the comparison really sees the second picture. The same items drawn just 1 dp
+     * further in must differ, so a pass above can't come from comparing a picture with itself.
+     */
+    @Test fun controlAOneDpChangeIsDetected() {
+        val s = samples.getValue("clear-day").snapshot
+        val now = s.fetchedAt + 12 * 60_000L
+        val m = HomeModel.build(HomeInputs(s, Units.DEFAULT_SETTINGS, now, "0.1.6-dev", PhoneStatus.CONNECTED, null,
+            ZoneId.of("Pacific/Auckland"), wallMs = now), null)
+        val (legacy, moved) = pictures(m, extraSide = 1.dp)
+        val d = differingPixels(legacy, moved)
+        assertTrue("a 1 dp shift must change pixels (differing: $d)", d > 1000)
     }
 
     private fun assertSamePixels(what: String, a: ImageBitmap, b: ImageBitmap) {
