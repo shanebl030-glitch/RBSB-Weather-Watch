@@ -56,6 +56,25 @@ Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this s
 - **Visible difference to review:** the scroll position indicator now counts rows instead of whole sections, so its thumb size and position differ from 0.1.5 below the sky. Nothing in the list itself moves or looks different.
 - **Tests:** `HomeItemsTest` checks every sample at five ages: keys unique, sections in order, the rows equal to the model's, icon rows typed for the icon clock.
 
+### Stage 2e: one bezel path on every screen; a glide that keeps up
+
+- **Cause (Stage 0):**
+  - the glide moved 34 % of the remaining distance **per frame**, so when frames came late it stretched out in time and fell behind the hand;
+  - the scroll was applied after the frame, so the list laid itself out twice;
+  - the detail lists used Wear's own fling handler, so the two kinds of screen felt different and the detail lists couldn't be measured;
+  - the activity's fallback queue was shared by every open list.
+- **`RotaryGlide`:** each frame moves a share of the remaining distance worked out from **the time since the previous frame**. At 60 frames a second that's 34 %, as before, so a smooth watch feels the same; a late frame moves as far as the time that passed.
+  - Every click's distance is scrolled in full.
+  - At the top or bottom of the list, the rest is dropped and logged separately (`ROTARY boundary`).
+  - Turning back takes effect on the next frame.
+- **The scroll is applied inside the frame** (`withFrameNanos`).
+- **One path on every screen:** the Hours, Day, Warning and Moon lists now use the same bezel handling as the first screen (`rotaryScrollableBehavior = null`).
+- **The fallback events** (`RotaryInput`) go only to the list opened last that is still on screen. Clicks between screens wait for the next list instead of being lost.
+- **Debug log, four layers:** delivered (`ROTARY window`), received (`ROTARY compose`/`activity`), moved (`ROTARY scrolled`, with total time, time after the last click, and first movement), and dropped at an end (`ROTARY boundary`).
+- **Tests:**
+  - `RotaryGlideTest`: the same share per frame as 0.1.5 at 60 Hz; 200 random runs of 30 clicks with frame times from 8 to 400 ms, every click scrolled in full; 30 Hz and late frames no slower in time, where 0.1.5 at 30 Hz took twice as long; reversal; ends reported; a 300 ms frame catches up.
+  - `RotaryInputTest`: routing to the top list; clicks between screens kept.
+
 Created By Shane BlackbuRn
 
 ## Installer 1.0.2 and diagnostic utility 1.1 (Stage 1; branch `claude/watch-0.1.6`, not merged)

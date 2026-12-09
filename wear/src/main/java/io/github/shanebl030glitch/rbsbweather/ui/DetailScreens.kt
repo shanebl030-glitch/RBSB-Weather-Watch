@@ -83,6 +83,10 @@ fun DetailList(tag: String, icons: Boolean = false, content: ScalingLazyListScop
             modifier = Modifier.fillMaxSize().background(Palette.Background).testTag(tag).rotaryScroll(state),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            // 0.1.6-dev Stage 2e: the bezel is handled by rotaryScroll, as on the first screen. Wear's
+            // own handler took every click here before (Stage 0 capture 2), so the two screens felt
+            // different and the detail lists couldn't be measured.
+            rotaryScrollableBehavior = null,
             content = content,
         )
     }

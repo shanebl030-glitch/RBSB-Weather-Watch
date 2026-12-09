@@ -405,3 +405,23 @@ Stage 2d:
 One visible difference is flagged for Shane: the scroll indicator now counts rows. Nothing else on screen changes, so the user guide needs no update.
 
 Created By Shane BlackbuRn
+
+## 9 Dec 2026: Stage 2d results; Stage 2e (bezel)
+
+Stage 2d passed:
+- CI: 228/228, including a pixel test equal to 0.1.5's sections in 7 cases, with a control;
+- on-device screenshots identical apart from animation phase and the clock;
+- emulator scrolling: fewer long main-thread frames, though the emulator can't show the watch's gain.
+
+A flaky first version of the picture test was caught and fixed in the test. Recorded in handover v1.18, document 35 §2.3, with the scroll indicator difference flagged for Shane.
+
+Stage 2e:
+- a time-based glide (`RotaryGlide`) with the same feel at 60 Hz;
+- the scroll applied inside the frame;
+- one bezel path on every screen;
+- fallback events routed to the visible list only;
+- a boundary log.
+
+Nothing visible changes except how the detail lists respond to the bezel, which now matches the first screen. The user guide needs no update.
+
+Created By Shane BlackbuRn

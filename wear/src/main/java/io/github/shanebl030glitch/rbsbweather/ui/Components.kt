@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
@@ -48,54 +49,62 @@ import io.github.shanebl030glitch.rbsbweather.scene.AnimatedWeatherIcon
 import io.github.shanebl030glitch.rbsbweather.scene.MoonRender
 import io.github.shanebl030glitch.rbsbweather.sky.RotaryInput
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Bezel or crown scrolling for a list. Turns arrive through Compose (when the list has focus) and
- * through the activity's fallback (RotaryInput). Performance, 5 Dec 2026: turns used to queue up as
- * separate 140 ms animations, one after another, so fast turning lagged behind the hand. Now every
- * turn adds to one target and the list glides towards it, starting on the next frame: a third of
- * the way each frame (about 95% within 8 frames), in one continuous scroll, and the rest is
- * dropped at either end of the list.
+ * Bezel or crown scrolling for a list, the same on every screen (0.1.6-dev Stage 2e: the detail
+ * lists used Wear's own fling handler before). Turns arrive through Compose (when the list has
+ * focus) and through the activity's fallback (RotaryInput, which now sends them to this list only
+ * while it is the one on screen). Every turn adds to one target and the list glides towards it
+ * (RotaryGlide: a time-based share of the rest each frame, so late frames don't make it fall behind).
+ * The scroll is applied inside the frame (withFrameNanos), where an animation's scroll belongs:
+ * Stage 0 found it applied after the frame, which made the list lay itself out twice.
+ *
+ * Debug builds log four layers for each glide, so a missed click can be placed exactly:
+ * delivered (`ROTARY window`, MainActivity), received (`ROTARY compose` / `ROTARY activity`),
+ * moved (`ROTARY scrolled`), and dropped at an end of the list (`ROTARY boundary`).
  */
 @Composable
 fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modifier {
     val focus = remember { FocusRequester() }
     val pending = remember { Channel<Float>(Channel.UNLIMITED) }
+    DisposableEffect(active) {
+        val unregister = if (active) RotaryInput.register(pending) else null
+        onDispose { unregister?.invoke() }
+    }
     LaunchedEffect(state, active) {
         if (!active) return@LaunchedEffect
         try { focus.requestFocus() } catch (e: Exception) { }
-        launch { for (px in RotaryInput.events) pending.trySend(px) }
         while (true) {
-            var remaining = pending.receive()                     // wait for a turn
-            // Debug builds log what each glide was asked to move and what the list really moved
-            // (diagnostic, 5 Dec 2026: tells "a click never arrived" from "it arrived but didn't move").
-            // 0.1.6-dev Stage 2a (A38 condition 4): the glide's total time is kept apart from the time
-            // it went on after the last bezel event it received (afterLastMs), and from how long the
-            // first movement took (firstMs). events: bezel events taken into this glide.
-            var asked = remaining; var moved = 0f; var frames = 0; var events = 1
+            val glide = RotaryGlide()
+            glide.add(pending.receive())                          // wait for a turn
+            // A38 condition 4: the glide's total time (ms) is kept apart from the time it went on
+            // after the last bezel event it received (afterLastMs) and from the first movement (firstMs).
+            var moved = 0f; var frames = 0; var events = 1; var boundary = false
             val t0 = System.nanoTime()
-            var lastEvent = t0; var firstMove = 0L
+            var lastEvent = t0; var firstMove = 0L; var lastFrame = 0L
             val cookie = ++glideCount
             Perf.asyncBegin("Rotary.glide", cookie)
             state.scroll {
-                while (kotlin.math.abs(remaining) >= 0.5f) {
+                while (!glide.done) {
                     while (true) {
                         val more = pending.tryReceive().getOrNull() ?: break
-                        remaining += more; asked += more; events++; lastEvent = System.nanoTime()
+                        glide.add(more); events++; lastEvent = System.nanoTime()
                     }
-                    withFrameNanos { }
-                    val step = if (kotlin.math.abs(remaining) < 2f) remaining else remaining * ROTARY_CHASE
-                    Perf.begin("Rotary.step")
-                    val used = scrollBy(step)
-                    Perf.end()
-                    if (firstMove == 0L && used != 0f) firstMove = System.nanoTime()
-                    moved += used; frames++
-                    Perf.counter("rotary.remainingPx", remaining.toLong())
-                    remaining = if (kotlin.math.abs(used) < kotlin.math.abs(step) * 0.5f) 0f else remaining - step   // at an end
+                    withFrameNanos { now ->
+                        val dt = if (lastFrame == 0L) RotaryGlide.FIRST_FRAME_MS else (now - lastFrame) / 1e6
+                        lastFrame = now
+                        val step = glide.step(dt)
+                        Perf.begin("Rotary.step")
+                        val used = scrollBy(step)
+                        Perf.end()
+                        if (firstMove == 0L && used != 0f) firstMove = System.nanoTime()
+                        moved += used; frames++
+                        if (glide.applied(step, used)) boundary = true
+                        Perf.counter("rotary.remainingPx", glide.remaining.toLong())
+                    }
                 }
             }
             val tEnd = System.nanoTime()
@@ -103,8 +112,9 @@ fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modif
             Perf.counter("rotary.remainingPx", 0)
             if (io.github.shanebl030glitch.rbsbweather.BuildConfig.DEBUG) {
                 try {
-                    android.util.Log.i("RBSBInput", "ROTARY scrolled asked=$asked moved=$moved frames=$frames ms=${(tEnd - t0) / 1_000_000}" +
+                    android.util.Log.i("RBSBInput", "ROTARY scrolled asked=${glide.asked} moved=$moved frames=$frames ms=${(tEnd - t0) / 1_000_000}" +
                         " events=$events firstMs=${if (firstMove == 0L) -1 else (firstMove - t0) / 1_000_000} afterLastMs=${(tEnd - lastEvent) / 1_000_000}")
+                    if (boundary) android.util.Log.i("RBSBInput", "ROTARY boundary dropped=${glide.dropped} (the list was at its ${if (glide.dropped > 0) "bottom" else "top"})")
                 } catch (e: Throwable) { }
             }
         }
@@ -118,7 +128,7 @@ fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modif
 /** Numbers each bezel glide in the trace. */
 private var glideCount = 0
 
-/** How much of the remaining bezel distance is scrolled each frame. */
+/** 0.1.5's share of the remaining bezel distance per frame (now time-based: RotaryGlide). */
 const val ROTARY_CHASE = 0.34f
 
 /**
