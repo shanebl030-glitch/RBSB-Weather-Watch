@@ -11,6 +11,10 @@ bash $I/rbsb-watch-installer &
 P=$!
 snap() { sleep 2.5; import -window root "$OUTDIR/$1.png"; }
 key() { xdotool key --clearmodifiers "$@"; }
+# Wait (up to 30 s) for the first window before pressing anything: twice in CI (runs 48205065358
+# and 48219941846) the menu took longer than the fixed pause to open, the first Return went nowhere
+# and every later key landed one window early (calls stopped at "devices").
+for _ in $(seq 1 150); do xdotool search --onlyvisible --class zenity >/dev/null 2>&1 && break; sleep 0.2; done
 snap 1-menu; key Return
 sleep 2; snap 3-watch-steps; key Return
 snap 4-address; xdotool type --delay 30 "192.168.1.50:40001"; key Return
