@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Density
@@ -164,9 +166,20 @@ fun DrawScope.drawScene(e: SceneEngine, rounded: Float = 0f, scrim: Boolean = tr
                         overlay: (DrawScope.() -> Unit)? = null) {
     val w = size.width; val h = size.height
     if (w < 2 || h < 2) return
-    val clip = Path().apply { addRoundRect(RoundRect(Rect(0f, 0f, w, h), CornerRadius(rounded))) }
     sceneAssetsReady.intValue                                     // redraw when a cloud made in the background is ready
-    clipPath(clip) {
+    // 0.1.6-dev Stage 2f: a plain rectangle clip when the corners aren't rounded (the watch's sky),
+    // instead of a new rounded-rectangle path every frame. Same pixels (SceneDrawParityTest).
+    if (rounded <= 0f) clipRect(0f, 0f, w, h) { sceneLayers(e, scrim, drawn, moonImage, underSun, overlay) }
+    else clipPath(Path().apply { addRoundRect(RoundRect(Rect(0f, 0f, w, h), CornerRadius(rounded))) }) {
+        sceneLayers(e, scrim, drawn, moonImage, underSun, overlay)
+    }
+}
+
+/** The scene's layers, back to front (drawScene, inside its clip). */
+private fun DrawScope.sceneLayers(e: SceneEngine, scrim: Boolean, drawn: Drawn?, moonImage: ((Int, Conditions) -> ImageBitmap?)?,
+                                  underSun: (DrawScope.() -> Unit)?, overlay: (DrawScope.() -> Unit)?) {
+    val w = size.width
+    run {
         val c = e.cond
         // Trace sections per layer (0.1.6-dev Stage 2a): what each layer costs to record on the
         // main thread. The GPU's share is measured separately (RenderThread in the trace).
@@ -255,11 +268,18 @@ private fun DrawScope.drawWeather(e: SceneEngine, wx: Weather, opacity: Double) 
         for ((band, alpha) in listOf(0.85 to 110, 1.0 to 170)) {
             val col = base.a(if (heavy) alpha else (alpha * 0.7).toInt())
             val stroke = if (band == 1.0) 1.4f else 1.0f
+            // 0.1.6-dev Stage 2f: each band's drops in one drawing call instead of one per drop (up to
+            // about 300 at a time in heavy rain at 432 px), with the same paint and the same lines,
+            // in the same order. Same pixels (SceneDrawParityTest; drawLine is drawn as a 2-point
+            // line list by Android's graphics library anyway).
+            val pts = rainPoints(wx.drops.size * 4)
+            var n = 0
             for (d in wx.drops) {
                 if ((d.speed > 0.88) != (band == 1.0)) continue
                 val x = d.x.toFloat(); val y = d.y.toFloat(); val sp = d.speed.toFloat()
-                drawLine(col, Offset(x, y), Offset(x - slant * length * sp, y - length * sp), stroke, StrokeCap.Round, alpha = op)
+                pts[n++] = x; pts[n++] = y; pts[n++] = x - slant * length * sp; pts[n++] = y - length * sp
             }
+            if (n > 0) drawLinesBatched(pts, n, col, stroke, op)
         }
         for (s in wx.splashes) {
             val k = (s.age / 0.25).toFloat()
@@ -372,4 +392,36 @@ private fun DrawScope.drawMoon(e: SceneEngine, alpha: Double, drawn: Drawn?, moo
             }
         }
     }
+}
+
+// -------------------------------------------------------- batched rain (0.1.6-dev Stage 2f)
+/** One reused buffer for the rain's line ends (main thread; other threads get their own). */
+private val rainBuffer = ThreadLocal<FloatArray>()
+private fun rainPoints(n: Int): FloatArray {
+    val b = rainBuffer.get()
+    if (b != null && b.size >= n) return b
+    return FloatArray(maxOf(n, 64)).also { rainBuffer.set(it) }
+}
+
+/** The paint Compose's drawLine would use (anti-aliased stroke, round caps), reused per thread. */
+private val rainPaint = ThreadLocal<androidx.compose.ui.graphics.Paint>()
+
+/**
+ * Draws [n] / 4 lines from [pts] (x0, y0, x1, y1 …) in one call, with exactly the paint Compose's
+ * drawLine(color, start, end, strokeWidth, StrokeCap.Round, alpha) sets up: stroke style, the colour
+ * with its alpha times [alpha], round caps, the default miter and join, normal blending.
+ */
+internal fun DrawScope.drawLinesBatched(pts: FloatArray, n: Int, color: Color, strokeWidth: Float, alpha: Float) {
+    val p = rainPaint.get() ?: androidx.compose.ui.graphics.Paint().also { rainPaint.set(it) }
+    p.style = androidx.compose.ui.graphics.PaintingStyle.Stroke
+    p.color = if (alpha != 1f) color.copy(alpha = color.alpha * alpha) else color
+    p.strokeWidth = strokeWidth
+    p.strokeCap = StrokeCap.Round
+    p.strokeJoin = androidx.compose.ui.graphics.StrokeJoin.Miter
+    p.strokeMiterLimit = androidx.compose.ui.graphics.drawscope.Stroke.DefaultMiter
+    p.blendMode = BlendMode.SrcOver
+    p.pathEffect = null
+    p.colorFilter = null
+    p.shader = null
+    drawContext.canvas.nativeCanvas.drawLines(pts, 0, n, p.asFrameworkPaint())
 }

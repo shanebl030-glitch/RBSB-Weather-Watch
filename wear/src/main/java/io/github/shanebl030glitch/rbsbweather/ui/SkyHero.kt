@@ -83,6 +83,7 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
     val offset = clockOffsetMs
     engine.clock = { System.currentTimeMillis() + offset }
     val controller = remember { QualityController() }
+    val shade = remember { ShadeCache() }
     val power = remember { ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager }
     val lifecycle = LocalLifecycleOwner.current
     engine.animations = animate
@@ -142,12 +143,7 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
             frozen[0] = true
             repeat(freeze) { engine.advance(1.0 / 30) }
         }
-        drawScene(engine, scrim = false, underSun = {
-            // readability: a soft dark centre behind the text, under the Sun, Moon and clouds
-            val r = size.minDimension * 0.5f
-            drawCircle(safeRadial(0f to Color(0x66000000), 0.6f to Color(0x38000000), 1f to Color(0x00000000),
-                center = center, radius = r), r, center)
-        })
+        drawScene(engine, scrim = false, underSun = { readabilityShade(shade) })
         if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
         drawMs[0] = (System.nanoTime() - t0) / 1e6
         Perf.end()
@@ -159,7 +155,20 @@ private val Sky = SkyShadow
 /** Debug builds: hold the sky still after this many 1/30 s steps (DebugOptions.skyFrames); null: animate. */
 val LocalSkyFreeze = androidx.compose.runtime.staticCompositionLocalOf<Int?> { null }
 
+/** The readability shade's brush, kept for the size it was made for (one object, so its shader is reused). */
+class ShadeCache { var size: androidx.compose.ui.geometry.Size? = null; var brush: androidx.compose.ui.graphics.Brush? = null }
 
+/**
+ * Readability: a soft dark centre behind the text, under the Sun, Moon and clouds.
+ * 0.1.6-dev Stage 2f: the brush is made once per size instead of every frame (the same gradient;
+ * SceneDrawParityTest compares the pixels).
+ */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.readabilityShade(cache: ShadeCache) {
+    val r = size.minDimension * 0.5f
+    val b = cache.brush?.takeIf { cache.size == size } ?: safeRadial(0f to Color(0x66000000), 0.6f to Color(0x38000000), 1f to Color(0x00000000),
+        center = center, radius = r).also { cache.brush = it; cache.size = size }
+    drawCircle(b, r, center)
+}
 
 /** A frame this much later than the previous one is logged as a stall (W3 diagnostics). */
 internal const val STALL_S = 0.1

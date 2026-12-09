@@ -75,6 +75,17 @@ Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this s
   - `RotaryGlideTest`: the same share per frame as 0.1.5 at 60 Hz; 200 random runs of 30 clicks with frame times from 8 to 400 ms, every click scrolled in full; 30 Hz and late frames no slower in time, where 0.1.5 at 30 Hz took twice as long; reversal; ends reported; a 300 ms frame catches up.
   - `RotaryInputTest`: routing to the top list; clicks between screens kept.
 
+### Stage 2f: cheaper sky drawing, same pixels
+
+- **Rain:** each band's drops are drawn in one call instead of one call per drop (about 300 at a time in heavy rain at 432 px), with the same paint, lines and order.
+- **The scene's clip** is a plain rectangle when the corners aren't rounded (the watch), instead of a new rounded-rectangle path every frame.
+- **The readability shade's brush** is made once per screen size instead of every frame.
+- **`SceneDrawParityTest`:** 0.1.5's drawing code, taken unchanged from git, and the new code draw every frame of 300 (1/30 s apart), for 10 weathers at 432, 450 and 498 px. **Every pixel must match.** A control proves a single moved raindrop is detected.
+- **Measurement tools (debug builds only):**
+  - `skyFrames` launch option: a still sky, the same on every run;
+  - `sky-frames.sh`: still pictures of every weather from two builds, compared on a device's real graphics;
+  - `sky-idle.sh`: can open a chosen weather and reports main-thread, RenderThread and drawing time per frame.
+
 Created By Shane BlackbuRn
 
 ## Installer 1.0.2 and diagnostic utility 1.1 (Stage 1; branch `claude/watch-0.1.6`, not merged)

@@ -425,3 +425,20 @@ Stage 2e:
 Nothing visible changes except how the detail lists respond to the bezel, which now matches the first screen. The user guide needs no update.
 
 Created By Shane BlackbuRn
+
+## 9 Dec 2026: Stage 2e results; Stage 2f (sky drawing)
+
+Stage 2e passed:
+- CI: 236/236;
+- emulator: 20 of 20 clicks received in every phase; the same glide feel as 0.1.5 at 60 Hz; the list settles about 200 ms after the last click.
+
+The main-thread 90th percentile rose while scrolling (long frames fell); it's flagged for 2h. The installer's GUI test failed once on timing and passed on re-run. My attempt to make it wait for windows was less reliable locally, so the original stays. Recorded in handover v1.19, document 35 §2.4.
+
+Stage 2f:
+- measurement tools committed first, on their own (30b2aa9);
+- then rain drawn in one call per band, a rectangle clip, and a cached shade brush;
+- a frame-by-frame pixel test against 0.1.5's drawing (10 weathers × 3 sizes × 300 frames).
+
+No visible change.
+
+Created By Shane BlackbuRn
