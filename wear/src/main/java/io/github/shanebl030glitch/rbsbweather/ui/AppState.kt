@@ -47,7 +47,7 @@ object WeatherRepository {
  *  - scrollTo: on the first screen, scroll to a section ("details", "hourly", "daily", "wind", "warnings", "moon", "about")
  *  - clock: "12" to show the 12-hour clock (the phone's setting, before real settings arrive)
  *  - skyFrames: a still sky, exactly that many 1/30 s steps after it started, with its clock held at
- *    the shown minute (0.1.6-dev: the same picture on every run, to compare builds on a device)
+ *    the shown hour (0.1.6-dev: the same picture on every run, to compare builds on a device)
  */
 data class DebugOptions(
     val sample: String? = null,

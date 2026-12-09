@@ -2,7 +2,7 @@
 # Still pictures of the sky for comparing two builds on a device (0.1.6-dev Stage 2f).
 # Usage: sky-frames.sh APK LABEL OUTDIR [FRAMES]
 # For each sample weather, the debug build opens with that sample and holds the sky still after
-# FRAMES steps of 1/30 s (DebugOptions.skyFrames, clock held at the shown minute), so the same
+# FRAMES steps of 1/30 s (DebugOptions.skyFrames, clock held at the shown hour), so the same
 # build gives the same picture every time and two builds can be compared pixel by pixel on the
 # device's real graphics (GPU drawing, unlike the unit tests). Prints each screenshot into the log
 # (SCREENSHOT-BEGIN <label>-<sample>.png ... SCREENSHOT-END). Created By Shane BlackbuRn

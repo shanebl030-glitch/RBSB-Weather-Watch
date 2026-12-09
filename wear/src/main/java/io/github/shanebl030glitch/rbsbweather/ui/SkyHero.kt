@@ -93,7 +93,9 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
     // Debug builds (DebugOptions.skyFrames): a still sky, the same on every run, to compare builds.
     val freeze = LocalSkyFreeze.current
     if (freeze != null) {
-        val held = remember { (System.currentTimeMillis() + offset) / 60_000 * 60_000 }
+        // held at the shown hour: a held minute could differ between two runs when the sample's
+        // moment crossed a minute while opening (seen in the first comparison: the Sun moved a little)
+        val held = remember { (System.currentTimeMillis() + offset) / 3_600_000 * 3_600_000 }
         engine.clock = { held }
     }
     val frozen = remember { BooleanArray(1) }
