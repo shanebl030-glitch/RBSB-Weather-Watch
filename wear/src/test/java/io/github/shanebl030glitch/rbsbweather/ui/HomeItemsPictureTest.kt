@@ -151,6 +151,14 @@ class HomeItemsPictureTest {
 
     private fun pictures(m: HomeModel, extraSide: Dp = 0.dp): Pair<ImageBitmap, ImageBitmap> {
         var which by mutableStateOf(0)
+        // Make the Moon card's picture first, so both pictures show the finished one. Otherwise the
+        // renderer shows the latest earlier picture while it works (by design), and the two captures
+        // could catch different moments (found in CI: 9,927 pixels of the Moon disc differed once).
+        m.moon?.let { moon ->
+            MoonRender.init(rule.activity.assets)
+            val px = (56 * rule.activity.resources.displayMetrics.density).let { Math.round(it) }.coerceIn(16, MoonRender.CACHE_MAX_SIZE)
+            MoonRender.render(px, moon.phaseAngle, moon.brightLimb, rotation = moon.rotation)
+        }
         rule.setContent {
             val side = Round.side()
             Column(Modifier.fillMaxWidth().background(Color.Black).testTag("list")) {
