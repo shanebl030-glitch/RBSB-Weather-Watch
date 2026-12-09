@@ -8,6 +8,11 @@ on:
   push:
     branches: ["claude/watch-perf"]
   workflow_dispatch:
+    inputs:
+      base:
+        description: "Commit to compare against (default 7f053fa; 3887649 is 0.1.5-dev)"
+        required: false
+        default: "7f053fa"
 
 permissions:
   contents: read
@@ -18,7 +23,7 @@ jobs:
     timeout-minutes: 60
     env:
       ANDROID_AVD_HOME: /home/runner/.android/avd
-      BASE: 7f053fa
+      BASE: ${{ inputs.base || '7f053fa' }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

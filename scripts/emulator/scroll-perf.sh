@@ -19,6 +19,7 @@ adb shell settings put global window_animation_scale 1; adb shell svc power stay
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null
 sleep 15
+adb logcat -c
 PID=$(adb shell pidof $PKG | tr -d '\r')
 [ -n "$PID" ] || { p error "not running"; exit 1; }
 swipe_up()   { adb shell input swipe $((W/2)) $((W*3/4)) $((W/2)) $((W/5)) 120; }
@@ -54,6 +55,8 @@ gfx idle
 for _ in 1 2 3; do swipe_down; done; sleep 3
 adb shell dumpsys gfxinfo $PKG reset > /dev/null
 ( adb shell top -b -d 1 -n 20 -p "$PID" | tr -d '\r' | awk -v pid="$PID" '$1==pid {s+=$9; n++} END {if (n) printf "%.1f", s/n}' > "$OUT/cpu-scroll.txt" ) &
+# framestats keeps only the last ~120 frames, so it's read every second during the scrolling (0.1.6-dev)
+( for _ in $(seq 1 24); do adb shell dumpsys gfxinfo $PKG framestats; sleep 1; done | tr -d '\r' > "$OUT/framestats-scroll.txt" ) &
 for _ in $(seq 1 8); do swipe_up; sleep 0.4; done
 for _ in $(seq 1 8); do swipe_down; sleep 0.4; done
 for _ in $(seq 1 20); do rot -1; done; sleep 0.5
@@ -61,6 +64,37 @@ for _ in $(seq 1 20); do rot 1; done
 sleep 2; wait
 p scroll.cpu "$(cat "$OUT/cpu-scroll.txt")%"
 gfx scroll
+# The app's own main-thread time per frame (0.1.6-dev): from gfxinfo framestats, input handling to
+# handing the frame to the RenderThread. This leaves out the emulator's slow software drawing, so it
+# shows the work Stage 2c/2d move off the main thread or avoid. Also the bezel glides (debug logs).
+adb logcat -d -s RBSBInput:I | tr -d '\r' > "$OUT/input-scroll.log"
+python3 - "$OUT" "$LABEL" <<'PY'
+import sys, os
+out, label = sys.argv[1], sys.argv[2]
+frames, hdr = {}, None
+for l in open(os.path.join(out, "framestats-scroll.txt")):
+    l = l.strip().rstrip(",")
+    if l.startswith("Flags,"): hdr = l.split(","); continue
+    if l.startswith("---"): continue
+    if hdr and l and l[0].isdigit():
+        d = dict(zip(hdr, l.split(",")))
+        try:
+            if int(d["Flags"]) != 0: continue
+            ui = (int(d["SyncQueued"]) - int(d["HandleInputStart"])) / 1e6
+            if 0 <= ui < 5000: frames[d["IntendedVsync"]] = ui        # each frame once (read every second)
+        except (KeyError, ValueError): pass
+rows = list(frames.values())
+def pct(a, q): a = sorted(a); return a[min(len(a) - 1, int(len(a) * q))] if a else float("nan")
+if rows:
+    print(f"PERF {label} scroll.ui_thread_ms frames={len(rows)} p50={pct(rows,.5):.1f} p90={pct(rows,.9):.1f} p99={pct(rows,.99):.1f} max={max(rows):.1f} over16={sum(r > 16 for r in rows)} over33={sum(r > 33 for r in rows)}")
+else:
+    print(f"PERF {label} scroll.ui_thread_ms ?")
+import re
+g = [l for l in open(os.path.join(out, "input-scroll.log")) if "ROTARY scrolled" in l]
+ms = [int(m.group(1)) for m in (re.search(r" ms=(\d+)", l) for l in g) if m]
+al = [int(m.group(1)) for m in (re.search(r"afterLastMs=(\d+)", l) for l in g) if m]
+if ms: print(f"PERF {label} bezel.glides n={len(ms)} total_ms_p50={pct(ms,.5)} total_ms_max={max(ms)}" + (f" after_last_p50={pct(al,.5)} after_last_max={max(al)}" if al else ""))
+PY
 
 # 3. memory
 p memory.pss "$(adb shell dumpsys meminfo $PKG | tr -d '\r' | grep -m1 -E '^ *TOTAL' | awk '{print $2}') KB"
