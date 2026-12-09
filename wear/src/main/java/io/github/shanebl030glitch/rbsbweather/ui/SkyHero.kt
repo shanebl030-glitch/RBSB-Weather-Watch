@@ -89,8 +89,15 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
 
     var frame by remember { mutableLongStateOf(0L) }
     val drawMs = remember { DoubleArray(1) }
+    // Debug builds (DebugOptions.skyFrames): a still sky, the same on every run, to compare builds.
+    val freeze = LocalSkyFreeze.current
+    if (freeze != null) {
+        val held = remember { (System.currentTimeMillis() + offset) / 60_000 * 60_000 }
+        engine.clock = { held }
+    }
+    val frozen = remember { BooleanArray(1) }
     LaunchedEffect(active, animate) {
-        if (!active || !animate) return@LaunchedEffect
+        if (!active || !animate || freeze != null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             controller.resetWindow()
             controller.powerSave = power?.isPowerSaveMode == true
@@ -131,6 +138,10 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
         if (engine.width <= 1 && engine.cond !== cond) engine.setConditions(cond)
         engine.setSize(size.width.toInt(), size.height.toInt())
         if (engine.cond !== cond) engine.setConditions(cond)
+        if (freeze != null && !frozen[0] && engine.width > 1) {
+            frozen[0] = true
+            repeat(freeze) { engine.advance(1.0 / 30) }
+        }
         drawScene(engine, scrim = false, underSun = {
             // readability: a soft dark centre behind the text, under the Sun, Moon and clouds
             val r = size.minDimension * 0.5f
@@ -144,6 +155,11 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
 }
 
 private val Sky = SkyShadow
+
+/** Debug builds: hold the sky still after this many 1/30 s steps (DebugOptions.skyFrames); null: animate. */
+val LocalSkyFreeze = androidx.compose.runtime.staticCompositionLocalOf<Int?> { null }
+
+
 
 /** A frame this much later than the previous one is logged as a stall (W3 diagnostics). */
 internal const val STALL_S = 0.1

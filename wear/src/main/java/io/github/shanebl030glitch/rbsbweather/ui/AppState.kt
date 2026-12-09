@@ -46,6 +46,8 @@ object WeatherRepository {
  *  - route: open a screen ("hours", "day/0", "warning/0", "moon", "moonFull")
  *  - scrollTo: on the first screen, scroll to a section ("details", "hourly", "daily", "wind", "warnings", "moon", "about")
  *  - clock: "12" to show the 12-hour clock (the phone's setting, before real settings arrive)
+ *  - skyFrames: a still sky, exactly that many 1/30 s steps after it started, with its clock held at
+ *    the shown minute (0.1.6-dev: the same picture on every run, to compare builds on a device)
  */
 data class DebugOptions(
     val sample: String? = null,
@@ -54,6 +56,7 @@ data class DebugOptions(
     val route: String? = null,
     val scrollTo: String? = null,
     val clock12: Boolean = false,
+    val skyFrames: Int? = null,
 ) {
     companion object {
         /**
@@ -75,6 +78,7 @@ data class DebugOptions(
                 route = intent.getStringExtra("route"),
                 scrollTo = intent.getStringExtra("scrollTo"),
                 clock12 = intent.getStringExtra("clock") == "12",
+                skyFrames = intent.getIntExtra("skyFrames", -1).takeIf { it >= 0 }?.coerceAtMost(3_000),
             )
         }
     }

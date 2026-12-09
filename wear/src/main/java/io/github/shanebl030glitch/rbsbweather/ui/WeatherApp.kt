@@ -80,6 +80,7 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
     val current by rememberUpdatedState(shown)
     val currentPhone by rememberUpdatedState(phone)
     MaterialTheme {
+      androidx.compose.runtime.CompositionLocalProvider(LocalSkyFreeze provides debug.skyFrames) {
         val nav = rememberSwipeDismissableNavController()
         LaunchedEffect(debug.route) { debug.route?.let { r -> try { nav.navigate(r) } catch (e: Exception) { } } }
         if (BuildConfig.DEBUG) LaunchedEffect(nav) {
@@ -119,6 +120,7 @@ fun WatchApp(versionName: String, debug: DebugOptions) {
             composable("moon") { current.snapshot?.let { MoonScreen(it, current.settings, now, onFullScreen = { nav.navigate("moonFull") }) } }
             composable("moonFull") { current.snapshot?.let { MoonFullScreen(it, current.settings, now, onClose = { nav.popBackStack() }) } }
         }
+      }
     }
 }
 

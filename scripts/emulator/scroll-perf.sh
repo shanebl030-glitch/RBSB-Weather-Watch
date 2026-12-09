@@ -115,7 +115,7 @@ num = lambda k: [float(m.group(1)) for m in (re.search(k + r"=(-?[0-9.E]+)", l) 
 ms, al, asked, moved = num(" ms"), num("afterLastMs"), num("asked"), num("moved")
 bd = sum("ROTARY boundary" in l for l in L)
 def pct(a, q): a = sorted(a); return a[min(len(a) - 1, int(len(a) * q))] if a else float("nan")
-print(f"PERF {label} bezel.{name} delivered={win} received={rec} glides={len(g)} asked={sum(asked):.0f}px moved={sum(moved):.0f}px boundary={bd}"
+print(f"PERF {label} bezel.{name} delivered={win} received={rec} glides={len(g)} asked={sum(abs(x) for x in asked):.0f}px moved={sum(abs(x) for x in moved):.0f}px boundary={bd}"
       + (f" total_ms_p50={pct(ms,.5):.0f} total_ms_max={max(ms):.0f}" if ms else "")
       + (f" after_last_p50={pct(al,.5):.0f} after_last_p95={pct(al,.95):.0f} after_last_max={max(al):.0f}" if al else ""))
 PY
@@ -125,7 +125,9 @@ fast() { for _ in $(seq 1 10); do rot "$1"; sleep 0.08; done; }
 for _ in 1 2 3; do swipe_down; done; sleep 2
 bezel_phase home-slow eval 'slow -1; slow 1'
 bezel_phase home-fast eval 'fast -1; sleep 1.5; fast 1'
+adb logcat -c
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity --es route hours > /dev/null; sleep 6
+p bezel.hours-screen "$(adb logcat -d -s RBSBInput:I | grep -c 'SCREEN hours') (times the Hours screen was opened; 0 means the Hours phases ran on another screen)"
 bezel_phase hours-slow eval 'slow -1; slow 1'
 bezel_phase hours-fast eval 'fast -1; sleep 1.5; fast 1'
 

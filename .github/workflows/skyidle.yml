@@ -13,6 +13,14 @@ on:
         description: "Commit to compare against (default 8ca2b68; 3887649 is 0.1.5-dev)"
         required: false
         default: "8ca2b68"
+      sample:
+        description: "Sample weather to open with (0.1.6-dev and later), e.g. rain-night-warnings; empty: the first sample"
+        required: false
+        default: ""
+      pictures:
+        description: "Also take still sky pictures of every weather with both builds (0.1.6-dev and later: skyFrames)"
+        required: false
+        default: "no"
 
 permissions:
   contents: read
@@ -73,10 +81,18 @@ jobs:
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
           [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
           sleep 45
+          export SKY_SAMPLE="${{ inputs.sample }}"
           bash scripts/emulator/sky-idle.sh before.apk before out/before 120 | tee -a sky.txt
           bash scripts/emulator/sky-idle.sh after.apk after out/after 120 | tee -a sky.txt
           bash scripts/emulator/sky-idle.sh before.apk before-again out/before2 120 | tee -a sky.txt
           echo "=== SUMMARY ${{ matrix.name }}"; grep '^SKY' sky.txt | sort -k3,3 -s
+      - name: Still sky pictures, both builds (compared pixel by pixel afterwards)
+        if: inputs.pictures == 'yes'
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          bash scripts/emulator/sky-frames.sh before.apk before out/frames 90
+          bash scripts/emulator/sky-frames.sh after.apk after out/frames 90
+          bash scripts/emulator/sky-frames.sh before.apk before2 out/frames 90
       - uses: actions/upload-artifact@v4
         if: always()
         with:
