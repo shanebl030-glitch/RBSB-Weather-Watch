@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -99,6 +100,24 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
         engine.clock = { held }
     }
     val frozen = remember { BooleanArray(1) }
+    // 0.1.6-dev Stage 2g: the drawing time of each frame (RenderThread and GPU, from Android's frame
+    // metrics), so the quality controller can tell the sky's own overload from the watch being busy.
+    val drawing = remember { DrawingTime() }
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view, active, animate) {
+        val window = if (active && animate && freeze == null) view.context.findActivity()?.window else null
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, m, _ ->
+            val rt = (m.getMetric(android.view.FrameMetrics.SYNC_DURATION) + m.getMetric(android.view.FrameMetrics.COMMAND_ISSUE_DURATION) +
+                m.getMetric(android.view.FrameMetrics.SWAP_BUFFERS_DURATION)) / 1e6
+            val gpu = m.getMetric(android.view.FrameMetrics.GPU_DURATION) / 1e6
+            drawing.lastMs = maxOf(rt, gpu)
+        }
+        try { window?.addOnFrameMetricsAvailableListener(listener, DrawingTime.handler) } catch (e: Exception) { }
+        onDispose {
+            try { window?.removeOnFrameMetricsAvailableListener(listener) } catch (e: Exception) { }
+            drawing.lastMs = -1.0
+        }
+    }
     LaunchedEffect(active, animate) {
         if (!active || !animate || freeze != null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -123,7 +142,7 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
                 // of `cond` from when it started was logged, so a stall in rain could say CLEAR.
                 if (dt > STALL_S) SkyStats.stall(dt * 1000, lastWorkMs, stallContext(engine, engine.cond))
                 lastWorkMs = workMs
-                controller.onFrame(dt, workMs, System.currentTimeMillis())?.let { stats ->
+                controller.onFrame(dt, workMs, System.currentTimeMillis(), drawing.lastMs.takeIf { it >= 0 })?.let { stats ->
                     SkyStats.recordAsync(stats, ctx.filesDir)            // W3: never awaited here
                     controller.powerSave = power?.isPowerSaveMode == true
                 }
@@ -153,6 +172,21 @@ fun AnimatedSky(cond: Conditions, active: Boolean, animate: Boolean, modifier: M
 }
 
 private val Sky = SkyShadow
+
+/** The latest frame's drawing time in ms (-1: not known yet), written on [handler]'s thread. */
+class DrawingTime {
+    @Volatile var lastMs = -1.0
+    companion object {
+        private val thread by lazy { android.os.HandlerThread("rbsb-frame-metrics").apply { start() } }
+        val handler: android.os.Handler by lazy { android.os.Handler(thread.looper) }
+    }
+}
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 /** Debug builds: hold the sky still after this many 1/30 s steps (DebugOptions.skyFrames); null: animate. */
 val LocalSkyFreeze = androidx.compose.runtime.staticCompositionLocalOf<Int?> { null }

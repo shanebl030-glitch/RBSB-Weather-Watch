@@ -52,7 +52,13 @@ object SkyStats {
         // The file is read once (or when it was changed elsewhere); after that the window count is
         // kept here, so an ordinary append is one small write instead of a full read-back.
         if (!f.exists()) { f.writeText(WindowStats.CSV_HEADER + "\n"); counted = f.path; windows = 0; known = f.length() }
-        if (counted != f.path || known != f.length()) { counted = f.path; windows = f.readLines().size - 1; known = f.length() }
+        if (counted != f.path || known != f.length()) {
+            // a file from an older version with other columns (0.1.6-dev added two): kept aside, a new one started
+            if (f.bufferedReader().use { it.readLine() } != WindowStats.CSV_HEADER) {
+                f.renameTo(File(f.parentFile, f.name + ".old")); f.writeText(WindowStats.CSV_HEADER + "\n")
+            }
+            counted = f.path; windows = f.readLines().size - 1; known = f.length()
+        }
         f.appendText(line + "\n")
         windows++
         if (windows > KEEP) {

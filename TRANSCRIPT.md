@@ -442,3 +442,18 @@ Stage 2f:
 No visible change.
 
 Created By Shane BlackbuRn
+
+## 9 Dec 2026: Stage 2f results; Stage 2g (quality controller)
+
+Stage 2f passed:
+- CI: 247/247, including the frame-by-frame parity test (10 weathers × 3 sizes × 300 frames, all equal);
+- device stills identical for rain and thunder.
+
+The still-picture tool needed its clock held at the hour (fixed). Drawing time on the emulator is inconclusive; the watch decides. Recorded in handover v1.20, document 35 §2.5.
+
+Stage 2g:
+- the controller uses the frame's drawing time, and lateness alone no longer lowers the detail;
+- level changes fade the clouds and adjust rain and snow gradually instead of restarting the sky;
+- two new log columns.
+
+Created By Shane BlackbuRn

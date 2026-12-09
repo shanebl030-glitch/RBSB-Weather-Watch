@@ -37,7 +37,11 @@ class Star(val x: Double, val y: Double, val size: Double, val phase: Double)
 
 /** Rain, snow and fog of one kind of weather (current, or earlier weather fading out). */
 class Weather(var cond: Conditions, val drops: MutableList<Drop> = mutableListOf(), var splashes: MutableList<Splash> = mutableListOf(),
-              val flakes: MutableList<Flake> = mutableListOf(), val fog: MutableList<FogBand> = mutableListOf(), var alpha: Double = 1.0)
+              val flakes: MutableList<Flake> = mutableListOf(), val fog: MutableList<FogBand> = mutableListOf(), var alpha: Double = 1.0) {
+    /** After a detail change (0.1.6-dev Stage 2g): the drop and flake counts to move to gradually; -1: none. */
+    var dropTarget = -1
+    var flakeTarget = -1
+}
 
 class SceneEngine(private val seed: Int = 7, var clock: () -> Long = System::currentTimeMillis) {
     var cond = Conditions(); private set
@@ -76,13 +80,34 @@ class SceneEngine(private val seed: Int = 7, var clock: () -> Long = System::cur
     }
 
 
-    /** Detail level (watch change). Changing it rebuilds clouds and particles for the new detail. */
+    /**
+     * Detail level (watch change).
+     * 0.1.6-dev Stage 2g: changing it no longer restarts the sky (Stage 0: every change rebuilt the
+     * clouds, rain and stars from scratch, so the whole picture jumped). Now the new cloud layout
+     * fades in over the old one (as when the weather changes), the rain and snow that are falling
+     * keep falling while their number moves to the new count (drops leave at the bottom, or new
+     * ones come in from the top), and the stars stay as they are until the scene is next rebuilt.
+     * A still sky (animations off), or before the size is known, still rebuilds at once.
+     */
     var quality: Quality = Quality.HIGH
         set(value) {
             if (value == field) return
             field = value
-            endFades()
-            if (width > 1) rebuild()
+            if (width <= 1) return
+            if (!animations) { endFades(); rebuild(); return }
+            if (clouds.isNotEmpty()) {
+                fading += Triple(clouds.toList(), cond.darkness, cloudFade)
+                if (fading.size > 3) { fading.sortBy { it.third }; fading.removeAt(0) }
+            }
+            val keepStars = stars.toList()
+            val keepWeather = weather
+            rebuild()
+            cloudFade = 0.0
+            val target = weather
+            stars.clear(); stars += keepStars
+            keepWeather.dropTarget = target.drops.size
+            keepWeather.flakeTarget = target.flakes.size
+            weather = keepWeather
         }
 
     private fun particles(n: Int): Int = if (n <= 0) 0 else max(Quality.MIN_PARTICLES, Math.round(n * quality.particles).toInt())
@@ -249,6 +274,16 @@ class SceneEngine(private val seed: Int = 7, var clock: () -> Long = System::cur
         if (wx.drops.isNotEmpty()) {
             val heavy = c.kind != Kind.DRIZZLE
             val fall = h * (if (heavy) 2.6 else 1.3)
+            // a detail change (Stage 2g): drops beyond the new count leave as they reach the bottom;
+            // missing ones come in above the top, one per frame
+            if (wx.dropTarget >= 0 && wx.drops.size < wx.dropTarget)
+                wx.drops += Drop(rng.nextDouble() * w, -20.0 - rng.nextDouble() * h * 0.3, 0.75 + 0.25 * rng.nextDouble(), rng.nextDouble())
+            val iter = wx.drops.iterator()
+            while (wx.dropTarget >= 0 && wx.drops.size > wx.dropTarget && iter.hasNext()) {
+                val d = iter.next()
+                if (d.y + fall * d.speed * dt > h) iter.remove()
+            }
+            if (wx.dropTarget >= 0 && wx.drops.size == wx.dropTarget) wx.dropTarget = -1
             for (d in wx.drops) {
                 d.y += fall * d.speed * dt
                 d.x += fall * d.speed * slant * dt
@@ -263,6 +298,13 @@ class SceneEngine(private val seed: Int = 7, var clock: () -> Long = System::cur
             wx.splashes.forEach { it.age += dt }
             wx.splashes.removeAll { it.age >= 0.25 }
         }
+        if (wx.flakeTarget >= 0 && wx.flakes.size < wx.flakeTarget)
+            wx.flakes += Flake(rng.nextDouble() * w, -4.0, 1.0 + 2.2 * rng.nextDouble(), rng.nextDouble() * Math.PI * 2, 0.6 + 0.6 * rng.nextDouble())
+        if (wx.flakeTarget >= 0 && wx.flakes.size > wx.flakeTarget) {
+            val iter = wx.flakes.iterator()
+            while (iter.hasNext() && wx.flakes.size > wx.flakeTarget) { val f = iter.next(); if (f.y + (14 + 22 * f.size) * f.speed * dt > h + 4) iter.remove() }
+        }
+        if (wx.flakeTarget >= 0 && wx.flakes.size == wx.flakeTarget) wx.flakeTarget = -1
         for (f in wx.flakes) {
             f.y += (14 + 22 * f.size) * f.speed * dt
             f.phase += dt * 1.4

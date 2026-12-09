@@ -86,6 +86,19 @@ Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this s
   - `sky-frames.sh`: still pictures of every weather from two builds, compared on a device's real graphics;
   - `sky-idle.sh`: can open a chosen weather and reports main-thread, RenderThread and drawing time per frame.
 
+### Stage 2g: the detail level reacts only to the sky's own load, and changes without a jump
+
+- **Cause (Stage 0):** frames that came late because the watch was busy with something else (building list rows, garbage collection) counted as the sky being too slow, so the detail could drop when the sky wasn't the problem. And every change of level rebuilt the sky from scratch, so the picture visibly jumped.
+- **Now** the sky reads each frame's drawing time from Android (RenderThread and GPU). A frame counts as slow only if the sky's own work or its drawing took longer than a 30 fps frame. Frames that were merely late are counted as "external" and leave the level alone. Real overload still lowers the detail, as approved for Stage 2.
+- **A level change no longer restarts the sky:**
+  - the new cloud layout fades in over the old one (0.8 s, as for a weather change);
+  - falling rain and snow keep falling while their number moves to the new count (drops leave at the bottom, or new ones come in from the top);
+  - the stars stay until the scene is next rebuilt.
+
+  A still sky (animations off) still changes at once.
+- **The sky's frame log** gains two columns: external frames and drawing-time p90. An older log file is kept aside as `.old`.
+- **Tests:** late-but-cheap frames don't lower the level; slow drawing does; an hour with a 200 ms stall every 2 s never lowers it; a level change keeps every drop and star where it was, reaches the new count within 2 s, and comes back up from the top; snow too.
+
 Created By Shane BlackbuRn
 
 ## Installer 1.0.2 and diagnostic utility 1.1 (Stage 1; branch `claude/watch-0.1.6`, not merged)

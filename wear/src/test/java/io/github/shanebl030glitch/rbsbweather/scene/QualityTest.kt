@@ -11,10 +11,11 @@ class QualityTest {
     private val frame = 1.0 / 30
 
     /** Feeds [seconds] of 30 fps frames with the given work, returning the windows that ended. */
-    private fun run(q: QualityController, seconds: Double, workMs: (Int) -> Double, interval: Double = frame): List<WindowStats> {
+    private fun run(q: QualityController, seconds: Double, workMs: (Int) -> Double, interval: Double = frame,
+                    renderMs: ((Int) -> Double)? = null): List<WindowStats> {
         val out = mutableListOf<WindowStats>()
         var t = 0L
-        repeat((seconds / interval).toInt()) { i -> t += (interval * 1000).toLong(); q.onFrame(interval, workMs(i), t)?.let { out += it } }
+        repeat((seconds / interval).toInt()) { i -> t += (interval * 1000).toLong(); q.onFrame(interval, workMs(i), t, renderMs?.invoke(i))?.let { out += it } }
         return out
     }
 
@@ -51,10 +52,39 @@ class QualityTest {
         assertEquals(Quality.HIGH, q.quality)
     }
 
-    @Test fun lateFramesCountAsSlow() {
+    @Test fun lateFramesCountAsSlowWhenTheDrawingTimeIsUnknown() {
         val q = QualityController()
         val w = run(q, 3.1, { 5.0 }, interval = 0.06)                              // 60 ms apart: missed slots
         assertEquals("step down", w.single().decision)
+    }
+
+    // 0.1.6-dev Stage 2g
+    @Test fun lateFramesWithQuickWorkAndDrawingAreTheWatchBeingBusyNotTheSky() {
+        val q = QualityController()
+        val w = run(q, 3.1, { 5.0 }, interval = 0.06, renderMs = { 12.0 })        // late, but the sky's frames were cheap
+        assertEquals("keep", w.single().decision)
+        assertEquals(Quality.HIGH, q.quality)
+        assertTrue("counted as external: ${w.single().external}", w.single().external > 40)
+        assertEquals(0.0, w.single().slowShare, 0.0)
+    }
+
+    @Test fun slowDrawingIsRealOverloadAndStillLowersTheDetail() {
+        val q = QualityController()
+        val w = run(q, 3.1, { 5.0 }, interval = 0.045, renderMs = { 38.0 })       // the GPU can't keep up
+        assertEquals("step down", w.single().decision)
+        assertEquals(38.0, w.single().renderP90Ms, 0.01)
+    }
+
+    @Test fun occasionalBusyMomentsNeverLowerTheDetail() {
+        // a 200 ms stall every 2 s (list rows, garbage collection) with an otherwise smooth sky: an hour
+        val q = QualityController()
+        val w = mutableListOf<WindowStats>(); var t = 0L
+        repeat(30 * 600) { i ->
+            val dt = if (i % 60 == 0) 0.2 else frame
+            t += (dt * 1000).toLong(); q.onFrame(dt, 6.0, t, 14.0)?.let { w += it }
+        }
+        assertTrue(w.all { it.decision != "step down" })
+        assertEquals(Quality.HIGH, q.quality)
     }
 
     @Test fun stepsUpOnlyAfterThirtySecondsOfFastFrames() {
@@ -132,12 +162,42 @@ class QualityTest {
         assertEquals(0.5, Quality.LIGHT.spriteScale, 0.0)
     }
 
-    @Test fun changingTheLevelRebuildsTheScene() {
-        val e = SceneEngine(seed = 5).apply { setSize(480, 480); setConditions(Conditions(Kind.RAIN, 1.0)) }
+    @Test fun aStillSkyStillRebuildsAtOnceForANewLevel() {
+        val e = SceneEngine(seed = 5).apply { animations = false; setSize(480, 480); setConditions(Conditions(Kind.RAIN, 1.0)) }
         val high = e.weather.drops.size
         e.quality = Quality.LIGHT
         assertNotNull(e.weather)
-        assertTrue(e.weather.drops.size < high)
         assertEquals(Math.round(high * 0.4).toInt(), e.weather.drops.size)
+    }
+
+    // 0.1.6-dev Stage 2g: a new level no longer restarts the animated sky
+    @Test fun changingTheLevelKeepsTheFallingRainAndMovesToTheNewCountGradually() {
+        val e = SceneEngine(seed = 5).apply { setSize(480, 480); setConditions(Conditions(Kind.RAIN, 1.0)) }
+        repeat(30) { e.advance(1.0 / 30) }
+        val high = e.weather.drops.size
+        val before = e.weather.drops.map { it.x to it.y }
+        val starsBefore = e.stars.map { it.x to it.y }
+        e.quality = Quality.LIGHT
+        assertEquals("nothing jumps: the same drops where they were", before, e.weather.drops.map { it.x to it.y })
+        assertEquals("the same stars", starsBefore, e.stars.map { it.x to it.y })
+        assertTrue("the new clouds fade in over the old", e.fading.isNotEmpty() && e.cloudFade == 0.0)
+        var frames = 0
+        while (e.weather.drops.size != Math.round(high * 0.4).toInt() && frames < 300) { e.advance(1.0 / 30); frames++ }
+        assertEquals("reaches the new count", Math.round(high * 0.4).toInt(), e.weather.drops.size)
+        assertTrue("within 2 s (drops leave only at the bottom): $frames frames", frames <= 60)
+        repeat(30) { e.advance(1.0 / 30) }
+        assertEquals(1.0, e.cloudFade, 0.0)
+        // and back up: new drops come in from the top
+        e.quality = Quality.HIGH
+        repeat(400) { e.advance(1.0 / 30) }
+        assertEquals(high, e.weather.drops.size)
+    }
+
+    @Test fun snowMovesToTheNewCountToo() {
+        val e = SceneEngine(seed = 5).apply { setSize(450, 450); setConditions(Conditions(Kind.SNOW, 1.0)) }
+        val high = e.weather.flakes.size
+        e.quality = Quality.STANDARD
+        repeat(30 * 60) { e.advance(1.0 / 30) }
+        assertEquals(Math.round(high * 0.65).toInt(), e.weather.flakes.size)
     }
 }

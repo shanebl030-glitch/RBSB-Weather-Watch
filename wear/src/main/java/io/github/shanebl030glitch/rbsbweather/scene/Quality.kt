@@ -73,15 +73,20 @@ data class WindowStats(
     val powerSave: Boolean,
     val decision: String,
     val next: Quality,
+    /** 0.1.6-dev Stage 2g: frames that came late while neither the sky's own work nor its drawing was slow (not counted as slow). */
+    val external: Int = 0,
+    /** 0.1.6-dev Stage 2g: 90th percentile of the drawing time (RenderThread and GPU), when known; -1 otherwise. */
+    val renderP90Ms: Double = -1.0,
 ) {
-    fun csv(): String = String.format(java.util.Locale.US, "%d,%.1f,%d,%.1f,%.2f,%.2f,%.2f,%.3f,%s,%b,%s,%s",
-        startedAtMs, seconds, frames, fps, workP50Ms, workP90Ms, workMaxMs, slowShare, quality.label, powerSave, decision, next.label)
+    fun csv(): String = String.format(java.util.Locale.US, "%d,%.1f,%d,%.1f,%.2f,%.2f,%.2f,%.3f,%s,%b,%s,%s,%d,%.2f",
+        startedAtMs, seconds, frames, fps, workP50Ms, workP90Ms, workMaxMs, slowShare, quality.label, powerSave, decision, next.label,
+        external, renderP90Ms)
 
     fun summary(): String = String.format(java.util.Locale.US, "%s · %.1f fps · work p90 %.1f ms · slow %.0f%%%s",
         quality.label, fps, workP90Ms, slowShare * 100, if (powerSave) " · power saving" else "")
 
     companion object {
-        const val CSV_HEADER = "startedAtMs,seconds,frames,fps,workP50Ms,workP90Ms,workMaxMs,slowShare,quality,powerSave,decision,next"
+        const val CSV_HEADER = "startedAtMs,seconds,frames,fps,workP50Ms,workP90Ms,workMaxMs,slowShare,quality,powerSave,decision,next,external,renderP90Ms"
     }
 }
 
@@ -95,6 +100,11 @@ data class WindowStats(
  *    90th-percentile work is under [QualityConfig.fastFrameMs] and with no step down; after a step
  *    down that wait starts again, so the level does not flip back and forth.
  *  - Power-saving mode: one level below the measured level and at most [QualityConfig.powerSaveFps].
+ *  - 0.1.6-dev Stage 2g: when the drawing time is known ([onFrame]'s renderMs, from Android's frame
+ *    metrics), a frame is slow only if the sky's own work or its drawing took too long. A frame that
+ *    was merely late (the watch busy with something else: building list rows, garbage collection,
+ *    another app) is counted as "external" and doesn't lower the detail. Stage 0 found such stalls
+ *    lowering the detail of a sky that wasn't the cause. Real overload (drawing over budget) still does.
  */
 class QualityController(val config: QualityConfig = QualityConfig(), start: Quality = Quality.HIGH) {
     /** The level chosen from measurements (before any power-saving adjustment). */
@@ -107,7 +117,9 @@ class QualityController(val config: QualityConfig = QualityConfig(), start: Qual
     val frameInterval: Double get() = 1.0 / fps
 
     private val works = ArrayList<Double>(512)
+    private val renders = ArrayList<Double>(512)
     private var slow = 0
+    private var external = 0
     private var windowStartMs = -1L
     private var elapsed = 0.0
     private var fastFor = 0.0
@@ -118,10 +130,16 @@ class QualityController(val config: QualityConfig = QualityConfig(), start: Qual
      * One frame: [intervalS] since the previous frame, [workMs] spent moving and drawing it,
      * [nowMs] the wall clock. Returns the finished window when one ends, else null.
      */
-    fun onFrame(intervalS: Double, workMs: Double, nowMs: Long): WindowStats? {
+    fun onFrame(intervalS: Double, workMs: Double, nowMs: Long, renderMs: Double? = null): WindowStats? {
         if (windowStartMs < 0) windowStartMs = nowMs
         val late = intervalS > frameInterval * config.lateFrameFactor
-        if (workMs > config.slowFrameMs || late) slow++
+        if (renderMs != null) renders += renderMs
+        when {
+            workMs > config.slowFrameMs -> slow++
+            renderMs != null && renderMs > config.slowFrameMs -> slow++
+            renderMs == null && late -> slow++                       // drawing time unknown: as before
+            late -> external++
+        }
         works += workMs
         elapsed += intervalS
         val length = if (first) config.firstWindowS else config.windowS
@@ -147,16 +165,18 @@ class QualityController(val config: QualityConfig = QualityConfig(), start: Qual
                 measured = measured.higher(); fastFor = 0.0; decision = "step up"
             }
         } else fastFor = 0.0
+        val r = renders.sorted()
+        val rP90 = if (r.isEmpty()) -1.0 else r[max(0, ceil(0.9 * r.size).toInt() - 1)]
         val stats = WindowStats(windowStartMs, elapsed, frames, if (elapsed > 0) frames / elapsed else 0.0,
-            pct(0.5), p90, sorted.lastOrNull() ?: 0.0, share, before, powerSave, decision, quality)
+            pct(0.5), p90, sorted.lastOrNull() ?: 0.0, share, before, powerSave, decision, quality, external, rP90)
         history.addLast(stats)
         while (history.size > 100) history.removeFirst()
-        works.clear(); slow = 0; elapsed = 0.0; windowStartMs = nowMs; first = false
+        works.clear(); renders.clear(); slow = 0; external = 0; elapsed = 0.0; windowStartMs = nowMs; first = false
         return stats
     }
 
     /** Forget the current window (e.g. after the sky was paused), keeping the chosen level. */
     fun resetWindow() {
-        works.clear(); slow = 0; elapsed = 0.0; windowStartMs = -1L
+        works.clear(); renders.clear(); slow = 0; external = 0; elapsed = 0.0; windowStartMs = -1L
     }
 }
