@@ -73,7 +73,7 @@ fun HomeScreen(
     // 0.1.6-dev Stage 2c: everything shown is worked out in HomeModel, built off the main thread
     // after the first frame (the clock ticking or new phone data no longer rebuilds the forecast
     // inside the frames that draw the sky). The screen redraws only when what it shows changes.
-    val model by rememberBackgroundBuild(key = inputs, same = { a, b -> a.copy(wallMs = 0) == b.copy(wallMs = 0) }) { k, prev ->
+    val model by rememberBackgroundBuild<HomeInputs, HomeModel>(key = inputs, same = { a, b -> a.copy(wallMs = 0) == b.copy(wallMs = 0) }) { k, prev ->
         val t0 = System.nanoTime()
         HomeModel.build(k, prev).also { m ->
             if (BuildConfig.DEBUG) debugLog("BUILD home ms=${(System.nanoTime() - t0) / 1_000_000} thread=${Thread.currentThread().name} changed=${m !== prev}")
