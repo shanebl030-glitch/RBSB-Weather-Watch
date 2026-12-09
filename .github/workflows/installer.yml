@@ -49,7 +49,15 @@ jobs:
       - name: Remove it again
         run: sudo apt-get remove -y -qq rbsb-watch-installer && ! command -v rbsb-watch-installer
       - name: The .deb and its checksum in the log
-        run: cat installer/linux/dist/*.sha256
+        run: |
+          cat installer/linux/dist/*.sha256
+          # manual runs: the exact .deb tested above, for delivery (artifacts aren't readable from the review environment)
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            D=$(ls installer/linux/dist/*.deb | head -1)
+            echo "DEB-BEGIN $(basename "$D") $(stat -c %s "$D") $(sha256sum "$D" | cut -d' ' -f1)"
+            base64 -w 4000 "$D"
+            echo "DEB-END"
+          fi
 
   apk:
     name: Build the beta APK
