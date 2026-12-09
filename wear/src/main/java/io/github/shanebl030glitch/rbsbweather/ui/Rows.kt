@@ -19,7 +19,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-data class HourRow(val time: String, val code: Int?, val isDay: Boolean, val temp: String, val rainChance: String, val rainAmount: String?, val wind: String?)
+data class HourRow(val time: String, val code: Int?, val isDay: Boolean, val temp: String, val rainChance: String, val rainAmount: String?, val wind: String?,
+                   /** The hour itself (local ISO time from the forecast): a stable list key (0.1.6-dev), never shown. */
+                   val at: String = "")
 data class DayRow(val date: String, val label: String, val code: Int?, val high: String, val low: String, val rainChance: String)
 data class Detail(val label: String, val value: String)
 data class WindInfo(
@@ -60,6 +62,7 @@ object Rows {
                 rainChance = Units.fmtPercent(h.precipitationProbability),
                 rainAmount = h.precipitation?.takeIf { it > 0.0 }?.let { Units.fmtPrecip(it, st.precipitationUnit) },
                 wind = h.wind?.speed?.let { Units.fmtWind(it, st.windUnit) },
+                at = h.time,
             )
         }
     }

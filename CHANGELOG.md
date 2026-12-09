@@ -44,6 +44,18 @@ Approved by Shane on 9 Dec 2026 (A38). Version code 1_000_106. Nothing in this s
   - nothing is rebuilt when nothing that matters changed.
 - **Debug logs:** `BUILD home` (time and thread) and `COMPOSE home`. `sky-idle.sh` counts both.
 
+### Stage 2d: one list item per row
+
+- **Cause (Stage 0):** each first-screen section (Now, Hourly, Daily …) was one list item, so scrolling into a section built all its rows in one frame on the main thread.
+- **Now** every title, row, card and gap is its own list item (`HomeItems.kt`):
+  - **stable keys**: hours by their own time, days by date, warnings by id, sections by name;
+  - **content types**, so the list builds rows ahead of time between frames and reuses the building blocks of rows that scrolled away.
+- Each item draws exactly what its row drew inside its section before. **`HomeItemsPictureTest`** draws 0.1.5's section code and the new items for 7 samples (fresh, 5 hours old, warnings, thunder, largest, minimal, northern snow) on a round 432 px screen and requires **every pixel to match**.
+- The Hours screen's rows have stable keys too (`HourRow.at`, the hour's own time, which is never shown).
+- The debug `scrollTo` and the warnings chip go to the section's title, as before.
+- **Visible difference to review:** the scroll position indicator now counts rows instead of whole sections, so its thumb size and position differ from 0.1.5 below the sky. Nothing in the list itself moves or looks different.
+- **Tests:** `HomeItemsTest` checks every sample at five ages: keys unique, sections in order, the rows equal to the model's, icon rows typed for the icon clock.
+
 Created By Shane BlackbuRn
 
 ## Installer 1.0.2 and diagnostic utility 1.1 (Stage 1; branch `claude/watch-0.1.6`, not merged)

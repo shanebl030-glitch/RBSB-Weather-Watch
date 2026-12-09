@@ -97,7 +97,10 @@ fun HoursScreen(s: Snapshot, st: SyncSettings, now: () -> Long) {
         item { SectionTitle("Hourly") }
         note?.let { item { Text(it, style = Type.Caption, textAlign = TextAlign.Center) } }
         if (rows.isEmpty()) item { Text("No forecast hours left", style = Type.Body) }
-        rows.forEach { r -> item { HourRowView(r, st.animations) } }
+        // 0.1.6-dev Stage 2d: each hour keyed by its own time, so rows keep their place and
+        // building blocks as the list moves (ScalingLazyColumn offers keys but no content types)
+        val seen = HashSet<String>()
+        rows.forEachIndexed { i, r -> val key = "hour:${r.at.ifEmpty { r.time }}"; item(key = if (seen.add(key)) key else "$key#$i") { HourRowView(r, st.animations) } }
     }
 }
 

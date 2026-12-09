@@ -387,3 +387,21 @@ Stage 2c:
 Nothing visible changes, so the user guide needs no update for this sub-stage.
 
 Created By Shane BlackbuRn
+
+## 9 Dec 2026: Stage 2c results; Stage 2d (one list item per row)
+
+Stage 2c passed:
+- CI: 218/218, including `HomeModelTest`, whose content equals 0.1.5 at every tick over 6 hours;
+- 5 emulators and real adb;
+- idle sky: 8 first-screen builds per 2 minutes, all off the main thread; recompositions 4 per 2 minutes, down from 8.
+
+Recorded in handover v1.17, document 35 §2.2.
+
+Stage 2d:
+- each Home row is its own list item, with keys and content types;
+- a pixel test against 0.1.5's section code for 7 samples;
+- the Hours screen has stable keys.
+
+One visible difference is flagged for Shane: the scroll indicator now counts rows. Nothing else on screen changes, so the user guide needs no update.
+
+Created By Shane BlackbuRn
