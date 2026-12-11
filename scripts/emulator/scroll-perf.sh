@@ -142,6 +142,24 @@ for l in open(os.path.join(out, "framestats-touch.txt")):
 rows = list(frames.values())
 def pct(a, q): a = sorted(a); return a[min(len(a) - 1, int(len(a) * q))] if a else float("nan")
 comp = sum("COMPOSE home" in l for l in open(os.path.join(out, "input-touch.log")))
+# 0.1.7-dev: the three slowest frames of the touch phase, by stage (ms), and when (s from the first)
+full, hdr = {}, None
+for l in open(os.path.join(out, "framestats-touch.txt")):
+    l = l.strip().rstrip(",")
+    if l.startswith("Flags,"): hdr = l.split(","); continue
+    if hdr and l and l[0].isdigit():
+        d = dict(zip(hdr, l.split(",")))
+        try:
+            if int(d["Flags"]) == 0: full[d["IntendedVsync"]] = {k: int(v) for k, v in d.items() if v.lstrip("-").isdigit()}
+        except (KeyError, ValueError): pass
+if full:
+    t0 = min(int(k) for k in full)
+    def st(r, a, b): return (r[b] - r[a]) / 1e6 if r.get(a, 0) > 0 and r.get(b, 0) > 0 else -1
+    worst = sorted(full.values(), key=lambda r: st(r, "HandleInputStart", "SyncQueued"), reverse=True)[:3]
+    for r in worst:
+        print(f"PERF {label} touch.slow_frame at={(r['IntendedVsync'] - t0) / 1e9:.1f}s ui={st(r,'HandleInputStart','SyncQueued'):.1f} "
+              f"start_delay={st(r,'IntendedVsync','HandleInputStart'):.1f} input={st(r,'HandleInputStart','AnimationStart'):.1f} "
+              f"animation={st(r,'AnimationStart','PerformTraversalsStart'):.1f} layout={st(r,'PerformTraversalsStart','DrawStart'):.1f} draw={st(r,'DrawStart','SyncQueued'):.1f}")
 print(f"PERF {label} touch.ui_thread_ms frames={len(rows)} p50={pct(rows,.5):.1f} p90={pct(rows,.9):.1f} p99={pct(rows,.99):.1f} max={max(rows) if rows else float('nan'):.1f} over16={sum(r > 16 for r in rows)} over33={sum(r > 33 for r in rows)} home_recompositions={comp}")
 PY
 

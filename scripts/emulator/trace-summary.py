@@ -30,3 +30,12 @@ for r in rows:
 bg = q(f"""select count(*) as n, sum(s.dur) as total from slice s join thread_track t on s.track_id = t.id join thread using(utid)
     join process using(upid) where process.name like '{pkg}%' and t.utid != {utid} and s.name glob 'Build.*'""")
 if bg and bg[0].n: print(f"PERF {label} trace.builds_off_main n={bg[0].n} total={bg[0].total/1e6:.0f}ms")
+# 0.1.7-dev: the three longest main-thread frames, with what took the time inside each (sections over
+# 2 ms, three levels down) and when they happened (seconds into the trace)
+t0 = q("select min(ts) as t from slice")[0].t
+worst = q(f"""select s.id, s.ts, s.dur from slice s join thread_track t on s.track_id = t.id
+    where t.utid = {utid} and s.name like 'Choreographer#doFrame%' and s.depth = 0 order by s.dur desc limit 3""")
+for w in worst:
+    parts = q(f"""select d.name, d.depth, d.dur from descendant_slice({w.id}) d where d.dur > 2e6 and d.depth <= 4 order by d.ts""")
+    inner = "; ".join(f"{'.' * (p.depth)}{p.name[:40]} {p.dur/1e6:.0f}" for p in parts[:14])
+    print(f"PERF {label} trace.long_frame at={(w.ts - t0)/1e9:.1f}s ms={w.dur/1e6:.0f} :: {inner}")
