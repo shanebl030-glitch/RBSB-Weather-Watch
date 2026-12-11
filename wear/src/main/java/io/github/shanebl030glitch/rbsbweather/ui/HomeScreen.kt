@@ -89,12 +89,15 @@ fun HomeScreen(
     // Performance, 5 Dec 2026: while the list moves (finger or bezel), the sky and the icons hold
     // still and carry on from the same moment when it stops, so all the watch's time goes to the
     // scrolling. At rest they look and move exactly as before.
-    val scrolling = listState.isScrollInProgress
+    // 0.1.7-dev Stage B: "is the list moving" is read only by the sky (inside its item) and by the
+    // icon clock, never here. Read here, every start and stop of a scroll recomposed this whole
+    // screen and every visible row: on Shane's watch about 110 ms going in and 105 ms coming out,
+    // twice per bezel notch. What's shown and when the sky and icons pause are unchanged.
     // 0.1.6-dev Stage 2b: the icon clock runs only while a section with animated icons is on
     // screen (it ran 12 times a second behind the sky before, waking the watch for nothing). The
     // icons look and move exactly as before whenever they can be seen.
     val iconsShown by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.contentType in ICON_ITEM_TYPES } } }
-    val iconClock = rememberIconClock(running = animate && !scrolling && iconsShown)
+    val iconClock = rememberIconClock(running = { animate && !listState.isScrollInProgress && iconsShown })
 
     CompositionLocalProvider(LocalIconClock provides iconClock) {
     Scaffold(
@@ -108,7 +111,9 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item(key = "sky", contentType = "sky") {
-                SkyHero(cond, lines, active = skyShown && !scrolling, animate = animate, sampleLine = sampleLine,
+                // Stage B: read here, a scroll starting or stopping recomposes only the sky
+                val skyActive by remember { derivedStateOf { skyShown && !listState.isScrollInProgress } }
+                SkyHero(cond, lines, active = skyActive, animate = animate, sampleLine = sampleLine,
                     onWarnings = {
                         if (warnings.size == 1) onOpen("warning/${android.net.Uri.encode(warnings[0].id)}")
                         else scope.launch { listState.animateScrollToItem(indexOf("warnings")) }

@@ -72,7 +72,10 @@ fun DetailList(tag: String, icons: Boolean = false, content: ScalingLazyListScop
     val side = Round.side()
     // one clock for the screen's animated icons, holding still while the list moves (performance, 5 Dec 2026)
     // 0.1.6-dev Stage 2b: only on screens with animated icons ([icons]); the Moon and warning screens have none.
-    val iconClock = rememberIconClock(running = icons && !state.isScrollInProgress)
+    // 0.1.7-dev Stage B: "is the list moving" is read only by the clock, so a scroll starting or
+    // stopping no longer recomposes this screen and its rows (same timing for the icons).
+    val iconClock = rememberIconClock(running = { icons && !state.isScrollInProgress })
+    if (io.github.shanebl030glitch.rbsbweather.BuildConfig.DEBUG) androidx.compose.runtime.SideEffect { debugLog("COMPOSE list $tag") }
     androidx.compose.runtime.CompositionLocalProvider(io.github.shanebl030glitch.rbsbweather.scene.LocalIconClock provides iconClock) {
     Scaffold(
         timeText = { TimeText(modifier = Modifier.scrollAway(state)) },

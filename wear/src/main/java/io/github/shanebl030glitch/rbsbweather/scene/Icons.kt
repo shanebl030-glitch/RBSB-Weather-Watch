@@ -18,6 +18,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -173,22 +179,45 @@ fun rememberIconClock(running: Boolean): State<Float> {
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        // 0.1.6-dev Stage 2b: only while the app is in front. Before, the clock kept waking the
-        // watch 12 times a second in the background and with the screen off. It carries on from
-        // the same moment when the app comes back, so the icons look the same.
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            iconClockLog("run")
-            try {
-                val base = t.floatValue
-                val start = withFrameNanos { it }
-                while (true) {
-                    delay(ICON_TICK_MS)
-                    withFrameNanos { now -> t.floatValue = base + (now - start) / 1e9f }
-                }
-            } finally { iconClockLog("stop") }
+        runIconClock(t, lifecycle)
+    }
+    return t
+}
+
+/**
+ * The same clock, told whether to run by [running], a function of state that's read here only
+ * (0.1.7-dev Stage B). A screen that passes `{ !list.isScrollInProgress && ... }` is no longer
+ * recomposed itself each time its list starts or stops moving: on the watch that redrew every
+ * visible row, twice per bezel notch. The clock starts and stops exactly as with the Boolean form.
+ */
+@Composable
+fun rememberIconClock(running: () -> Boolean): State<Float> {
+    val t = remember { mutableFloatStateOf(0f) }
+    val lifecycle = LocalLifecycleOwner.current
+    val runningNow by rememberUpdatedState(running)
+    LaunchedEffect(lifecycle) {
+        snapshotFlow { runningNow() }.distinctUntilChanged().collectLatest { run ->
+            if (run) runIconClock(t, lifecycle)
         }
     }
     return t
+}
+
+private suspend fun runIconClock(t: MutableFloatState, lifecycle: androidx.lifecycle.LifecycleOwner) {
+    // 0.1.6-dev Stage 2b: only while the app is in front. Before, the clock kept waking the
+    // watch 12 times a second in the background and with the screen off. It carries on from
+    // the same moment when the app comes back, so the icons look the same.
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        iconClockLog("run")
+        try {
+            val base = t.floatValue
+            val start = withFrameNanos { it }
+            while (true) {
+                delay(ICON_TICK_MS)
+                withFrameNanos { now -> t.floatValue = base + (now - start) / 1e9f }
+            }
+        } finally { iconClockLog("stop") }
+    }
 }
 
 /** Debug builds: when an icon clock starts and stops (Stage 2a timer log). */
