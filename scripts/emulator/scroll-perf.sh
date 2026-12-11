@@ -152,12 +152,30 @@ PY
 # which logs no glides).
 bezel_phase() {   # name, then the shell commands that turn the bezel
   local name="$1"; shift
-  adb logcat -c; "$@"; sleep 2
-  adb logcat -d -s RBSBInput:I | tr -d '\r' > "$OUT/input-$name.log"
-  python3 - "$OUT/input-$name.log" "$LABEL" "$name" <<'PY'
+  adb logcat -c; adb shell dumpsys gfxinfo $PKG reset > /dev/null; rm -f "$OUT/stop-$name"
+  # 0.1.7-dev: the app's main-thread time per frame during the phase (framestats every second)
+  ( while [ ! -f "$OUT/stop-$name" ]; do adb shell dumpsys gfxinfo $PKG framestats; sleep 1; done | tr -d '\r' > "$OUT/framestats-$name.txt" ) &
+  local FS=$!
+  "$@"; sleep 2; touch "$OUT/stop-$name"; wait $FS 2>/dev/null
+  adb logcat -d -v epoch -s RBSBInput:I | tr -d '\r' > "$OUT/input-$name.log"
+  python3 - "$OUT/input-$name.log" "$LABEL" "$name" "$OUT/framestats-$name.txt" <<'PY'
 import sys, re
-f, label, name = sys.argv[1:4]
+f, label, name, fsf = sys.argv[1:5]
 L = open(f).read().splitlines()
+frames, hdr = {}, None
+for l in open(fsf):
+    l = l.strip().rstrip(",")
+    if l.startswith("Flags,"): hdr = l.split(","); continue
+    if hdr and l and l[0].isdigit():
+        d = dict(zip(hdr, l.split(",")))
+        try:
+            if int(d["Flags"]) != 0: continue
+            ui = (int(d["SyncQueued"]) - int(d["HandleInputStart"])) / 1e6
+            if 0 <= ui < 5000: frames[d["IntendedVsync"]] = ui
+        except (KeyError, ValueError): pass
+ui = list(frames.values())
+wt = [float(l.split()[0]) for l in L if "ROTARY window" in l and re.match(r"^\s*\d+\.\d+", l)]
+gaps = [(b - a) * 1000 for a, b in zip(wt, wt[1:])]
 win = sum("ROTARY window" in l for l in L); rec = sum(("ROTARY compose" in l) or ("ROTARY activity" in l) for l in L)
 g = [l for l in L if "ROTARY scrolled" in l]
 num = lambda k: [float(m.group(1)) for m in (re.search(k + r"=(-?[0-9.E]+)", l) for l in g) if m]
@@ -176,11 +194,13 @@ print(f"PERF {label} bezel.{name} delivered={win} received={rec} glides={len(g)}
       + (f" total_ms_p50={pct(ms,.5):.0f} total_ms_max={max(ms):.0f}" if ms else "")
       + (f" after_last_p50={pct(al,.5):.0f} after_last_p95={pct(al,.95):.0f} after_last_max={max(al):.0f}" if al else "")
       + f" glide_fps={fps:.1f} px_per_frame={pxf:.0f} sessions_per_notch={len(g) / max(rec, 1):.2f} recompositions_per_notch={comp / max(rec, 1):.2f}"
-      + (f" frame_px_p95={pct(steps,.95):.0f} frame_px_max={max(steps):.0f}" if steps else ""))
+      + (f" frame_px_p95={pct(steps,.95):.0f} frame_px_max={max(steps):.0f}" if steps else "")
+      + (f" notch_gap_ms_p50={pct(gaps,.5):.0f}" if gaps else "")
+      + (f" ui_ms_p50={pct(ui,.5):.1f} ui_ms_p90={pct(ui,.9):.1f} ui_ms_max={max(ui):.1f} ui_over16={sum(x > 16 for x in ui)}" if ui else ""))
 PY
 }
 slow() { for _ in $(seq 1 10); do rot "$1"; sleep 1.2; done; }
-steady() { for _ in $(seq 1 12); do rot "$1"; sleep 0.15; done; }   # ~4 a second with adb's own delay (0.1.7-dev)
+steady() { for _ in $(seq 1 12); do rot "$1"; sleep 0.25; done; }   # about Shane's steady turning (0.1.7-dev; gaps measured below)
 fast() { for _ in $(seq 1 10); do rot "$1"; sleep 0.08; done; }
 for _ in 1 2 3; do swipe_down; done; sleep 2
 bezel_phase home-slow eval 'slow -1; slow 1'
