@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             val factor = ViewConfigurationCompat.getScaledVerticalScrollFactor(ViewConfiguration.get(this), this)
-            RotaryInput.send(-event.getAxisValue(MotionEvent.AXIS_SCROLL) * factor)
+            RotaryInput.send(-event.getAxisValue(MotionEvent.AXIS_SCROLL) * factor, event.eventTime)   // 0.1.7: and when the bezel made it
             return true
         }
         return super.onGenericMotionEvent(event)

@@ -9,17 +9,25 @@ package io.github.shanebl030glitch.rbsbweather.sky
 
 import kotlinx.coroutines.channels.Channel
 
+/**
+ * One bezel notch: its distance in pixels (positive = clockwise / down) and when the bezel made it,
+ * on Android's uptime clock in ms (0.1.7-dev Stage C: the glide measures the turning speed from these
+ * times, not from when the app received the notch; a busy app receives them in clumps).
+ */
+data class RotaryNotch(val px: Float, val eventMs: Long)
+
 object RotaryInput {
-    private val targets = ArrayList<Channel<Float>>()
+    private val targets = ArrayList<Channel<RotaryNotch>>()
     /** Clicks that arrived while no list was ready (opening, closing): given to the next list. */
-    private val waiting = ArrayDeque<Float>()
+    private val waiting = ArrayDeque<RotaryNotch>()
 
     /** A rotary event from the activity's fallback, in pixels (positive = clockwise / down). */
-    fun send(pixels: Float) {
+    fun send(pixels: Float, eventMs: Long = -1L) {
         try { android.util.Log.i("RBSBInput", "ROTARY activity $pixels px") } catch (e: Throwable) { }
+        val n = RotaryNotch(pixels, eventMs)
         synchronized(this) {
             val t = targets.lastOrNull()
-            if (t != null) t.trySend(pixels) else if (waiting.size < MAX_WAITING) waiting.addLast(pixels)
+            if (t != null) t.trySend(n) else if (waiting.size < MAX_WAITING) waiting.addLast(n)
         }
     }
 
@@ -27,7 +35,7 @@ object RotaryInput {
      * [to] receives the fallback events from now on, until the returned function is called (when its
      * list leaves the screen); then the list opened before it receives them again.
      */
-    fun register(to: Channel<Float>): () -> Unit {
+    fun register(to: Channel<RotaryNotch>): () -> Unit {
         synchronized(this) {
             targets.add(to)
             while (waiting.isNotEmpty()) to.trySend(waiting.removeFirst())

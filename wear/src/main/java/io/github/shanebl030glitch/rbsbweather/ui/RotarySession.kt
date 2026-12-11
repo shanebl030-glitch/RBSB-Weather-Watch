@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.withFrameNanos
 import io.github.shanebl030glitch.rbsbweather.BuildConfig
 import io.github.shanebl030glitch.rbsbweather.Perf
+import io.github.shanebl030glitch.rbsbweather.sky.RotaryNotch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,13 +28,13 @@ private var sessionCount = 0
 /** What a bezel session did (for its log line and the tests). */
 class RotarySessionStats {
     var notches = 0; var asked = 0f; var moved = 0f; var dropped = 0f
-    var frames = 0; var movingMs = 0L; var heldMs = 0L
+    var frames = 0; var movingMs = 0L; var spanMs = 0L; var heldMs = 0L
     var firstMoveMs = -1L; var afterLastMs = 0L
     var boundary = false; var takenOver = false
 }
 
 /**
- * Takes bezel notches (pixels, positive = down) from [notches] and scrolls [state] with them, for as
+ * Takes bezel notches (pixels, positive = down, and when the bezel made them) from [notches] and scrolls [state] with them, for as
  * long as the calling coroutine runs. Each session:
  *  - opens on a notch and scrolls with UserInput priority (as a finger does);
  *  - glides every frame (RotaryGlide), taking in new notches as they come;
@@ -46,7 +47,7 @@ class RotarySessionStats {
  */
 internal suspend fun runRotarySessions(
     state: ScrollableState,
-    notches: ReceiveChannel<Float>,
+    notches: ReceiveChannel<RotaryNotch>,
     holdMs: Long = ROTARY_SESSION_HOLD_MS,
     onSession: (RotarySessionStats) -> Unit = {},
 ) {
@@ -54,9 +55,10 @@ internal suspend fun runRotarySessions(
         val first = notches.receive()                                // wait for a turn
         val glide = RotaryGlide()
         val st = RotarySessionStats()
-        glide.add(first); st.notches = 1; st.asked = first
+        glide.add(first.px, first.eventMs); st.notches = 1; st.asked = first.px
         val t0 = System.nanoTime()
         var lastEvent = t0; var lastFrame = 0L; var motionEnd = t0
+        var segStart = t0; var moving = 0L; var inMotion = true          // time actually moving (not waiting)
         val cookie = ++sessionCount
         Perf.asyncBegin("Rotary.glide", cookie)
         try {
@@ -65,7 +67,7 @@ internal suspend fun runRotarySessions(
                     while (!glide.done) {
                         while (true) {
                             val more = notches.tryReceive().getOrNull() ?: break
-                            glide.add(more); st.notches++; st.asked += more; lastEvent = System.nanoTime()
+                            glide.add(more.px, more.eventMs); st.notches++; st.asked += more.px; lastEvent = System.nanoTime()
                         }
                         withFrameNanos { now ->
                             val dt = if (lastFrame == 0L) RotaryGlide.FIRST_FRAME_MS else (now - lastFrame) / 1e6
@@ -80,33 +82,38 @@ internal suspend fun runRotarySessions(
                             Perf.counter("rotary.remainingPx", glide.remaining.toLong())
                         }
                     }
-                    motionEnd = System.nanoTime()
+                    motionEnd = System.nanoTime(); moving += motionEnd - segStart; inMotion = false
                     if (st.boundary) break                               // an end of the list: nothing left to wait for
                     // Stage A: settled; the next notch, if it comes soon, carries on in this session
                     val next = withTimeoutOrNull(holdMs) { notches.receive() } ?: break
-                    glide.add(next); st.notches++; st.asked += next; lastEvent = System.nanoTime()
+                    glide.add(next.px, next.eventMs); st.notches++; st.asked += next.px; lastEvent = System.nanoTime()
                     lastFrame = 0L                                       // no frames while waiting: start afresh
+                    segStart = System.nanoTime(); inMotion = true
                 }
             }
         } catch (e: CancellationException) {
             if (!currentCoroutineContext().isActive) throw e             // the screen itself is going away
             st.takenOver = true                                          // a finger took over the list
-            motionEnd = System.nanoTime()
+            if (inMotion) { motionEnd = System.nanoTime(); moving += motionEnd - segStart }
         }
         val tEnd = System.nanoTime()
         Perf.asyncEnd("Rotary.glide", cookie)
         Perf.counter("rotary.remainingPx", 0)
         st.dropped = glide.dropped + if (st.takenOver) glide.remaining else 0f
-        st.movingMs = (motionEnd - t0) / 1_000_000
+        st.movingMs = moving / 1_000_000
+        st.spanMs = (motionEnd - t0) / 1_000_000
         st.heldMs = (tEnd - motionEnd) / 1_000_000
         st.afterLastMs = (motionEnd - lastEvent) / 1_000_000
         onSession(st)
         if (BuildConfig.DEBUG) {
             try {
-                // ms: the moving time (0.1.6 logged the whole glide, which then always ended with the
-                // motion); held: the wait for a next notch after it (Stage A).
+                // ms: the time the list was moving (as 0.1.6's glide time; the waits between notches
+                // inside a session are left out), span: from the first notch to the end of the
+                // movement, held: the wait for a next notch after it (Stage A); tau and gap: the
+                // smoothing and the turning speed at the end (Stage C).
                 android.util.Log.i("RBSBInput", "ROTARY scrolled asked=${st.asked} moved=${st.moved} frames=${st.frames} ms=${st.movingMs}" +
-                    " events=${st.notches} firstMs=${st.firstMoveMs} afterLastMs=${st.afterLastMs} held=${st.heldMs}" +
+                    " events=${st.notches} firstMs=${st.firstMoveMs} afterLastMs=${st.afterLastMs} span=${st.spanMs} held=${st.heldMs}" +
+                    " tau=${"%.0f".format(glide.tauMs)} gap=${glide.gapMs?.let { "%.0f".format(it) } ?: "-"}" +
                     if (st.takenOver) " takenOver=touch dropped=${st.dropped}" else "")
                 if (st.boundary) android.util.Log.i("RBSBInput", "ROTARY boundary dropped=${glide.dropped} (the list was at its ${if (glide.dropped > 0) "bottom" else "top"})")
             } catch (e: Throwable) { }

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import io.github.shanebl030glitch.rbsbweather.scene.rememberIconClock
+import io.github.shanebl030glitch.rbsbweather.sky.RotaryNotch
 import kotlinx.coroutines.channels.Channel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,7 +40,7 @@ import org.robolectric.annotation.Config
 class ScrollStartStopTest {
     @get:Rule val rule = createComposeRule()
 
-    private val notches = Channel<Float>(Channel.UNLIMITED)
+    private val notches = Channel<RotaryNotch>(Channel.UNLIMITED)
     private var screenCompositions = 0
     private lateinit var list: LazyListState
     private lateinit var clock: State<Float>
@@ -54,7 +55,7 @@ class ScrollStartStopTest {
         }
     }
 
-    private fun notch(px: Float) = notches.trySend(px)
+    private fun notch(px: Float) = notches.trySend(RotaryNotch(px, rule.mainClock.currentTime))
 
     @Composable
     private fun Screen(readHere: Boolean) {

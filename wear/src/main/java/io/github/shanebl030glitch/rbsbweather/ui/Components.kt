@@ -47,6 +47,7 @@ import io.github.shanebl030glitch.rbsbweather.Perf
 import io.github.shanebl030glitch.rbsbweather.scene.AnimatedWeatherIcon
 import io.github.shanebl030glitch.rbsbweather.scene.MoonRender
 import io.github.shanebl030glitch.rbsbweather.sky.RotaryInput
+import io.github.shanebl030glitch.rbsbweather.sky.RotaryNotch
 import kotlinx.coroutines.channels.Channel
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -74,7 +75,7 @@ import kotlin.math.sin
 @Composable
 fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modifier {
     val focus = remember { FocusRequester() }
-    val pending = remember { Channel<Float>(Channel.UNLIMITED) }
+    val pending = remember { Channel<RotaryNotch>(Channel.UNLIMITED) }
     DisposableEffect(active) {
         val unregister = if (active) RotaryInput.register(pending) else null
         onDispose { unregister?.invoke() }
@@ -85,7 +86,7 @@ fun Modifier.rotaryScroll(state: ScrollableState, active: Boolean = true): Modif
         runRotarySessions(state, pending)
     }
     return this
-        .onRotaryScrollEvent { e -> RotaryInput.seen(e.verticalScrollPixels); pending.trySend(e.verticalScrollPixels); true }
+        .onRotaryScrollEvent { e -> RotaryInput.seen(e.verticalScrollPixels); pending.trySend(RotaryNotch(e.verticalScrollPixels, e.uptimeMillis)); true }
         .focusRequester(focus)
         .focusable()
 }
