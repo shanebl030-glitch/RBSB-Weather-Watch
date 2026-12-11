@@ -114,6 +114,37 @@ al = [int(m.group(1)) for m in (re.search(r"afterLastMs=(\d+)", l) for l in g) i
 if ms: print(f"PERF {label} bezel.glides n={len(ms)} total_ms_p50={pct(ms,.5)} total_ms_max={max(ms)}" + (f" after_last_p50={pct(al,.5)} after_last_max={max(al)}" if al else ""))
 PY
 
+# 2a. touch on its own (0.1.7-dev, A39: touch scrolling must not regress): 8 swipes up and 8 down
+# from the top, with framestats read every second; the app's main-thread time per frame, frames
+# drawn, janky frames, and how often the first screen was recomposed (debug and perfcheck logs).
+for _ in 1 2 3; do swipe_down; done; sleep 3
+adb logcat -c; adb shell dumpsys gfxinfo $PKG reset > /dev/null
+( for _ in $(seq 1 14); do adb shell dumpsys gfxinfo $PKG framestats; sleep 1; done | tr -d '\r' > "$OUT/framestats-touch.txt" ) &
+for _ in $(seq 1 8); do swipe_up; sleep 0.4; done
+for _ in $(seq 1 8); do swipe_down; sleep 0.4; done
+sleep 2; wait
+gfx touch
+adb logcat -d -s RBSBInput:I | tr -d '\r' > "$OUT/input-touch.log"
+python3 - "$OUT" "$LABEL" <<'PY'
+import sys, os
+out, label = sys.argv[1], sys.argv[2]
+frames, hdr = {}, None
+for l in open(os.path.join(out, "framestats-touch.txt")):
+    l = l.strip().rstrip(",")
+    if l.startswith("Flags,"): hdr = l.split(","); continue
+    if hdr and l and l[0].isdigit():
+        d = dict(zip(hdr, l.split(",")))
+        try:
+            if int(d["Flags"]) != 0: continue
+            ui = (int(d["SyncQueued"]) - int(d["HandleInputStart"])) / 1e6
+            if 0 <= ui < 5000: frames[d["IntendedVsync"]] = ui
+        except (KeyError, ValueError): pass
+rows = list(frames.values())
+def pct(a, q): a = sorted(a); return a[min(len(a) - 1, int(len(a) * q))] if a else float("nan")
+comp = sum("COMPOSE home" in l for l in open(os.path.join(out, "input-touch.log")))
+print(f"PERF {label} touch.ui_thread_ms frames={len(rows)} p50={pct(rows,.5):.1f} p90={pct(rows,.9):.1f} p99={pct(rows,.99):.1f} max={max(rows) if rows else float('nan'):.1f} over16={sum(r > 16 for r in rows)} over33={sum(r > 33 for r in rows)} home_recompositions={comp}")
+PY
+
 # 2b. bezel clicks on their own (0.1.6-dev, A38 condition 4): 10 slow clicks each way, 1.2 s apart,
 # then 10 fast clicks each way; per click the glide's total time and the time after the last click
 # (debug logs). Delivered (window) and received (compose/activity) are counted too. Then the same on
@@ -132,21 +163,34 @@ g = [l for l in L if "ROTARY scrolled" in l]
 num = lambda k: [float(m.group(1)) for m in (re.search(k + r"=(-?[0-9.E]+)", l) for l in g) if m]
 ms, al, asked, moved = num(" ms"), num("afterLastMs"), num("asked"), num("moved")
 bd = sum("ROTARY boundary" in l for l in L)
+fr = num("frames")
+# 0.1.7-dev: frames drawn per second while the list glides (0.1.6 logs: frames over the whole glide;
+# 0.1.7 logs the moving time as ms and any hold after it separately), the distance per frame, and how
+# many scroll sessions and first-screen recompositions each notch caused.
+fps = (sum(fr) / (sum(ms) / 1000)) if ms and sum(ms) > 0 else float("nan")
+pxf = (sum(abs(x) for x in moved) / sum(fr)) if fr and sum(fr) > 0 else float("nan")
+comp = sum("COMPOSE home" in l for l in L) + sum("COMPOSE list" in l for l in L)
+steps = [abs(float(m.group(1))) for m in (re.search(r"ROTARY frame .*moved=(-?[0-9.E]+)", l) for l in L) if m]
 def pct(a, q): a = sorted(a); return a[min(len(a) - 1, int(len(a) * q))] if a else float("nan")
 print(f"PERF {label} bezel.{name} delivered={win} received={rec} glides={len(g)} asked={sum(abs(x) for x in asked):.0f}px moved={sum(abs(x) for x in moved):.0f}px boundary={bd}"
       + (f" total_ms_p50={pct(ms,.5):.0f} total_ms_max={max(ms):.0f}" if ms else "")
-      + (f" after_last_p50={pct(al,.5):.0f} after_last_p95={pct(al,.95):.0f} after_last_max={max(al):.0f}" if al else ""))
+      + (f" after_last_p50={pct(al,.5):.0f} after_last_p95={pct(al,.95):.0f} after_last_max={max(al):.0f}" if al else "")
+      + f" glide_fps={fps:.1f} px_per_frame={pxf:.0f} sessions_per_notch={len(g) / max(rec, 1):.2f} recompositions_per_notch={comp / max(rec, 1):.2f}"
+      + (f" frame_px_p95={pct(steps,.95):.0f} frame_px_max={max(steps):.0f}" if steps else ""))
 PY
 }
 slow() { for _ in $(seq 1 10); do rot "$1"; sleep 1.2; done; }
+steady() { for _ in $(seq 1 12); do rot "$1"; sleep 0.15; done; }   # ~4 a second with adb's own delay (0.1.7-dev)
 fast() { for _ in $(seq 1 10); do rot "$1"; sleep 0.08; done; }
 for _ in 1 2 3; do swipe_down; done; sleep 2
 bezel_phase home-slow eval 'slow -1; slow 1'
+bezel_phase home-steady eval 'steady -1; sleep 1.5; steady 1'
 bezel_phase home-fast eval 'fast -1; sleep 1.5; fast 1'
 adb logcat -c
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/io.github.shanebl030glitch.rbsbweather.MainActivity --es route hours > /dev/null; sleep 6
 p bezel.hours-screen "$(adb logcat -d -s RBSBInput:I | grep -c 'SCREEN hours') (times the Hours screen was opened; 0 means the Hours phases ran on another screen)"
 bezel_phase hours-slow eval 'slow -1; slow 1'
+bezel_phase hours-steady eval 'steady -1; sleep 1.5; steady 1'
 bezel_phase hours-fast eval 'fast -1; sleep 1.5; fast 1'
 
 # 3. memory
