@@ -5,7 +5,7 @@ name: Linux installer
 
 on:
   push:
-    branches: ["claude/watch-installer", "claude/stage-*", "claude/watch-0.1.6"]
+    branches: ["claude/watch-installer", "claude/stage-*", "claude/watch-0.1.6", "claude/watch-0.1.7"]
     paths: ["installer/**", "scripts/**", "wear/**", ".github/workflows/installer.yml"]
   workflow_dispatch:
 
