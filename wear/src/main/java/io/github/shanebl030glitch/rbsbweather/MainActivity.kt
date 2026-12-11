@@ -77,9 +77,9 @@ class MainActivity : ComponentActivity() {
         if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
     }
 
-    /** Debug builds: every rotary event that reaches the window is logged, to tell "not delivered" from "not handled". */
+    /** Debug and perfcheck builds (0.1.7: INPUT_LOGS): every rotary event that reaches the window is logged, to tell "not delivered" from "not handled". */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (BuildConfig.DEBUG && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+        if (BuildConfig.INPUT_LOGS && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             android.util.Log.i("RBSBInput", "ROTARY window action=${event.action} scroll=${event.getAxisValue(MotionEvent.AXIS_SCROLL)}")
         }
         return super.dispatchGenericMotionEvent(event)

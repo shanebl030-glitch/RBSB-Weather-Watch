@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for rbsb-watch-perf 1.1 with a simulated adb (tests/fake-adb-perf). Created By Shane BlackbuRn
+# Tests for rbsb-watch-perf 1.2 with a simulated adb (tests/fake-adb-perf). Created By Shane BlackbuRn
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; PERF="$HERE/../rbsb-watch-perf"
 PASS=0; FAIL=0
@@ -73,6 +73,25 @@ printf '%s\n' "  100.010 I RBSBInput: ROTARY window action=8 scroll=-1.0" \
 bash "$PERF" summary "$T/b" > "$T/log" 2>&1; rc=$?
 ok "summary: reads old and new glide lines" "[ $rc = 0 ] && grep -q 'list movements (glides): 2' '$T/log'"
 ok "summary: after-last-event time reported apart from glide time" "grep -q 'after the last event of a glide: 300 ms' '$T/log' && grep -q 'first movement after a glide.s first event: 16 ms' '$T/log'"
+rm -rf "$T"
+
+# 8. (1.2) a home-bezel capture of 0.1.7: the bezel section from the full log (notches, gaps, delay,
+# sessions and recompositions per notch, frames per second while gliding, frame by frame)
+T=$(mktemp -d); mkdir -p "$T/c"
+echo "label=home-bezel" > "$T/c/device.txt"
+printf '%s\n' \
+  "12-12 09:00:00.000   619   833 D InputReader: Rotary scroll(1): 1.0 (x-1.00), a=-1.000, (5:15.0) when=1000.000000" \
+  "12-12 09:00:00.020 29960 29960 I RBSBInput: ROTARY window action=8 scroll=-1.0" \
+  "12-12 09:00:00.262   619   833 D InputReader: Rotary scroll(1): 1.0 (x-1.00), a=-1.000, (5:15.0) when=1000.262000" \
+  "12-12 09:00:00.300 29960 29960 I RBSBInput: ROTARY window action=8 scroll=-1.0" \
+  "12-12 09:00:00.310 29960 29960 I RBSBInput: ROTARY frame dt=16.7 moved=16.4 rem=120 v=1.21 tau=28" \
+  "12-12 09:00:00.326 29960 29960 I RBSBInput: ROTARY frame dt=16.7 moved=29.0 rem=91 v=1.30 tau=28" \
+  "12-12 09:00:00.900 29960 29960 I RBSBInput: ROTARY scrolled asked=272.0 moved=272.0 frames=30 ms=500 events=2 firstMs=16 afterLastMs=300 span=600 held=400 tau=55 gap=262" \
+  > "$T/c/full-logcat.txt"
+bash "$PERF" summary "$T/c" > "$T/log" 2>&1; rc=$?
+ok "summary 1.2: bezel notches and gaps" "[ $rc = 0 ] && grep -q 'notches: 2 from the bezel, 2 reached the app' '$T/log' && grep -q 'median 262 ms' '$T/log'"
+ok "summary 1.2: frames per second while gliding and sessions per notch" "grep -q 'FRAMES PER SECOND WHILE GLIDING: 60.0' '$T/log' && grep -q '0.50 per notch' '$T/log'"
+ok "summary 1.2: frame by frame" "grep -q 'frame by frame (2 frames)' '$T/log'"
 rm -rf "$T"
 
 echo; echo "PERF TESTS: $PASS passed, $FAIL failed"; [ $FAIL = 0 ]

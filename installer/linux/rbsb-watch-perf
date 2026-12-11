@@ -30,7 +30,7 @@
 # Environment for CI: RBSB_AUTO=1 (does the scrolling itself), RBSB_SERIAL, RBSB_SECS, RBSB_OUT.
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.1.0"
+VERSION="1.2.0"
 LABEL="${1:-rbsb}"
 SECS="${RBSB_SECS:-20}"
 AUTO="${RBSB_AUTO:-0}"
@@ -227,6 +227,44 @@ pauses = [float(x) for l in gcs for x in re.findall(r"paused ([0-9.]+)ms", l)]
 print(f"GARBAGE COLLECTIONS: {len(gcs)} during the test" + (f", pauses total {sum(pauses):.1f} ms, longest {max(pauses):.1f} ms" if pauses else ""))
 sk = [int(x) for x in re.findall(r"Skipped (\d+) frames", lg)]
 print(f"SKIPPED-FRAMES WARNINGS: {len(sk)}" + (f" (up to {max(sk)} frames)" if sk else "") + f"; long frames reported (Davey): {lg.count('Davey')}")
+# --- the bezel (1.2.0, Watch 0.1.7-dev): from the full log, with debug or perfcheck builds of 0.1.7
+L = read("full-logcat.txt").splitlines()
+def ts(l):
+    m = re.match(r"^\d\d-\d\d (\d\d):(\d\d):(\d\d\.\d+)", l)
+    return (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) * 1000 if m else None
+hw = []
+for l in L:
+    m = re.search(r"InputReader: Rotary scroll\(\d+\): (-?[0-9.]+).*when=([0-9.]+)", l)
+    if m: hw.append((float(m.group(2)) * 1000, 1 if float(m.group(1)) > 0 else -1, ts(l)))
+win = [ts(l) for l in L if "ROTARY window" in l]
+ses = [l for l in L if "ROTARY scrolled" in l]
+frm = [l for l in L if "ROTARY frame" in l]
+comp = sum(("COMPOSE home" in l) or ("COMPOSE list" in l) for l in L)
+if hw or win or ses:
+    def num(lines, k): return [float(m.group(1)) for m in (re.search(r"\b" + k + r"=(-?[0-9.E]+)", l) for l in lines) if m]
+    n = len(hw) or len(win)
+    print("BEZEL (from the app's input log):")
+    print(f"  notches: {len(hw)} from the bezel, {len(win)} reached the app")
+    gaps = [b[0] - a[0] for a, b in zip(hw, hw[1:]) if a[1] == b[1]]
+    if gaps:
+        print(f"  gaps between notches (same way): median {pct(gaps,.5):.0f} ms; single (>400 ms) {sum(g > 400 for g in gaps)},"
+              f" steady (120-400) {sum(120 <= g <= 400 for g in gaps)}, fast (<120) {sum(g < 120 for g in gaps)}")
+    dl = [w - h[2] for h, w in zip(hw, win) if w is not None and h[2] is not None]
+    if dl: print(f"  delay from the bezel to the app: median {pct(dl,.5):.0f}  p90 {pct(dl,.9):.0f}  max {max(dl):.0f} ms")
+    if ses:
+        frames, moving = num(ses, "frames"), (num(ses, "moveMs") or num(ses, "ms"))
+        moved = num(ses, "moved")
+        print(f"  scroll sessions: {len(ses)} ({len(ses) / max(n, 1):.2f} per notch); first-screen and list recompositions: {comp} ({comp / max(n, 1):.2f} per notch)")
+        if frames and moving and sum(moving) > 0:
+            print(f"  FRAMES PER SECOND WHILE GLIDING: {sum(frames) / (sum(moving) / 1000):.1f}  ({sum(frames):.0f} frames in {sum(moving) / 1000:.1f} s of movement);"
+                  f" average {sum(abs(x) for x in moved) / max(sum(frames), 1):.0f} px per frame")
+        first = [x for x in num(ses, "firstMs") if x >= 0]
+        if first: print(f"  from a notch to the first movement: median {pct(first,.5):.0f}  max {max(first):.0f} ms")
+    if frm:
+        dt, mv = num(frm, "dt"), [abs(x) for x in num(frm, "moved")]
+        print(f"  frame by frame ({len(frm)} frames): time between frames median {pct(dt,.5):.1f}  p90 {pct(dt,.9):.1f}  max {max(dt):.1f} ms;"
+              f" movement median {pct(mv,.5):.0f}  p95 {pct(mv,.95):.0f}  max {max(mv):.0f} px")
+    print()
 # --- CPU and memory
 cpu = [float(l.split()[8]) for l in read("top.txt").splitlines() if l.split() and l.split()[0].isdigit() and len(l.split()) > 9 and re.match(r"^[0-9.]+$", l.split()[8])]
 print(f"APP CPU: average {st.mean(cpu):.0f}%, peak {max(cpu):.0f}% (100% = one core)" if cpu else "APP CPU: -")

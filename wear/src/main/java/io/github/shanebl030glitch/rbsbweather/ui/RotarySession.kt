@@ -25,6 +25,14 @@ const val ROTARY_SESSION_HOLD_MS = 400L
 /** Numbers each bezel session in the trace. */
 private var sessionCount = 0
 
+/** One frame of a glide (Stage D): time since the previous frame, distance moved, what's left. */
+private fun frameLog(dtMs: Double, used: Float, g: RotaryGlide) {
+    try {
+        android.util.Log.i("RBSBInput", "ROTARY frame dt=${"%.1f".format(dtMs)} moved=${"%.1f".format(used)} rem=${"%.0f".format(g.remaining)}" +
+            " v=${"%.2f".format(g.velocity)} tau=${"%.0f".format(g.tauMs)}")
+    } catch (e: Throwable) { }
+}
+
 /** What a bezel session did (for its log line and the tests). */
 class RotarySessionStats {
     var notches = 0; var asked = 0f; var moved = 0f; var dropped = 0f
@@ -80,6 +88,9 @@ internal suspend fun runRotarySessions(
                             st.moved += used; st.frames++
                             if (glide.applied(step, used)) st.boundary = true
                             Perf.counter("rotary.remainingPx", glide.remaining.toLong())
+                            // Stage D: every frame of the glide, so the size of each step and the time
+                            // between frames can be measured on the watch (debug and perfcheck builds)
+                            if (BuildConfig.INPUT_LOGS) frameLog(dt, used, glide)
                         }
                     }
                     motionEnd = System.nanoTime(); moving += motionEnd - segStart; inMotion = false
@@ -105,7 +116,7 @@ internal suspend fun runRotarySessions(
         st.heldMs = (tEnd - motionEnd) / 1_000_000
         st.afterLastMs = (motionEnd - lastEvent) / 1_000_000
         onSession(st)
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.INPUT_LOGS) {
             try {
                 // ms: the time the list was moving (as 0.1.6's glide time; the waits between notches
                 // inside a session are left out), span: from the first notch to the end of the

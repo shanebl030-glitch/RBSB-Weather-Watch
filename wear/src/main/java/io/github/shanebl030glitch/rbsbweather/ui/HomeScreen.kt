@@ -71,7 +71,7 @@ fun HomeScreen(
     }
     // Debug builds: each time the first screen is recomposed (Stage 2c evidence: with the clock
     // ticking every 15 s, this should now happen only when what's shown changes).
-    if (BuildConfig.DEBUG) SideEffect { debugLog("COMPOSE home") }
+    if (BuildConfig.INPUT_LOGS) SideEffect { debugLog("COMPOSE home") }
     val settings = model.built.settings
     val lines = model.lines
     val cond = model.cond

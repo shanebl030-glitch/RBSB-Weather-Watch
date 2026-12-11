@@ -127,6 +127,16 @@ jobs:
           [ "$D" -gt 0 ] && [ "$P" -gt 0 ] && [ "$R" = 0 ] || { echo "SAMPLES CHECK FAILED"; exit 1; }
           echo "SAMPLES CHECK OK"
 
+      - name: Input and frame logs in debug and perfcheck only, never in release (0.1.7-dev Stage D)
+        run: |
+          set -e
+          DD=$(ls -d "$ANDROID_HOME"/build-tools/*/dexdump | sort -V | tail -1)
+          v() { "$DD" "$1" 2>/dev/null | grep -A3 "name *: 'INPUT_LOGS'" | grep -m1 -oE "value *: *(true|false)" | grep -oE "true|false"; }
+          D=$(v wear/build/outputs/apk/debug/*.apk); P=$(v wear/build/outputs/apk/perfcheck/*.apk); R=$(v wear/build/outputs/apk/release/*.apk)
+          echo "INPUT_LOGS: debug $D, perfcheck $P, release $R"
+          [ "$D" = true ] && [ "$P" = true ] && [ "$R" = false ] || { echo "INPUT LOGS CHECK FAILED"; exit 1; }
+          echo "INPUT LOGS CHECK OK"
+
       - name: 64-bit check
         run: python3 scripts/check-64bit.py wear/build/outputs/apk/debug/*.apk wear/build/outputs/apk/release/*.apk
 
@@ -195,19 +205,19 @@ jobs:
       - name: Name the debug APK and its checksum
         run: |
           mkdir -p out
-          cp wear/build/outputs/apk/debug/*.apk out/rbsb-weather-watch_0.1.6-dev_debug.apk
-          cp wear/build/outputs/apk/perfcheck/*.apk out/rbsb-weather-watch_0.1.6-dev_perfcheck.apk
+          V=$(grep -m1 'versionName = ' wear/build.gradle.kts | cut -d'"' -f2)
+          cp wear/build/outputs/apk/debug/*.apk out/rbsb-weather-watch_${V}_debug.apk
+          cp wear/build/outputs/apk/perfcheck/*.apk out/rbsb-weather-watch_${V}_perfcheck.apk
           cd out && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
       - name: The private beta APK in the log (branch claude/stage-3-beta only; artifacts are not readable from the review environment)
-        if: github.ref_name == 'claude/stage-3-beta' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'claude/watch-anim' || github.ref_name == 'claude/watch-0.1.6'))
+        if: github.ref_name == 'claude/stage-3-beta' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'claude/watch-anim' || github.ref_name == 'claude/watch-0.1.6' || github.ref_name == 'claude/watch-0.1.7'))
         run: |
           cd out
-          echo "BETA-APK-BEGIN rbsb-weather-watch_0.1.6-dev_debug.apk $(stat -c %s rbsb-weather-watch_0.1.6-dev_debug.apk) $(sha256sum rbsb-weather-watch_0.1.6-dev_debug.apk | cut -d' ' -f1)"
-          base64 -w 4000 rbsb-weather-watch_0.1.6-dev_debug.apk
-          echo "BETA-APK-END"
-          echo "BETA-APK-BEGIN rbsb-weather-watch_0.1.6-dev_perfcheck.apk $(stat -c %s rbsb-weather-watch_0.1.6-dev_perfcheck.apk) $(sha256sum rbsb-weather-watch_0.1.6-dev_perfcheck.apk | cut -d' ' -f1)"
-          base64 -w 4000 rbsb-weather-watch_0.1.6-dev_perfcheck.apk
-          echo "BETA-APK-END"
+          for A in *_debug.apk *_perfcheck.apk; do
+            echo "BETA-APK-BEGIN $A $(stat -c %s "$A") $(sha256sum "$A" | cut -d' ' -f1)"
+            base64 -w 4000 "$A"
+            echo "BETA-APK-END"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: rbsb-weather-watch-debug-apk

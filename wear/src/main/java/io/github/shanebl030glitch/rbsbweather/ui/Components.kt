@@ -68,7 +68,7 @@ import kotlin.math.sin
  * has come for [ROTARY_SESSION_HOLD_MS]. It scrolls with the same priority as a finger (UserInput),
  * so a touch takes over at once, and a notch during a fling stops the fling and moves on from there.
  *
- * Debug builds log four layers for each session, so a missed click can be placed exactly:
+ * Debug and perfcheck builds (0.1.7 Stage D) log four layers for each session, so a missed click can be placed exactly:
  * delivered (`ROTARY window`, MainActivity), received (`ROTARY compose` / `ROTARY activity`),
  * moved (`ROTARY scrolled`), and dropped at an end of the list (`ROTARY boundary`).
  */

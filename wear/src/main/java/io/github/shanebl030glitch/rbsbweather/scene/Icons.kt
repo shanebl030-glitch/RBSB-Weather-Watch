@@ -222,7 +222,7 @@ private suspend fun runIconClock(t: MutableFloatState, lifecycle: androidx.lifec
 
 /** Debug builds: when an icon clock starts and stops (Stage 2a timer log). */
 private fun iconClockLog(what: String) {
-    if (!io.github.shanebl030glitch.rbsbweather.BuildConfig.DEBUG) return
+    if (!io.github.shanebl030glitch.rbsbweather.BuildConfig.INPUT_LOGS) return
     try { android.util.Log.i("RBSBInput", "TIMER iconClock $what") } catch (e: Throwable) { }
 }
 

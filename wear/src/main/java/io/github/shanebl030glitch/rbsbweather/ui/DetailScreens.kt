@@ -75,7 +75,7 @@ fun DetailList(tag: String, icons: Boolean = false, content: ScalingLazyListScop
     // 0.1.7-dev Stage B: "is the list moving" is read only by the clock, so a scroll starting or
     // stopping no longer recomposes this screen and its rows (same timing for the icons).
     val iconClock = rememberIconClock(running = { icons && !state.isScrollInProgress })
-    if (io.github.shanebl030glitch.rbsbweather.BuildConfig.DEBUG) androidx.compose.runtime.SideEffect { debugLog("COMPOSE list $tag") }
+    if (io.github.shanebl030glitch.rbsbweather.BuildConfig.INPUT_LOGS) androidx.compose.runtime.SideEffect { debugLog("COMPOSE list $tag") }
     androidx.compose.runtime.CompositionLocalProvider(io.github.shanebl030glitch.rbsbweather.scene.LocalIconClock provides iconClock) {
     Scaffold(
         timeText = { TimeText(modifier = Modifier.scrollAway(state)) },
