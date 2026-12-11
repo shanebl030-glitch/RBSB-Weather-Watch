@@ -105,6 +105,10 @@ In the installer's menu choose **Diagnose a connection problem** (it opens in a 
 - After installing, the installer opens RBSB-Weather Watch **the same way the watch's app list does**. Version 1.0.1 opened it with a plain request, and from then on every tap of the app's icon added another copy of the app on the watch (up to 40 were found). Those copies ran in the background, made the sky freeze and took bezel turns. Nothing else changed: checksum check, pairing and installing work exactly as before.
 - If an older installer was used before, clear the extra copies once: `adb shell am force-stop io.github.shanebl030glitch.rbsbweather.dev`, then open the app from the watch's app list.
 
+## Diagnostic utility `rbsb-watch-perf` 1.2 (12 Dec 2026)
+
+- **A bezel section in every capture's summary** (with Watch 0.1.7-dev debug or perfcheck builds): the notches the bezel made and how many reached the app, the gaps between notches (single, steady, fast), the delay from the bezel to the app, scroll sessions and screen redraws per notch, **frames per second while the list glides**, the average distance per frame, the time from a notch to the first movement, and frame-by-frame times and distances. Everything else is unchanged from 1.1.
+
 ## Diagnostic utility `rbsb-watch-perf` 1.1 (9 Dec 2026)
 
 - **Never opens the app with the plain request**: in automatic mode it uses the launcher's request; otherwise it asks you to open the app from the watch's app list.

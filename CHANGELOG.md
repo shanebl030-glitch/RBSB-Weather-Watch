@@ -4,6 +4,36 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## 0.1.7-dev (bezel scrolling; branch `claude/watch-0.1.7`, awaiting Shane's watch test, not merged)
+
+Approved by Shane on 12 Dec 2026 (A39): improvements A–D from the physical bezel analysis (handover 37; development log 38). Version code 1_000_107. Bezel only: nothing in this section changes what the app looks like, the weather, the sync, or touch scrolling (measured before and after). Android and Desktop unchanged. Report: `docs/TEST_REPORT_0.1.7-dev.md`.
+
+**Why.** Shane's Home bezel capture on his Watch6 Classic (0.1.6-dev+debug, 12 Dec 2026): all 48 notches arrived and were scrolled in full, but **while a bezel glide ran the list drew only 7.7 frames a second** (67 px per frame on average). Each notch started and ended its own scroll, and each start and end recomposed the whole first screen (about 110 ms going in, 105 ms coming out); the glide's shape then put most of each notch into the first frame.
+
+### Stage A: one scroll session per turning sequence
+- The bezel keeps its scroll open until the list has settled **and** no notch has come for 400 ms (Shane's steady turning: 120–400 ms between notches). A turning sequence starts and ends the scroll once.
+- It scrolls with a finger's priority: **a touch takes over at once**, and **a notch during a fling stops the fling and is scrolled in full**. In 0.1.6 the bezel's scroll had a lower priority: a notch during a fling (or a touch during a glide) ended the bezel loop for that screen (found in the code, not reproduced on the watch); now covered by tests.
+- The loop moved to `RotarySession.kt` (`RotarySessionTest`, 5 tests).
+- Emulator, steady turning: scroll sessions per notch 1.00 → 0.08, first-screen recompositions per notch 2.00 → 0.17.
+
+### Stage B: starting or stopping a scroll no longer redraws the screen
+- "Is the list moving" is read only by the sky (inside its own list item) and by the icon clock (`rememberIconClock(running: () -> Boolean)`), never by the first screen or a detail list itself. The sky and the icons still pause while the list moves and carry on from the same moment.
+- Emulator: first-screen recompositions per single notch 2.05 → 0.05; during 16 touch swipes 38–39 → 0–1. **Touch scrolling:** main-thread time per frame, frames drawn and janky frames unchanged (three runs).
+- `ScrollStartStopTest` (3 tests).
+
+### Stage C: adaptive smoothing
+- The glide follows the target like a spring that never bounces or overshoots: each notch **eases in** and is answered on the next frame; notches that follow each other give **one continuous movement**; **turning back** stops the list and reverses at once.
+- The smoothing follows the turning speed, measured from **the bezel's own event times** (`RotaryNotch`): 28 ms for a first or single notch; a quarter of the gap between notches, up to 55 ms, while turning steadily.
+- Unchanged: 136 px per notch, every notch in full, where the list ends, the ends of the list.
+- Shane's own 48 notches replayed (test): biggest single-frame step 81 → 60 px at 60 fps (160 → 102 px at 30 fps); frames standing still inside steady turning 21 % → 5 %.
+- Trade-off: after slow steady turning the list carries on a little longer (within 20 px about 185 ms after the last notch; fully settled about 350 ms). One constant (`ROTARY_TAU_MAX_MS`) if Shane wants it quicker.
+- `RotaryGlideTest` rewritten (10 tests).
+
+### Stage D: measuring on the optimised build
+- `INPUT_LOGS` build flag: the input and frame logs in debug **and perfcheck** builds, never in release (CI reads the flag in each APK).
+- New `ROTARY frame` log: every frame of a glide (time since the previous frame, distance, what's left, speed, smoothing).
+- `rbsb-watch-perf` 1.2.0: a bezel section in every capture's summary, including **frames per second while gliding** (3 new tests, 30/30).
+
 ## 0.1.6-dev (Stages 1–2 complete; branch `claude/watch-0.1.6`, awaiting Shane's review, not merged)
 
 Automated and emulator testing complete: `docs/TEST_REPORT_0.1.6-dev.md`. Not yet tested on the watch.

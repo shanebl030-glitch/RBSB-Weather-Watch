@@ -471,3 +471,41 @@ The perfcheck build of the same source does about 2.4× less main-thread work pe
 `docs/TEST_REPORT_0.1.6-dev.md` added. Both APKs (debug and perfcheck) are built and verified from one commit for Shane's review. No physical installation, merge or signing.
 
 Created By Shane BlackbuRn
+
+## 12 Dec 2026: 0.1.6-dev on the watch; bezel analysis; 0.1.7-dev (A39)
+
+**08:51, Shane's physical test of 0.1.6-dev.**
+- Touch scrolling is much smoother, and the look is excellent.
+- The rotating bezel still jumps notch by notch, especially when turned slowly.
+- He asked for the cause to be found (not a longer animation) and for findings before any change.
+
+**09:05, proposal.** Analysis of the glide code and a frame-by-frame simulation (handover 37).
+
+**09:14, his Home bezel capture on 0.1.6-dev+debug** (SM-R950, 15 files, ZIP SHA-256 `e83b082b…532a9`). Analysed with Perfetto's trace processor:
+- all 48 notches arrived and were scrolled in full;
+- **7.7 frames a second while gliding** (63 frames in 8.6 s of glides, 109 ms of main-thread time per frame, against 11 ms between glides);
+- each notch was its own scroll, and each start and end recomposed the first screen (37 passes of about 75 ms, 2.8 s in all);
+- steps averaged 52 ms of layout in the debug build;
+- notch gaps: median 262 ms (18 single, 20 steady, 7 fast);
+- delay from the bezel to the app: median 20 ms, maximum 242 ms.
+
+Final recommendation A–D (handover 37).
+
+**09:25, approval A39 of A–D.**
+- B only on the strict condition that touch scrolling is preserved, measured before and after.
+- Methodical stages, each tested and documented before the next.
+- Frame rate and pacing first, no disguising.
+- P1 battery deferred.
+- No merge, publication or production signing; Android and Desktop unchanged.
+
+**Development** (branch `claude/watch-0.1.7` from 0.1.6-dev 9fc8a97). Measurements were extended first: touch on its own, a steady bezel phase, sessions and recompositions per notch, and per-phase frame times and notch gaps. Each stage was then committed, tested in CI and measured on the emulator against 0.1.6 before the next:
+- **A, one session per turning sequence** (99b22e6): steady turning went from 1.00 to 0.08 sessions per notch and from 2.00 to 0.17 recompositions; touch unchanged.
+- **B, cheap start and stop** (5d5c505): single notches went from 2.05 to 0.05 recompositions; 16 touch swipes from 38–39 to 0–1. Touch timing unchanged; one long frame in one run was traced and checked across runs (emulator noise; it appeared in the 0.1.6 builds too).
+- **C, adaptive smoothing** (4f1b8e8): your own 48 notches give a biggest frame of 81 → 60 px and still frames in steady turning of 21 % → 5 %.
+- **D, perfcheck measurements** (496971f): `INPUT_LOGS` flag, the per-frame log and `rbsb-watch-perf` 1.2.0. Version 0.1.7-dev (1_000_107).
+
+CI fixes: the version code check, the beta script's APK name, and the workflows on this branch. Final: CI 265/265, installer tests 30/30, emulator measurements against 0.1.6 and debug against perfcheck. Report: `docs/TEST_REPORT_0.1.7-dev.md`.
+
+**Not installed on the watch.** Not merged, not production-signed.
+
+Created By Shane BlackbuRn

@@ -2,13 +2,14 @@
 
 Created By Shane BlackbuRn
 
-**Version 0.1.6-dev (development build, in progress).** A development build. The weather screens work, but until RBSB-Weather for Android 0.8.0 sends real weather, development builds show built-in sample weather, always labelled **SAMPLE DATA**.
+**Version 0.1.7-dev (development build, in progress).** A development build. The weather screens work, but until RBSB-Weather for Android 0.8.0 sends real weather, development builds show built-in sample weather, always labelled **SAMPLE DATA**.
 
 RBSB-Weather for Galaxy Watch is a **weather app, not a watch face**. It never replaces or changes Samsung's watch face or clock.
 
 ## Getting around
 
 - **One scroll from the sky down:** the app opens on the live animated sky. Turn the bezel or crown, or swipe up, to scroll down through Now, Hourly, Daily, Wind, Warnings, Moon and About.
+- **The bezel (0.1.7-dev):** each notch moves the list the same distance as before, but now as a smooth glide that starts gently. Turning steadily gives one continuous movement rather than a step per notch, and the list follows faster or slower turning. Turning back reverses straight away. A finger on the screen takes over at once, and turning the bezel during a swipe's fling stops the fling and carries on from there. The sky and the animated icons pause while the list moves, as before, and carry on when it stops.
 - **Details:** tap a day, a warning, "All 48 hours" or the Moon. Tap the Moon picture on the Moon screen to see it full screen.
 - **Back:** swipe right or press the watch's Back button. From the sky, this leaves the app and returns to your normal Samsung watch face.
 - **Warnings chip:** when warnings are active, a coloured chip on the sky shows how many; tap it to go to them.
