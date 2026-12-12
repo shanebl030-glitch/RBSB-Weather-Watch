@@ -205,4 +205,161 @@ Both APKs: package `io.github.shanebl030glitch.rbsbweather.dev`, signed with the
 
 On every one: screens, Back, sample tap, the on-device Moon and Data Layer tests, and the beta installer, with APK SHA-256 `b2c1eafb…b9c0`. The earlier run `48884727556` had passed every app check but failed the beta-installer step, which still looked for the 0.1.6 file name. That was fixed in ed0188f.
 
+## 9. Physical validation on Shane's Galaxy Watch6 Classic (12 Dec 2026)
+
+**Status: accepted on the watch.** Shane tested 0.1.7-dev Perfcheck on his Galaxy Watch6 Classic (SM-R950, Wear OS 6 / API 36) on 12 Dec. His verdict: "Excellent. Working perfectly." He wants no further changes to how the bezel behaves.
+
+0.1.7-dev is the new working baseline. Nothing is merged, published or production-signed.
+
+### 1. The capture
+
+| | |
+|---|---|
+| File | `20261212-195453-home-bezel.zip`, 15 files |
+| SHA-256 | `b6aaa41311c0d17e784f1a225b3d3505d3b9b4d7527671a04f94d6c30a1737fe`. It matches the value Shane gave, and the ZIP integrity test passes |
+| Tool | `rbsb-watch-perf` 1.2.0, `home-bezel`, 12 Dec 19:54:53 |
+| App | `0.1.7-dev+perfcheck`, not debuggable, 60 Hz display |
+| Conditions | Battery 74 %, thermal status 0, power saving off, animation scale 1 |
+| App copies | 1 before the test, 1 after |
+| Crashes, ANRs, skipped-frame warnings, long-frame (Davey) reports | None |
+
+**What the capture covered.** The log shows the test wasn't bezel-only on the first screen:
+- bezel on the first screen (19:55:05–14);
+- a tap opened **Hourly**, with bezel scrolling there (19:55:15–31);
+- Back to the first screen and more bezel (19:55:33–38);
+- a tap opened the **Moon** screen, with bezel there, mostly against the list ends (19:55:38–44).
+
+This is useful, because it shows the bezel behaves the same on three screens. It also means Android's whole-session figures (janky frames, framestats) include two screen changes, so they aren't strictly like-for-like with the 0.1.6 capture.
+
+The Perfetto trace stops at 19:55:28.8, so the trace-based checks in §3 cover the first 10.9 s of gliding (first screen and Hourly). The app's own log covers all of it.
+
+### 2. Results against the 0.1.6-dev capture
+
+| Measure | 0.1.6-dev debug (12 Dec 09:14) | 0.1.7-dev perfcheck (12 Dec 19:54) |
+|---|---|---|
+| Frames per second while gliding (app's log, frames ÷ moving time) | 7.7 | **55.8** (912 frames in 16.3 s) |
+| Frames that actually reached the screen while gliding (trace, first 10.9 s) | — | **55.2 a second**. RenderThread drew 54.8 a second, matching the app's steps |
+| Movement per frame | 67 px on average | **11 px on average**; median 8, 95th percentile 29, **largest 70 px** |
+| Scroll sessions per notch | 1 per notch (each notch its own scroll) | 0.25: 20 sessions for 80 notches, one per burst |
+| Notches from the bezel → reaching the app | 48 → 48 | **80 → 80** |
+| Notch to first movement | — (not logged in 0.1.6) | median **9 ms**, worst 36 ms |
+| Bezel to app (system and app together) | median 20, p90 132, worst 242 ms | median 11, p90 79, worst 418 ms (see §4.3) |
+| Android janky frames (gfxinfo) | 48.36 % | **15.83 %** (249 of 1,573) |
+| Skipped-frame warnings / Davey reports | — | 0 / 0 |
+| App memory | — | 60 MB (PSS 62.3 MB) |
+
+**Per screen (app's log):**
+
+| Screen | Notches | Frames per second while gliding | Largest frame |
+|---|---|---|---|
+| First screen | 19 | 52.4 | 55.5 px |
+| Hourly | 36 | 54.9 | 62.6 px |
+| First screen, again | 10 | 58.6 | 69.9 px |
+| Moon | 15 | 60.1 | 35.7 px |
+
+**Settling after the last notch** matches the prediction (§4.4 above):
+- after steady turning (τ 53–55 ms): 325–360 ms;
+- after quicker turning (τ 28–35 ms): 173–238 ms.
+
+**Notches at the ends of the list.** 6 notches came while the list was already at its top or bottom. By design they were dropped and logged as `ROTARY boundary`. Every other notch moved the list by exactly what it asked for, to within rounding (asked = moved). None was lost or doubled.
+
+### 3. Trace findings
+
+- **Frame pacing while gliding:**
+  - presentation intervals median 17.5 ms, 90th percentile 27.6 ms, 99th percentile 40.6 ms;
+  - 91 of 588 intervals (15 %) were longer than 25 ms, meaning one refresh was missed.
+
+  These match the 79 frames of 33 ms in the app's log. A frame is sometimes held for an extra refresh, but most of the glide runs at the full 60 Hz.
+- **Where the frame time goes.** The GPU, which mostly draws the animated sky, is the biggest stage in 1,330 of the 1,419 frames that framestats counts as over budget. Its median is 20.3 ms for the whole session.
+
+  Android pipelines frames, so they are still presented at a steady rhythm. The trace marks 534 of the glide frames as "Buffer Stuffing": the app is a frame or more ahead of the screen. That adds roughly one frame of delay, but doesn't drop frames.
+
+  This is why framestats calls 95.9 % of frames "over budget", and gfxinfo's legacy figure is 73.49 %, while frames still reach the screen about 55 times a second. These are measures of how long one frame takes to finish, not of how often frames appear.
+- **The main thread** isn't the limit any more. While gliding, a `Choreographer#doFrame` took 11.7 ms at the median (p90 19.9 ms). The bezel step itself (`Rotary.step`) is short except when the frame also draws.
+- **Two gfxinfo figures that don't mean much here:**
+  - "99th GPU percentile 4950 ms" is gfxinfo's overflow bucket for 48 frames without a reported GPU time, not a real 5-second frame;
+  - "High input latency 2573" counts more events than there were frames, because each bezel notch arrives as several 3-degree events.
+
+### 4. Targets not met exactly, and other observations
+
+These were development targets, agreed as goals, not acceptance criteria (`37` §4). Shane has accepted the result on the watch and has asked for **no optimisation just to meet numbers**. They are recorded so the figures are honest, not as work to do.
+
+### 4.1 Largest movement in one frame: 70 px against a target of 60 px
+
+- Only **2 of 912 frames** moved more than 60 px: 62.6 px (19:55:26.357, Hourly) and 69.9 px (19:55:35.057, first screen).
+- **Both were 33 ms frames**, where one refresh was missed. Both came in quick turning (τ = 28 ms, the shortest spring), when the list was moving at about 2 px per ms.
+- The list's speed didn't jump. The screen simply showed two frames' worth of movement in one.
+- In all 830 frames that arrived on time (about 16.5 ms), **no frame moved more than 35.7 px** (95th percentile 26.8 px).
+- The 60 px figure came from a 60 fps simulation; the same simulation gave 102 px at 30 fps. 70 px on a doubled frame is within that range.
+
+**Exception accepted:** reducing it would mean slowing the spring (more lag) or reducing the sky's GPU cost (visual change), and Shane has ruled out both.
+
+### 4.2 First-screen redraws per notch: target 0
+
+- The tool reports 6 recompositions (0.07 per notch), but that count includes the screen changes:
+  - 2 on launch (19:55:04);
+  - 1 opening Hourly;
+  - 1 returning from it;
+  - 1 opening Moon.
+- **Only one** happened during bezel scrolling: `COMPOSE home` at 19:55:14.219, as a session ended. That is 1 in 80 notches, against 2.05 per notch in 0.1.6.
+- Its trigger isn't identified from the log (no data arrived at that moment).
+
+**Not investigated further, on Shane's instruction.** It is invisible in use.
+
+### 4.3 Worst bezel-to-app delay: 418 ms, against 242 ms in 0.1.6
+
+The worst case is in the system's input path, not in the app.
+- **When:** at 19:55:26.3–26.9, during quick reversals on Hourly.
+- **The system side:**
+  - Android's InputReader logged two notches together at 26.491;
+  - InputDispatcher handed them to the app at 26.530, 26.840 and 26.901.
+- **The app side:** it handled each within about 8 ms of being handed it (26.538, 26.909).
+- **Overall:**
+  - the system's reader-to-dispatch time was median 10 ms, worst 410 ms;
+  - the app's share was median about 2 ms;
+  - the median overall delay improved from 20 ms to 11 ms.
+- **Not in the app's control.**
+
+### 4.4 Frame pacing
+
+- 15 % of presentation intervals during glides were 33 ms, and the GPU median is 20.3 ms for the whole session.
+- The remaining headroom is the sky's GPU cost, and reducing it would change the visuals. Not pursued.
+
+### 4.5 Garbage collection
+
+- The app collected garbage 4 times during the bezel use, plus one explicit collection at the end (19:55:39.9, when the tool reads memory).
+- The longest app pause was **92 ms** (the second pause of the 19:55:18.6 collection, on Hourly).
+- One 49 ms frame and one 66 ms frame appear in the app's log.
+- The summary's "longest 33.5 ms" is low because the tool reads only the first of the two pause values on each GC line. This is a reporting detail of `rbsb-watch-perf`; no change was made (no code changes without approval).
+- Not pursued.
+
+### 5. Limits of comparing 0.1.6 Debug with 0.1.7 Perfcheck
+
+- **Different build types.** The 0.1.6 baseline was a **debug** build; this capture is **perfcheck** (release code, optimised). On the emulator, the same 0.1.7 source was markedly cheaper as perfcheck than as debug:
+  - touch main-thread p90 4.2 against 7.4 ms;
+  - trace total 4,957 against 7,856 ms;
+  - memory 55.8 against 79.5 MB.
+
+  So **part of the physical improvement comes from the build type, not the code**. Without a physical 0.1.7 debug capture (or a 0.1.6 perfcheck one) the two can't be separated exactly.
+- **Why the code changes still did most of the work:**
+  - Every emulator stage comparison used the **same build type** on both sides. Those runs showed the per-notch scrolls (1.00 → 0.08 per steady notch) and redraws (2.05 → 0.05) going away.
+  - A build-type difference of roughly 1.5–2× can't by itself turn 7.7 frames a second into 55.8.
+- **Different test content.** This capture also included two screen changes and bezel use on Hourly and Moon, while the 0.1.6 capture was the first screen only. So **the janky-frame percentages (48.36 → 15.83 %) are indicative, not a controlled comparison**.
+- **Different notch counts and rhythm:** 80 notches with median gap 231 ms, against 48 with median gap 262 ms.
+- **The frame-rate figures are like-for-like in method.** Both come from the same tool's BEZEL section: logged glide frames ÷ moving time. For 0.1.7 the trace confirms them (about 55 frames a second reaching the screen).
+- **If an exact like-for-like figure is ever needed:** a `home-bezel` capture of the 0.1.7 **debug** APK. It's optional; Shane's acceptance doesn't depend on it.
+
+### 6. Acceptance and baseline
+
+- **Physical acceptance:** recorded as A42 (`11`). Shane accepts the bezel and the scrolling experience of 0.1.7-dev Perfcheck on his Watch6 Classic, with no further changes to the bezel behaviour.
+- **Baseline:**
+  - 0.1.7-dev (branch `claude/watch-0.1.7`, app source 496971f, APKs from ed0188f) is the new working baseline;
+  - 0.1.6-dev remains available as the previous rollback point.
+- **W2 (bezel):** closed by Shane's acceptance, as far as development is concerned. The fix ships only after a separate merge and release approval.
+- **W3 (sky pauses):** not part of this test; it stays open until Shane says otherwise. This capture shows no skipped-frame or long-frame warnings.
+- **Unchanged:**
+  - Android 0.8.3-dev and Desktop 2.5.3;
+  - the P1 battery comparison is still deferred;
+  - no code changes, merge, publishing or production signing without Shane's explicit approval.
+
 Created By Shane BlackbuRn

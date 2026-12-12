@@ -4,7 +4,24 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
-## 0.1.7-dev (bezel scrolling; branch `claude/watch-0.1.7`, awaiting Shane's watch test, not merged)
+## 0.1.7-dev (bezel scrolling; branch `claude/watch-0.1.7`; **accepted on Shane's watch 12 Dec 2026**; working baseline; not merged)
+
+**Physical acceptance, 12 Dec 2026 (A42).** Shane tested Perfcheck on his Galaxy Watch6 Classic: "Excellent. Working perfectly." No further changes to the bezel behaviour.
+- Capture `20261212-195453-home-bezel.zip`:
+  - 55.8 frames a second while gliding (0.1.6 debug: 7.7), confirmed as about 55 a second reaching the screen in the trace;
+  - 11 px per frame on average (67 before);
+  - 80/80 notches;
+  - 9 ms from notch to first movement;
+  - janky frames 15.83 % (48.36 % before; different build type and test content);
+  - no skipped or long frames;
+  - one app copy.
+- Recorded exceptions:
+  - largest frame 70 px against a 60 px target, on 2 of 912 frames, both one missed refresh;
+  - one first-screen redraw in 80 notches;
+  - worst system-side input delay 418 ms.
+
+  Accepted. No optimisation for numbers.
+- Details: `docs/TEST_REPORT_0.1.7-dev.md` §9.
 
 Approved by Shane on 12 Dec 2026 (A39): improvements A–D from the physical bezel analysis (handover 37; development log 38). Version code 1_000_107. Bezel only: nothing in this section changes what the app looks like, the weather, the sync, or touch scrolling (measured before and after). Android and Desktop unchanged. Report: `docs/TEST_REPORT_0.1.7-dev.md`.
 

@@ -508,4 +508,32 @@ CI fixes: the version code check, the beta script's APK name, and the workflows 
 
 **Not installed on the watch.** Not merged, not production-signed.
 
+## 12 Dec 2026 (evening) · 0.1.7-dev physical validation and acceptance
+
+**20:00, Shane.** He installed and tested 0.1.7-dev Perfcheck on his Watch6 Classic.
+- Verdict: **"Excellent. Working perfectly."**
+- No further changes to the bezel behaviour.
+- Capture: `20261212-195453-home-bezel.zip`, SHA-256 `b6aaa413…37fe`, 15 files, integrity OK.
+- His instructions:
+  - analyse it;
+  - document the improvements and the target exceptions, including the 70 px maximum;
+  - acknowledge the limits of comparing Debug with Perfcheck;
+  - record his acceptance;
+  - keep 0.1.7-dev as the working baseline;
+  - update the report, registers and handover.
+- Unchanged: P1 battery deferred; Android and Desktop unchanged; no code changes, merge, publishing or production signing without his explicit approval; no optimising just to meet numbers.
+
+**Analysis** (documentation only; no code changed):
+- **Coverage:** the capture covers the first screen, Hourly and Moon. The trace ends at 19:55:28.8.
+- **Frame rate:**
+  - the app logged 55.8 glide frames a second;
+  - in the trace, 55.2 frames a second reached the screen;
+  - presentation interval median 17.5 ms, 15 % at 33 ms.
+- **Largest frames:** 2 of 912 frames moved more than 60 px (62.6 and 69.9 px), both 33 ms frames in quick turning. On-time frames moved at most 35.7 px.
+- **Redraws:** one first-screen redraw during bezel use. The others were launch and screen changes.
+- **Worst delay:** the 418 ms was in Android's input path before dispatch; the app handled each notch within about 8 ms of receiving it.
+- **GPU:** the sky's drawing is the GPU-bound stage, median 20.3 ms. Frames are pipelined ("Buffer Stuffing"), so they reach the screen without drops.
+- **Comparison limits:** the debug-vs-perfcheck limits are recorded in the test report §9.5.
+- **Records:** A42 recorded; W2 closed for development; W3 unchanged.
+
 Created By Shane BlackbuRn
