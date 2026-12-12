@@ -37,6 +37,30 @@ def tool_diff(tool_cmd, a_bytes, b_bytes, suffix, limit=30):
         else ["(dumps identical: the difference is in bytes the dump does not show, e.g. order or padding)"]
 
 
+# Known APK Signing Block entries (Android source: ApkSigningBlockUtils, AGP).
+BLOCK_NAMES = {0x7109871a: "v2 signature", 0xf05368c0: "v3 signature", 0x1b93ad61: "v3.1 signature",
+               0x504b4453: "dependency info (AGP, encrypted for Google Play)", 0x6dff800d: "source stamp",
+               0x42726577: "verity padding", 0x2146444e: "Play metadata"}
+
+
+def signing_block(path):
+    """The APK Signing Block's entries {id: bytes}, or {} for an unsigned APK."""
+    import struct
+    d = open(path, "rb").read()
+    i = d.rfind(b"PK\x05\x06")
+    cd = struct.unpack("<I", d[i + 16:i + 20])[0]
+    if d[cd - 16:cd] != b"APK Sig Block 42":
+        return {}
+    size = struct.unpack("<Q", d[cd - 24:cd - 16])[0]
+    pos, out = cd - size - 8 + 8, {}
+    while pos < cd - 24:
+        n = struct.unpack("<Q", d[pos:pos + 8])[0]
+        bid = struct.unpack("<I", d[pos + 8:pos + 12])[0]
+        out[bid] = d[pos + 12:pos + 8 + n]
+        pos += 8 + n
+    return out
+
+
 def first_byte_diff(a, b):
     n = min(len(a), len(b))
     for i in range(n):
@@ -89,6 +113,11 @@ def main():
             lines = [f"A bytes {off}..: {x['data'][off:off+24].hex()}", f"B bytes {off}..: {y['data'][off:off+24].hex()}"]
         for l in lines:
             print(f"REPRO   | {l}")
+    sa, sb = signing_block(args.a), signing_block(args.b)
+    for bid in sorted(set(sa) | set(sb)):
+        x, y = sa.get(bid), sb.get(bid)
+        state = "same" if x == y else ("only in one" if x is None or y is None else "DIFFERENT")
+        print(f"REPRO signing-block 0x{bid:08x} {BLOCK_NAMES.get(bid, 'unknown')}: {len(x or b'')} vs {len(y or b'')} bytes, {state}")
     signing = [n for n in content if n.startswith("META-INF/")]
     print(f"REPRO summary: {len(content)} entries differ in content ({len(signing)} of them META-INF), "
           f"{len(meta)} differ only in ZIP metadata, {len(only_a) + len(only_b)} present in one only")

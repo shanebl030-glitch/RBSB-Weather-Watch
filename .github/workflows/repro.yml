@@ -15,6 +15,10 @@ on:
         description: "Commit to investigate (default: this branch's app source)"
         required: false
         default: ""
+      candidate:
+        description: "yes: try the candidate fix (dependenciesInfo.includeInApk = false) on this scratch branch only"
+        required: false
+        default: "no"
       gradle_args:
         description: "Extra Gradle arguments for every build (for testing a candidate fix)"
         required: false
@@ -43,6 +47,16 @@ jobs:
           set -e
           [ -n "$REF" ] && git checkout -q "$REF"
           echo "REPRO source $(git rev-parse HEAD)"
+          if [ "${{ inputs.candidate }}" = yes ]; then
+            # Investigation only, never committed: leave AGP's encrypted dependency report out of the APK
+            python3 - <<'PY'
+          p = "wear/build.gradle.kts"; s = open(p).read()
+          s = s.replace("    compileOptions {", "    dependenciesInfo { includeInApk = false; includeInBundle = false }\n\n    compileOptions {", 1)
+          open(p, "w").write(s)
+          PY
+            git diff --stat; git -c user.name=ci -c user.email=ci@localhost commit -qam "candidate (not pushed)"
+            echo "REPRO candidate fix applied (local commit only)"
+          fi
           build() {  # $1 = directory, $2 = label
             (cd "$1" && ./gradlew --no-daemon -q $EXTRA :wear:assembleRelease :wear:assemblePerfcheck :wear:assembleDebug)
             mkdir -p out/$2
@@ -64,9 +78,24 @@ jobs:
             echo "=== $f: A vs B (same checkout, clean rebuild)"; python3 scripts/repro/compare-apks.py out/A/$f.apk out/B/$f.apk || true
             echo "=== $f: A vs C (fresh checkout, different path)"; python3 scripts/repro/compare-apks.py out/A/$f.apk out/C/$f.apk || true
           done
-      - name: Signing block of the perfcheck and debug APKs (which parts are signatures)
+      - name: Would the production signature be repeatable? (signing the same unsigned release twice)
         run: |
+          # Production signing (plan section 1) signs the unsigned release with apksigner: rotate (lineage)
+          # then sign. Repeated here with a THROWAWAY RSA key standing in for the release key and the
+          # public test key as the old signer. No real key is involved.
           AS="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          for v in A B; do for f in perfcheck debug; do echo "== $v/$f"; "$AS" verify --print-certs -v out/$v/$f.apk | grep -E "Verified using|Signer #1 certificate SHA-256" ; done; done
+          keytool -genkeypair -keystore /tmp/throwaway.jks -storepass throwaway -keypass throwaway -alias rel \
+            -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=throwaway" > /dev/null 2>&1
+          "$AS" rotate --out /tmp/lineage --old-signer --ks keystore/rbsb-test.keystore --ks-pass pass:rbsbtest --ks-key-alias rbsbtest \
+            --set-installed-data true --set-shared-uid false --set-permission true --set-rollback false --set-auth false \
+            --new-signer --ks /tmp/throwaway.jks --ks-pass pass:throwaway --ks-key-alias rel
+          for n in 1 2; do
+            "$AS" sign --ks keystore/rbsb-test.keystore --ks-pass pass:rbsbtest --ks-key-alias rbsbtest \
+              --next-signer --ks /tmp/throwaway.jks --ks-pass pass:throwaway --ks-key-alias rel \
+              --lineage /tmp/lineage --rotation-min-sdk-version 28 --out /tmp/signed-$n.apk out/A/release.apk
+          done
+          sha256sum /tmp/signed-1.apk /tmp/signed-2.apk
+          python3 scripts/repro/compare-apks.py /tmp/signed-1.apk /tmp/signed-2.apk || true
+          rm -f /tmp/throwaway.jks /tmp/lineage /tmp/signed-*.apk
       - uses: actions/upload-artifact@v4
         with: { name: repro-apks, path: out, retention-days: 7 }
