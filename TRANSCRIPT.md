@@ -611,4 +611,20 @@ He sent a capture (`a26f1c8e…7a12`, verified) and photographs of the Tile at 0
 - **Tile:** no refresh during the capture.
 - **Recommendations:** close W3 on Shane's observation; accept 0.1.8-dev as the production development baseline.
 
+## 13 Dec 2026, 10:12 · 0.1.8-dev accepted; production plan requested
+
+**Shane (A46) approved:**
+- 0.1.8-dev as the final production development baseline;
+- closing W3;
+- the documented bezel exceptions;
+- 0.1.7-dev as the previous rollback point;
+- P1 deferred;
+- the +3.2 MB APK; R8 deferred;
+- preserving visuals, scrolling and animations;
+- D7 option A in principle.
+
+**He asked for a production release implementation plan** covering signing, Android 0.8.x, diagnostics removal, reproducibility, release-candidate versioning, production physical validation, Wear OS 4/5 compatibility, rollback, documentation and packaging, and the `rbsb-watch-perf` GC fix, with every approval gate and the order of work. Nothing to be implemented, merged, signed or published before approval; Android and Desktop unchanged.
+
+**Delivered:** `PRODUCTION_RELEASE_PLAN_1.0.0.md` (handover `45`): 10 steps, gates G1–G11, and the new decision D8 (where the signed watch APK goes).
+
 Created By Shane BlackbuRn
