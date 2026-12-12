@@ -31,6 +31,7 @@ Approved by Shane on 12 Dec 2026 (A44): the Weather Tile as designed in handover
 - **Large fonts:** above 1.15×, 3 hour columns and no high/low line, so lines never touch. Text shortens with "…", even a single word wider than its box.
 - **Cost:** nothing runs between refreshes (no network, alarms or wake locks). Work happens on a background thread, and pictures are drawn only when the watch needs a new set. Debug and perfcheck builds log each request's time and CPU time (`TILE_LOGS`); release builds don't (checked by CI).
 - **Manifest:** the Tile service, protected by the system's `BIND_TILE_PROVIDER`. No new permissions (checked by CI).
+- **Tile picker preview:** the real rendered Tile (Wear OS 6 emulator, 432 px), for round and square screens.
 
 ### Found and fixed during validation
 - The renderer read an unset end time as "already over". A single-frame Tile ("No weather yet", "Weather out of date") therefore kept showing the previous weather, and a timeline's last frame could never show. Entries now have no validity, or an open end.
