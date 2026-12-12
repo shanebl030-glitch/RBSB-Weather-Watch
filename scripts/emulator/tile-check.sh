@@ -41,12 +41,12 @@ note "add-tile: OK, index $IDX"
 show() { wake; adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "$IDX" > /dev/null 2>&1; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 requests() { adb logcat -d -s RBSBTile:I 2>/dev/null | grep -c "TILE request"; }
-# Waits (up to 75 s) until the app has answered one more Tile request than BEFORE; prints the seconds
+# Waits (up to 150 s) until the app has answered one more Tile request than BEFORE; prints the seconds
 # it took. Wear OS may delay or merge refresh requests, so a screenshot taken without waiting could
 # show the previous weather.
 wait_request() {
   local before=$1 i
-  for i in $(seq 1 75); do
+  for i in $(seq 1 150); do
     [ "$(requests)" -gt "$before" ] && { echo "$i"; return 0; }
     [ $((i % 15)) = 0 ] && show
     sleep 1
@@ -66,7 +66,7 @@ for s in fresh_day rain_night clear_night stale very_stale long_names warning ex
   N=$(requests)
   prepare "$s" || continue
   show
-  D=$(wait_request "$N") || { note "screenshot $s: FAILED, the Tile was not refreshed within 75 s"; FAIL=1; continue; }
+  D=$(wait_request "$N") || { note "screenshot $s: FAILED, the Tile was not refreshed within 150 s"; FAIL=1; continue; }
   sleep 3; shot "tile-$s"
   note "screenshot $s: tile-$s.png (refreshed $D s after the new weather was stored)"
 done
@@ -137,7 +137,7 @@ if [ "$C" = 1 ] && [ "$OPENED" -ge 5 ]; then note "TAPS PASS"; else note "TAPS F
 
 # --- 4. large font
 adb shell settings put system font_scale 1.3; sleep 2
-for s in long_names fresh_day; do N=$(requests); prepare "$s"; show; wait_request "$N" > /dev/null; sleep 3; shot "tile-font-1.3-$s"; done
+for s in long_names fresh_day; do N=$(requests); prepare "$s"; show; wait_request "$N" > /dev/null; sleep 8; shot "tile-font-1.3-$s"; done
 adb shell settings put system font_scale 1.0; sleep 2
 note "large font: tile-font-1.3-*.png"
 fi   # COST_ONLY

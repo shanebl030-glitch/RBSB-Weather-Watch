@@ -232,5 +232,9 @@ bezel_phase hours-steady eval 'steady -1; sleep 1.5; steady 1'
 bezel_phase hours-fast eval 'fast -1; sleep 1.5; fast 1'
 
 # 3. memory
-p memory.pss "$(adb shell dumpsys meminfo $PKG | tr -d '\r' | grep -m1 -E '^ *TOTAL' | awk '{print $2}') KB"
+MI=$(adb shell dumpsys meminfo $PKG | tr -d '\r')
+p memory.pss "$(echo "$MI" | grep -m1 -E '^ *TOTAL' | awk '{print $2}') KB"
+# 0.1.8-dev: where the memory is (the App Summary: Java heap, native heap, code, graphics...), to
+# explain a difference between builds rather than guess
+p memory.summary "$(echo "$MI" | sed -n '/App Summary/,/TOTAL/p' | grep -E 'Java Heap|Native Heap|Code|Stack|Graphics|Private Other|System' | sed -E 's/ +/ /g; s/^ //' | tr '\n' ';')"
 adb shell pidof $PKG > /dev/null && p crash none || p crash "the app stopped"

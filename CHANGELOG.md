@@ -4,6 +4,43 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## 0.1.8-dev (the Weather Tile; branch `claude/watch-0.1.8`; awaiting Shane's watch test; not merged)
+
+Approved by Shane on 12 Dec 2026 (A44): the Weather Tile as designed in handover document 40 (decisions T1–T6), on a separate branch from the accepted 0.1.7-dev (tag `watch-v0.1.7-dev-accepted` proposed for 33c6f8b, the rollback point). Version code 1_000_108. The app itself is unchanged: its screens, sky, animations, bezel and touch scrolling are as accepted in 0.1.7-dev.
+
+### The Tile
+- **Content:**
+  - the place;
+  - the temperature, with the weather icon and condition;
+  - today's high and low;
+  - the next four whole hours (decision T5);
+  - "Updated 19:42" (decision T2).
+
+  Tap anywhere to open the app.
+- **Design:** the approved mock-ups, built from ProtoLayout's basic elements in the app's own colours (decision T3). The icons are the app's own drawing, frozen.
+- **Older data:**
+  - 3–12 h: "Forecast for 15:00" in amber, and the forecast for this hour shown as now;
+  - over 12 h: the update time names the day ("Updated Thu 18:20");
+  - forecast run out: "Weather out of date", with no temperature;
+  - nothing received: "No weather yet".
+- **Warnings (decision T4):** an active RED or ORANGE warning, within the phone's minimum level, replaces the hour strip. It disappears at its end time.
+- **Updates:**
+  - the phone link asks the Tile to refresh whenever new weather or settings are saved;
+  - each answer also carries a prepared **6-hour timeline**: a new frame at each hour, at the 3 h / 12 h / forecast-end thresholds, at local midnight, at sunrise and sunset, and at warning start and end. The watch switches between them by itself, without waking the app, and warnings expire on time without another phone sync;
+  - a safety-net refresh runs hourly.
+- **Large fonts:** above 1.15×, 3 hour columns and no high/low line, so lines never touch. Text shortens with "…", even a single word wider than its box.
+- **Cost:** nothing runs between refreshes (no network, alarms or wake locks). Work happens on a background thread, and pictures are drawn only when the watch needs a new set. Debug and perfcheck builds log each request's time and CPU time (`TILE_LOGS`); release builds don't (checked by CI).
+- **Manifest:** the Tile service, protected by the system's `BIND_TILE_PROVIDER`. No new permissions (checked by CI).
+
+### Found and fixed during validation
+- The renderer read an unset end time as "already over". A single-frame Tile ("No weather yet", "Weather out of date") therefore kept showing the previous weather, and a timeline's last frame could never show. Entries now have no validity, or an open end.
+- Proportionally smaller temperature below 216 dp (narrower than any supported watch), so the lines below keep their places.
+
+### Tests
+- `TileContentTest` (18): every state; exact age boundaries; °F and the 12-hour clock; missing values; the hour strip; midnight; a place in another time zone; NZ daylight saving starting and ending; warnings, including expiry without a sync; the timeline's continuity.
+- `TileServiceTest` (7, Robolectric): end-to-end requests; texts and pictures of each state; the tap action; validity; 3 columns on narrow screens and at large fonts; every state fits at 192–249 dp; every picture decodes at its size.
+- On the emulators (`tile.yml`, `scripts/emulator/tile-check.sh`, `TileDeviceTest`): the real Tile, on the 5 Wear OS 4/5/6 emulators: screenshots of every state, timed self-updates, repeated taps, font 1.3×, and cost (debug and perfcheck).
+
 ## 0.1.7-dev (bezel scrolling; branch `claude/watch-0.1.7`; **accepted on Shane's watch 12 Dec 2026**; working baseline; not merged)
 
 **Physical acceptance, 12 Dec 2026 (A42).** Shane tested Perfcheck on his Galaxy Watch6 Classic: "Excellent. Working perfectly." No further changes to the bezel behaviour.
