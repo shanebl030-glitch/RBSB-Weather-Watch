@@ -1,6 +1,6 @@
 // The Weather Tile (0.1.8-dev, document 40). The system asks for the Tile when it is about to be
 // shown or after a refresh request; each answer reads the weather the phone already sent (the
-// app's WeatherStore: same files, same process), builds the next 12 hours of frames
+// app's WeatherStore: same files, same process), builds the next 6 hours of frames
 // (TileContent.timeline) and their layouts (TileLayout), and returns them. Nothing runs between
 // requests: no network, no alarms, no wake locks. The pictures are drawn only when the watch asks
 // for a set it doesn't have yet (TileIcons). Work happens on one background thread, never the
@@ -66,13 +66,18 @@ class WeatherTileService : TileService() {
         val ids = HashSet<String>()
         for (e in entries) {
             ids += TileLayout.imageIds(e.frame)
-            val validity = TimelineBuilders.TimeInterval.Builder()
-            e.startMs?.let { validity.setStartMillis(it) }
-            e.endMs?.let { validity.setEndMillis(it) }
-            timeline.addTimelineEntry(TimelineBuilders.TimelineEntry.Builder()
-                .setValidity(validity.build())
+            val entry = TimelineBuilders.TimelineEntry.Builder()
                 .setLayout(LayoutElementBuilders.Layout.Builder().setRoot(TileLayout.root(e.frame, w, fs, open)).build())
-                .build())
+            // An entry with neither end is valid at all times. An unset end is NOT "open": the
+            // renderer reads it as 0 (already over), which made a single-frame Tile ("No weather
+            // yet", "Weather out of date") keep showing the previous one (found on the emulators).
+            if (e.startMs != null || e.endMs != null) {
+                entry.setValidity(TimelineBuilders.TimeInterval.Builder()
+                    .setStartMillis(e.startMs ?: 0L)
+                    .setEndMillis(e.endMs ?: Long.MAX_VALUE)
+                    .build())
+            }
+            timeline.addTimelineEntry(entry.build())
         }
         val version = TileIcons.version(ids, p.screenDensity, w)
         val tile = TileBuilders.Tile.Builder()

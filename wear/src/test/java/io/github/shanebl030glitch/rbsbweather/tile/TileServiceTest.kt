@@ -105,6 +105,19 @@ class TileServiceTest {
         assertNotNull(root.modifiers!!.semantics!!.contentDescription)
     }
 
+    @Test fun timelineValidityHasNoGapsAndNoClosedEnds() {
+        val now = System.currentTimeMillis()
+        store(TileScenarios.snapshot(now))
+        val entries = tile().tileTimeline!!.timelineEntries
+        assertEquals(0L, entries.first().validity!!.startMillis)
+        assertEquals(Long.MAX_VALUE, entries.last().validity!!.endMillis)        // the last frame stays until replaced
+        for (i in 1 until entries.size) assertEquals(entries[i - 1].validity!!.endMillis, entries[i].validity!!.startMillis)
+        assertTrue(entries.all { it.validity!!.endMillis > it.validity!!.startMillis })
+        store(null)
+        val single = tile().tileTimeline!!.timelineEntries.single()
+        assertEquals(null, single.validity)                                     // valid at all times
+    }
+
     @Test fun narrowScreensShowThreeHours() {
         store(TileScenarios.snapshot(System.currentTimeMillis()))
         val (texts, _) = content(tile(w = 192))

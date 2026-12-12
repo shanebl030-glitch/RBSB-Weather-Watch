@@ -2,7 +2,7 @@
 
 Created By Shane BlackbuRn
 
-**Version 0.1.7-dev (development build, in progress).** A development build. The weather screens work, but until RBSB-Weather for Android 0.8.0 sends real weather, development builds show built-in sample weather, always labelled **SAMPLE DATA**.
+**Version 0.1.8-dev (development build, in progress).** A development build. The weather screens work, but until RBSB-Weather for Android 0.8.0 sends real weather, development builds show built-in sample weather, always labelled **SAMPLE DATA**.
 
 RBSB-Weather for Galaxy Watch is a **weather app, not a watch face**. It never replaces or changes Samsung's watch face or clock.
 
@@ -35,6 +35,34 @@ The place, temperature and conditions over the live animated sky, with today's h
 - **Saving battery:** the sky moves only while you can see it. It stops when you scroll down, leave the app or the watch dims. From 0.1.6-dev, the screen's clock and the small animated forecast icons also rest while the app is in the background, and the icons move only while they're on screen. They look and move exactly as before when you can see them.
 - **Opening the app again** (from the app list, while it's already open) returns to the same screen. It never opens a second copy (0.1.6-dev).
 - **Detail adjusts by itself:** if the watch can't keep up, the sky uses less detail (fewer drops, simpler clouds) rather than dropping any effect.
+
+## The Weather Tile (0.1.8-dev)
+
+A weather glance in your watch's Tiles: swipe left from the watch face to reach your Tiles.
+
+- **Adding it:**
+  - press and hold a Tile, scroll to the end and tap **+**, then choose **RBSB-Weather**;
+  - or use the Tiles page of the Galaxy Wearable app on your phone.
+- **What it shows:**
+  - the place;
+  - the temperature, with the weather icon and condition;
+  - today's high and low;
+  - the next four hours;
+  - when the weather was last updated ("Updated 19:42").
+- **Tap anywhere** on it to open the app. It never opens a second copy.
+- **Same weather as the app:** it uses the weather your phone already sent, with the app's own rules and wording. It never goes online and needs no API keys.
+- **When it updates:**
+  - **new weather from your phone:** the Tile asks to refresh at once. Wear OS sometimes waits a little before refreshing it;
+  - **the hour strip:** moves on by itself on the hour;
+  - **the data getting old:** the Tile shows it on time (3 hours, 12 hours, end of forecast), without the app having to run.
+- **Old weather is labelled, as in the app:**
+  - **3 to 12 hours old:** "Forecast for 15:00" in amber above the temperature (the forecast for this hour is shown as now), and the update time in amber;
+  - **over 12 hours old:** as above, and the update time names the day ("Updated Thu 18:20");
+  - **past the end of the forecast:** "Weather out of date", with the time of the last update and no temperature;
+  - **nothing received yet:** "No weather yet. Open RBSB-Weather on your phone".
+- **Warnings:** an active **red** or **orange** warning, at or above the minimum level set on your phone, replaces the hour strip with a pill in the warning's colour, e.g. "ORANGE WARNING · Heavy rain · until 23:00". It disappears at its end time, even without a new phone sync. Yellow and lower warnings stay in the app.
+- **Large text:** with the watch's font size above 1.15×, the hour strip has three hours and the high/low line is left out, so nothing overlaps. After you change the font size, the Tile adjusts at its next refresh (at the latest within the hour).
+- **Battery:** the Tile does nothing between refreshes: no animation, no network, no alarms.
 
 ## The Moon
 

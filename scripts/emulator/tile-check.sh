@@ -55,6 +55,12 @@ wait_request() {
 }
 
 if [ "${COST_ONLY:-0}" != 1 ]; then
+# Warm-up: the first time, the watch's Tile host can take minutes to start answering (seen on
+# Wear OS 4); wait up to 4 minutes for the first request before measuring anything.
+N=$(requests); prepare fresh_day; show
+for i in $(seq 1 48); do [ "$(requests)" -gt "$N" ] && break; show; sleep 5; done
+note "warm-up: first Tile request after about $((i * 5)) s"
+
 # --- 1. every state
 for s in fresh_day rain_night clear_night stale very_stale long_names warning expired no_data; do
   N=$(requests)
@@ -65,40 +71,49 @@ for s in fresh_day rain_night clear_night stale very_stale long_names warning ex
   note "screenshot $s: tile-$s.png (refreshed $D s after the new weather was stored)"
 done
 
-# --- 2. changes by itself, with no new data
+# --- 2. changes by itself, with no new data: the screen is captured every 5 s (the Tile is not
+# shown again, so nothing asks the app for it) and the moments it changes are timed.
 N=$(requests)
 prepare timeline && {
   show; wait_request "$N" > /dev/null || note "timeline: the Tile was not refreshed in time"
   sleep 3; shot tile-timeline-0-warning
   AT=$(adb exec-out run-as $PKG cat files/tile-check/prepared.txt 2>/dev/null | grep -oE "at=[0-9]+" | cut -d= -f2)
   [ -n "$AT" ] || { note "timeline: prepared time not readable"; FAIL=1; AT=0; }
-  devnow() { echo $(( $(adb shell date +%s | tr -d '\r') * 1000 )); }
-  waituntil() { local t=$1; while [ "$(devnow)" -lt "$t" ]; do sleep 2; done; }
   A=$(requests)
-  waituntil $(( AT + 115000 )); wake; sleep 3; shot tile-timeline-1-warning-ended        # the warning ended at +100 s
-  waituntil $(( AT + 175000 )); wake; sleep 3; shot tile-timeline-2-older                # 3 h old at +160 s
-  B=$(requests)
-  note "timeline: Tile requests answered by the app between the first and last screenshot: $((B - A)) (0 = the Tile changed by itself)"
-  python3 - "$OUT" "$PX" <<'PY' | tee -a "$OUT/tile-check.txt"
+  GONE=""; OLD=""
+  for i in $(seq 1 80); do
+    adb exec-out screencap -p > "$OUT/.poll.png"
+    T=$(( $(adb shell date +%s | tr -d '\r') * 1000 ))
+    R=$(python3 - "$OUT/.poll.png" <<'PY'
 import sys
 from PIL import Image
-out, px = sys.argv[1], int(sys.argv[2])
-def count(name, rgb, y0, y1, tol=40):
-    im = Image.open(f"{out}/{name}.png").convert("RGB"); w, h = im.size
+im = Image.open(sys.argv[1]).convert("RGB"); w, h = im.size
+def count(rgb, y0, y1, tol=40):
     n = 0
-    for y in range(int(y0 * h), int(y1 * h)):
+    for y in range(int(y0 * h), int(y1 * h), 2):
         for x in range(0, w, 2):
             p = im.getpixel((x, y))
             if all(abs(p[i] - rgb[i]) <= tol for i in range(3)): n += 1
     return n
-orange = (0xF3, 0x9A, 0x2B); amber = (0xE7, 0xA9, 0x3B)
-w0 = count("tile-timeline-0-warning", orange, .60, .82); w1 = count("tile-timeline-1-warning-ended", orange, .60, .82)
-a1 = count("tile-timeline-1-warning-ended", amber, .84, .92); a2 = count("tile-timeline-2-older", amber, .84, .92)
-print(f"timeline pixels: warning pill orange {w0} -> {w1} after its end; amber update line {a1} -> {a2} after 3 h old")
-ok = w0 > 500 and w1 < 50 and a1 < 50 and a2 > 30
-print("TIMELINE " + ("PASS: the warning expired and the data turned old on time, without a phone sync" if ok else "FAIL"))
+print(count((0xF3, 0x9A, 0x2B), .60, .82), count((0xE7, 0xA9, 0x3B), .84, .92))
 PY
-  [ "$((B - A))" = 0 ] || note "timeline: note, the app was asked for the Tile meanwhile; the change may not have come from the prepared timeline alone"
+)
+    O=${R% *}; M=${R#* }
+    if [ -z "$GONE" ] && [ "$O" -lt 20 ]; then GONE=$T; cp "$OUT/.poll.png" "$OUT/tile-timeline-1-warning-ended.png"; fi
+    if [ -n "$GONE" ] && [ -z "$OLD" ] && [ "$M" -gt 15 ]; then OLD=$T; cp "$OUT/.poll.png" "$OUT/tile-timeline-2-older.png"; break; fi
+    wake; sleep 5
+  done
+  rm -f "$OUT/.poll.png"
+  B=$(requests)
+  W_END=$(( AT + 100000 )); OLD_AT=$(( AT + 160000 ))
+  [ -n "$GONE" ] && note "timeline: the warning disappeared $(( (GONE - W_END) / 1000 )) s after its end time" || note "timeline: the warning never disappeared"
+  [ -n "$OLD" ] && note "timeline: the Tile showed old data $(( (OLD - OLD_AT) / 1000 )) s after the data turned 3 h old" || note "timeline: the old-data look never appeared"
+  note "timeline: Tile requests answered by the app meanwhile: $((B - A)) (0 = the Tile changed by itself)"
+  if [ -n "$GONE" ] && [ -n "$OLD" ] && [ "$GONE" -ge "$W_END" ] && [ "$OLD" -ge "$OLD_AT" ] && [ $((GONE - W_END)) -le 90000 ] && [ $((OLD - OLD_AT)) -le 90000 ] && [ "$((B - A))" = 0 ]; then
+    note "TIMELINE PASS: the warning expired and the data turned old by themselves, within 90 s of their times, with no phone sync and no request to the app"
+  else
+    note "TIMELINE FAIL"
+  fi
 }
 grep -q "^TIMELINE PASS" "$OUT/tile-check.txt" || FAIL=1
 

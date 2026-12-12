@@ -4,7 +4,7 @@
 // wording.
 //
 // A Tile is drawn once and then shown as it is, so instead of waking the app to keep it right,
-// timeline() prepares the next 12 hours in advance: one frame per period in which nothing on the
+// timeline() prepares the next 6 hours in advance: one frame per period in which nothing on the
 // Tile changes. It starts a new frame wherever something would change:
 //   - an hour starts (the hour strip moves on; "now" moves through the forecast);
 //   - the data crosses 3 h and 12 h old, or the forecast runs out;
@@ -75,8 +75,12 @@ data class TileEntry(val startMs: Long?, val endMs: Long?, val frame: TileFrame)
 
 object TileContent {
     const val APP_NAME = "RBSB-Weather"
-    /** How far ahead the timeline is prepared. The Tile also asks for a fresh timeline hourly. */
-    const val HORIZON_MS = 12 * 3_600_000L
+    /**
+     * How far ahead the timeline is prepared. The Tile also asks for a fresh timeline hourly, so 6
+     * hours leaves a wide margin for a delayed refresh while keeping each answer small (0.1.8-dev:
+     * the proposal's 12 hours halved after measuring the cost of a request on the emulators).
+     */
+    const val HORIZON_MS = 6 * 3_600_000L
     /** The safety-net refresh (freshness interval): hourly, covering anything the timeline can't know. */
     const val REFRESH_MS = 3_600_000L
 
