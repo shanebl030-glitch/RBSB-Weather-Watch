@@ -71,6 +71,7 @@ prepare timeline && {
   show; wait_request "$N" > /dev/null || note "timeline: the Tile was not refreshed in time"
   sleep 3; shot tile-timeline-0-warning
   AT=$(adb exec-out run-as $PKG cat files/tile-check/prepared.txt 2>/dev/null | grep -oE "at=[0-9]+" | cut -d= -f2)
+  [ -n "$AT" ] || { note "timeline: prepared time not readable"; FAIL=1; AT=0; }
   devnow() { echo $(( $(adb shell date +%s | tr -d '\r') * 1000 )); }
   waituntil() { local t=$1; while [ "$(devnow)" -lt "$t" ]; do sleep 2; done; }
   A=$(requests)
