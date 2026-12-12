@@ -40,7 +40,7 @@ grep -q "OK (1 test)" "$OUT/prepare.txt" && p weather stored || { p weather "NOT
 
 # 1. cold launch
 adb shell am force-stop "$PKG"; adb logcat -c; adb logcat -b crash -c
-L=$(adb shell am start -W -n "$PKG/io.github.shanebl030glitch.rbsbweather.MainActivity" | tr -d '\r')
+L=$(adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$PKG/io.github.shanebl030glitch.rbsbweather.MainActivity" | tr -d '\r')
 p launch.ms "$(echo "$L" | grep -oE 'TotalTime: [0-9]+' | grep -oE '[0-9]+')"
 sleep 5; adb shell dumpsys gfxinfo "$PKG" reset > /dev/null
 # 2. sky, touch, bezel

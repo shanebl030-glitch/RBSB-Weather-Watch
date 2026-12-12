@@ -94,4 +94,51 @@ ok "summary 1.2: frames per second while gliding and sessions per notch" "grep -
 ok "summary 1.2: frame by frame" "grep -q 'frame by frame (2 frames)' '$T/log'"
 rm -rf "$T"
 
+# 9. (1.2.1) garbage collections, swap and the Tile, from Shane's real captures (12 and 13 Dec 2026):
+# only RBSB-Weather's collections count, every pause on each line is read (microseconds too), the longest
+# single pause is reported, swapped memory is shown, and Tile requests are summarised.
+T=$(mktemp -d); mkdir -p "$T/d12" "$T/d13" "$T/dt"
+echo "label=home-bezel" | tee "$T/d12/device.txt" "$T/d13/device.txt" "$T/dt/device.txt" > /dev/null
+printf '%s\n' \
+  "12-12 19:55:01.000 I/id.wear.shealth( 4816): Background concurrent mark compact GC freed 4539KB AllocSpace bytes, 90(1864KB) LOS objects, 30% free, 13MB/19MB, paused 10.657ms,10.323ms total 1.136s" \
+  "12-12 19:55:02.000 I/rbsbweather.dev( 8668): Background concurrent mark compact GC freed 6656KB AllocSpace bytes, 10(200KB) LOS objects, 49% free, 6086KB/11MB, paused 9.628ms,6.638ms total 286.469ms" \
+  "12-12 19:55:03.000 I/tchface.runtime( 1142): Background concurrent mark compact GC freed 347KB AllocSpace bytes, 70(3640KB) LOS objects, 49% free, 3468KB/6937KB, paused 2.603ms,3.751ms total 331.996ms" \
+  "12-12 19:55:04.000 I/rbsbweather.dev( 8668): Background concurrent mark compact GC freed 7552KB AllocSpace bytes, 5(100KB) LOS objects, 49% free, 5435KB/10MB, paused 12.973ms,92.012ms total 1.254s" \
+  "12-12 19:55:05.000 I/rbsbweather.dev( 8668): Background concurrent mark compact GC freed 5664KB AllocSpace bytes, 4(80KB) LOS objects, 49% free, 5695KB/11MB, paused 33.524ms,38.978ms total 1.179s" \
+  "12-12 19:55:06.000 I/rbsbweather.dev( 8668): Background concurrent mark compact GC freed 6108KB AllocSpace bytes, 5(100KB) LOS objects, 49% free, 5647KB/11MB, paused 625us,5.041ms total 471.527ms" \
+  "12-12 19:55:07.000 I/e.wear.services( 1088): Background concurrent mark compact GC freed 3508KB AllocSpace bytes, 0(0B) LOS objects, 49% free, 3555KB/7110KB, paused 826us,29.185ms total 386.024ms" \
+  "12-12 19:55:08.000 I/rbsbweather.dev( 8668): Explicit concurrent mark compact GC freed 4752KB AllocSpace bytes, 6(284KB) LOS objects, 49% free, 5091KB/10182KB, paused 637us,4.826ms total 113.725ms" \
+  > "$T/d12/logcat-gc-frames.txt"
+printf '%s\n' "           TOTAL PSS:    61440            TOTAL RSS:   101000       TOTAL SWAP PSS:      307" > "$T/d12/meminfo.txt"
+printf '%s\n' \
+  "12-13 09:41:32.384 I/rbsbweather.dev(16338): Background concurrent mark compact GC freed 5616KB AllocSpace bytes, 9(180KB) LOS objects, 49% free, 5860KB/11MB, paused 3.659ms,10.463ms total 591.352ms" \
+  "12-13 09:41:37.497 I/id.wear.shealth( 4816): Background concurrent mark compact GC freed 3576KB AllocSpace bytes, 126(2520KB) LOS objects, 30% free, 13MB/19MB, paused 5.539ms,6.565ms total 645.579ms" \
+  "12-13 09:41:44.869 I/rbsbweather.dev(16338): Background concurrent mark compact GC freed 5776KB AllocSpace bytes, 9(180KB) LOS objects, 49% free, 5796KB/11MB, paused 5.269ms,9.694ms total 865.478ms" \
+  "12-13 09:41:52.656 I/rbsbweather.dev(16338): Explicit concurrent mark compact GC freed 3164KB AllocSpace bytes, 6(120KB) LOS objects, 49% free, 5660KB/11MB, paused 1.523ms,14.424ms total 196.243ms" \
+  > "$T/d13/logcat-gc-frames.txt"
+printf '%s\n' "        TOTAL    47925    21984    13176     8375    90672    34384    27730     6653" \
+  "           TOTAL PSS:    47925            TOTAL RSS:    90672       TOTAL SWAP PSS:     8375" > "$T/d13/meminfo.txt"
+bash "$PERF" summary "$T/d12" > "$T/log12" 2>&1; rc12=$?
+bash "$PERF" summary "$T/d13" > "$T/log13" 2>&1; rc13=$?
+ok "1.2.1: 12 Dec - only the app's 5 collections counted" "[ $rc12 = 0 ] && grep -q 'GARBAGE COLLECTIONS (RBSB-Weather): 5 during the test' '$T/log12'"
+ok "1.2.1: 12 Dec - longest single pause is the SECOND value, 92.0 ms (1.2.0 said 33.5)" "grep -q 'longest single pause 92.0 ms' '$T/log12'"
+ok "1.2.1: 12 Dec - microsecond pauses read (total 204.9 ms)" "grep -q 'pauses total 204.9 ms' '$T/log12' && grep -q '0.6,5.0 ms' '$T/log12'"
+ok "1.2.1: 12 Dec - other apps listed apart" "grep -q 'other apps.* not counted above: 3 (e.wear.services, id.wear.shealth, tchface.runtime)' '$T/log12'"
+ok "1.2.1: 13 Dec - 3 collections, longest 14.4 ms (1.2.0 said 5.5)" "[ $rc13 = 0 ] && grep -q '(RBSB-Weather): 3 during the test, pauses total 45.0 ms, longest single pause 14.4 ms' '$T/log13'"
+ok "1.2.1: 13 Dec - swap shown and flagged" "grep -q 'APP MEMORY: 46 MB; swapped out 8.2 MB (TOTAL SWAP PSS) - the memory figure is low partly' '$T/log13'"
+ok "1.2.1: 12 Dec - small swap shown, not flagged" "grep -q 'APP MEMORY: 60 MB; swapped out 0.3 MB (TOTAL SWAP PSS)\$' '$T/log12'"
+ok "1.2.1: no Tile requests reported as none" "grep -q 'WEATHER TILE: no Tile requests during the test' '$T/log13'"
+printf '%s\n' \
+  "12-13 10:00:00.100  5000  5001 I rbsbweather.dev: Background concurrent mark compact GC freed 1000KB AllocSpace bytes, 1(20KB) LOS objects, 49% free, 5MB/11MB, paused 250us,2.500ms total 50.000ms" \
+  > "$T/dt/logcat-gc-frames.txt"
+printf '%s\n' \
+  "12-13 10:00:01.000  5000  5010 I RBSBTile: TILE request state=CURRENT entries=7 hours=4 w=216dp density=2.0 font=1.0 images=6 version=abc ms=52 cpuMs=48 procUpMs=900" \
+  "12-13 10:00:01.100  5000  5010 I RBSBTile: TILE resources images=6 bytes=9000 version=abc ms=25 cpuMs=23 procUpMs=1000" \
+  "12-13 10:05:01.000  5000  5010 I RBSBTile: TILE request state=CURRENT entries=7 hours=4 w=216dp density=2.0 font=1.0 images=6 version=abc ms=40 cpuMs=38 procUpMs=300900" \
+  > "$T/dt/full-logcat.txt"
+bash "$PERF" summary "$T/dt" > "$T/logt" 2>&1; rct=$?
+ok "1.2.1: threadtime GC lines read (0.25 ms + 2.5 ms)" "[ $rct = 0 ] && grep -q '(RBSB-Weather): 1 during the test, pauses total 2.8 ms, longest single pause 2.5 ms' '$T/logt'"
+ok "1.2.1: Tile requests summarised" "grep -q 'WEATHER TILE: Tile requests 2, picture requests 1 during the test; request time median 46 ms, longest 52 ms; CPU median 43 ms' '$T/logt'"
+rm -rf "$T"
+
 echo; echo "PERF TESTS: $PASS passed, $FAIL failed"; [ $FAIL = 0 ]

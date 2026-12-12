@@ -28,9 +28,14 @@
 # printed at the end; send it and the .pftrace file to Claude.
 # Uses the connection the RBSB-Weather Watch Installer made ("Check the connection to the watch").
 # Environment for CI: RBSB_AUTO=1 (does the scrolling itself), RBSB_SERIAL, RBSB_SECS, RBSB_OUT.
+# 1.2.1 (13 Dec 2026, reporting only; nothing about the capture changes): garbage collections are counted
+# for RBSB-Weather only (1.2.0 also counted other apps' collections), every pause on each line is read (1.2.0
+# read only the first, and missed pauses logged in microseconds), and the longest single pause is reported;
+# the memory line shows how much of the app was swapped out (TOTAL SWAP PSS); Tile requests in the capture
+# (RBSBTile lines, debug and perfcheck builds) are summarised.
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.2.0"
+VERSION="1.2.1"
 LABEL="${1:-rbsb}"
 SECS="${RBSB_SECS:-20}"
 AUTO="${RBSB_AUTO:-0}"
@@ -220,11 +225,34 @@ for k in ["Total frames rendered", "Janky frames", "Janky frames (legacy)", "50t
     m = re.search(re.escape(k) + r": *([^\n]+)", g)
     if m: print(f"  {k}: {m.group(1).strip()}")
 print()
-# --- garbage collection and skipped frames
+# --- garbage collection and skipped frames (1.2.1: the app's own collections; every pause on each line)
 lg = read("logcat-gc-frames.txt")
-gcs = [l for l in lg.splitlines() if "GC freed" in l]
-pauses = [float(x) for l in gcs for x in re.findall(r"paused ([0-9.]+)ms", l)]
-print(f"GARBAGE COLLECTIONS: {len(gcs)} during the test" + (f", pauses total {sum(pauses):.1f} ms, longest {max(pauses):.1f} ms" if pauses else ""))
+def gc_lines(text):
+    """(process tag, pid, [pause ms, ...]) for each ART "GC freed" line, in -v time or threadtime format."""
+    out = []
+    for l in text.splitlines():
+        if "GC freed" not in l: continue
+        m = re.search(r"\s[VDIWE]/([^(]+?)\(\s*(\d+)\):", l) or re.search(r"^\S+ \S+\s+(\d+)\s+\d+ [VDIWE] ([^:]+?):", l)
+        if not m: continue
+        tag, pid = (m.group(1).strip(), m.group(2)) if "/" in m.group(0) else (m.group(2).strip(), m.group(1))
+        pm = re.search(r"paused ((?:[0-9.]+(?:us|ms|s),?)+)", l)
+        pauses = []
+        for v in (pm.group(1).split(",") if pm else []):
+            n = re.match(r"([0-9.]+)(us|ms|s)$", v)
+            if n: pauses.append(float(n.group(1)) * {"us": 0.001, "ms": 1.0, "s": 1000.0}[n.group(2)])
+        out.append((tag, pid, pauses))
+    return out
+allgc = gc_lines(lg)
+appgc = [g for g in allgc if "rbsbweather" in g[0]]
+other = [g for g in allgc if "rbsbweather" not in g[0]]
+pauses = [x for g in appgc for x in g[2]]
+print(f"GARBAGE COLLECTIONS (RBSB-Weather): {len(appgc)} during the test" + (
+      f", pauses total {sum(pauses):.1f} ms, longest single pause {max(pauses):.1f} ms" if pauses else ""))
+if appgc:
+    print("  each collection's pauses: " + "; ".join(",".join(f"{x:.1f}" for x in g[2]) + " ms" for g in appgc))
+if other:
+    names = sorted({g[0] for g in other})
+    print(f"  other apps' collections, not counted above: {len(other)} ({', '.join(names)})")
 sk = [int(x) for x in re.findall(r"Skipped (\d+) frames", lg)]
 print(f"SKIPPED-FRAMES WARNINGS: {len(sk)}" + (f" (up to {max(sk)} frames)" if sk else "") + f"; long frames reported (Davey): {lg.count('Davey')}")
 # --- the bezel (1.2.0, Watch 0.1.7-dev): from the full log, with debug or perfcheck builds of 0.1.7
@@ -268,8 +296,27 @@ if hw or win or ses:
 # --- CPU and memory
 cpu = [float(l.split()[8]) for l in read("top.txt").splitlines() if l.split() and l.split()[0].isdigit() and len(l.split()) > 9 and re.match(r"^[0-9.]+$", l.split()[8])]
 print(f"APP CPU: average {st.mean(cpu):.0f}%, peak {max(cpu):.0f}% (100% = one core)" if cpu else "APP CPU: -")
-m = re.search(r"TOTAL PSS: *(\d+)|^ *TOTAL +(\d+)", read("meminfo.txt"), re.M)
-if m: print(f"APP MEMORY: {int(m.group(1) or m.group(2))//1024} MB")
+mi = read("meminfo.txt")
+m = re.search(r"TOTAL PSS: *(\d+)|^ *TOTAL +(\d+)", mi, re.M)
+if m:
+    sw = re.search(r"TOTAL SWAP PSS: *(\d+)", mi)
+    swap = int(sw.group(1)) if sw else None
+    line_ = f"APP MEMORY: {int(m.group(1) or m.group(2))//1024} MB"
+    if swap is not None:
+        line_ += f"; swapped out {swap/1024:.1f} MB (TOTAL SWAP PSS)"
+        if swap >= 4096: line_ += " - the memory figure is low partly because Android moved part of the app to swap; compare with care"
+    print(line_)
+# --- the Weather Tile (1.2.1): requests the app answered during the capture (TILE_LOGS builds only)
+tl = [l for l in read("full-logcat.txt").splitlines() if "RBSBTile" in l or "TILE request" in l or "TILE resources" in l]
+treq = [l for l in tl if "TILE request" in l]; tres = [l for l in tl if "TILE resources" in l]
+if treq or tres:
+    def vals(lines, k): return [float(m.group(1)) for m in (re.search(r"\b" + k + r"=([0-9.]+)", l) for l in lines) if m]
+    ms_, cpu_ = vals(treq, "ms"), vals(treq, "cpuMs")
+    print(f"WEATHER TILE: Tile requests {len(treq)}, picture requests {len(tres)} during the test" +
+          (f"; request time median {st.median(ms_):.0f} ms, longest {max(ms_):.0f} ms" if ms_ else "") +
+          (f"; CPU median {st.median(cpu_):.0f} ms" if cpu_ else ""))
+else:
+    print("WEATHER TILE: no Tile requests during the test" + ("" if read("full-logcat.txt") else " (no full log in this folder)"))
 tr = [f for f in os.listdir(out) if f.endswith(".pftrace")]
 print(f"SYSTEM TRACE: {tr[0]} ({os.path.getsize(os.path.join(out, tr[0]))//1024} KB)" if tr else "SYSTEM TRACE: not recorded")
 print("Android's own janky-frame figure above is the one to compare between builds.")
