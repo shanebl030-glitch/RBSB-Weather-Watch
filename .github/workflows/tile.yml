@@ -11,9 +11,15 @@ on:
   push:
     branches: ["claude/watch-0.1.8"]
   workflow_dispatch:
+    inputs:
+      apk_run:
+        description: "Run id of a 'Build and test' run: its perfcheck APK (the one delivered to Shane) is checked too, on the Watch6 Classic-sized emulator"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   apk:
@@ -82,6 +88,14 @@ jobs:
         with:
           name: wear-tile-apks
           path: apk
+      - name: The delivered APKs (a 'Build and test' run's artifact), when asked for
+        if: ${{ inputs.apk_run != '' && matrix.px == 432 && matrix.rotary == 'yes' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: rbsb-weather-watch-debug-apk
+          path: delivered
+          run-id: ${{ inputs.apk_run }}
+          github-token: ${{ github.token }}
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -139,6 +153,12 @@ jobs:
           if [ "${{ matrix.px }}" = 432 ] && [ "${{ matrix.rotary }}" = yes ]; then
             echo "== the same cost measurement on the perfcheck build (release code and settings)"
             adb install -r -t "$PERF" > /dev/null && COST_ONLY=1 bash scripts/emulator/tile-check.sh emu-out/perfcheck 432 "perfcheck" || RC=1
+          fi
+          if [ -d delivered ]; then
+            DP=$(ls delivered/*_perfcheck.apk | head -1)
+            echo "== the delivered perfcheck APK itself: $(basename "$DP") $(stat -c %s "$DP") bytes, SHA-256 $(sha256sum "$DP" | cut -d' ' -f1)"
+            adb install -r -t "$DP" > /dev/null && bash scripts/emulator/tile-check.sh emu-out/delivered 432 "delivered perfcheck" || RC=1
+            for f in emu-out/delivered/tile-*.png; do cp "$f" "emu-out/tile-delivered-$(basename "$f" .png | sed 's/^tile-//').png"; done
           fi
           exit $RC
       - name: Screenshots in the log (artifacts are not readable from the review environment)
