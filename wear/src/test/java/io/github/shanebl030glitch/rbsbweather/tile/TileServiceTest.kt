@@ -68,17 +68,19 @@ class TileServiceTest {
 
     private fun dp(d: Any?): Float = (d as? DimensionBuilders.DpProp)?.value ?: 0f
 
-    /** The height of the stacked column under the root (spacers plus boxes), in dp. */
+    /** Where the lowest box ends (its layer's top padding plus its height), in dp. */
     private fun stackHeight(t: TileBuilders.Tile): Float {
         val root = firstRoot(t) as LayoutElementBuilders.Box
-        val col = root.contents.single() as LayoutElementBuilders.Column
-        return col.contents.sumOf { c ->
-            when (c) {
-                is LayoutElementBuilders.Spacer -> dp(c.height).toDouble()
-                is LayoutElementBuilders.Box -> dp(c.height).toDouble()
-                else -> 0.0
+        return root.contents.maxOf { layer ->
+            val l = layer as LayoutElementBuilders.Box
+            val top = dp(l.modifiers?.padding?.top)
+            val inner = l.contents.single()
+            top + when (inner) {
+                is LayoutElementBuilders.Box -> dp(inner.height)
+                is LayoutElementBuilders.Image -> dp(inner.height)
+                else -> 0f
             }
-        }.toFloat()
+        }
     }
 
     @Test fun upToDateWeather() {

@@ -36,6 +36,8 @@ object TileLayout {
     const val LARGE_FONT = 1.15f
     /** The width the mock-ups were drawn for (432 px at density 2). */
     const val DESIGN_DP = 216f
+    /** How far neighbouring line boxes may overlap (their text doesn't fill them). */
+    const val OVERLAP_DP = 6f
 
     // The app's colours (ui/Style.kt Palette).
     private const val TEXT = 0xFFFFFFFF.toInt()
@@ -60,7 +62,7 @@ object TileLayout {
 
     /** The whole Tile for one frame: [w] the screen width in dp, [fs] the font scale. */
     fun root(f: TileFrame, w: Float, fs: Float, open: ActionBuilders.LaunchAction): LayoutElement {
-        val stack = Stack()
+        val stack = Stack(fs)
         val note = f.note != null
         stack.add((if (note) 0.14f else 0.155f) * w, 20f * fs, text(f.place, 14f, ACCENT, bold = true, boxW = 0.62f * w, boxH = 20f * fs))
         when (f.state) {
@@ -104,7 +106,7 @@ object TileLayout {
                 .setClickable(ModifiersBuilders.Clickable.Builder().setId("open").setOnClick(open).build())
                 .setSemantics(ModifiersBuilders.Semantics.Builder().setContentDescription(describe(f)).build())
                 .build())
-            .addContent(stack.column())
+            .also { stack.placeInto(it) }
             .build()
     }
 
@@ -205,22 +207,27 @@ object TileLayout {
             .build()
 
     /**
-     * Places boxes down the screen at the mock-up's positions: each box is centred on its line; a
-     * box that would overlap the one above (a large font) is moved down instead.
+     * Places boxes on the screen at the mock-up's positions (each centred on its line), as layers
+     * of the root box with a top padding, so neighbouring line boxes may overlap a little as the
+     * mock-up's lines do. A box overlapping the one above by more than [OVERLAP_DP] (a large font,
+     * a narrow screen) is moved down instead, so text never runs into text.
      */
-    private class Stack {
+    private class Stack(private val fs: Float) {
         private val items = ArrayList<Triple<Float, Float, LayoutElement>>()
         fun add(centreY: Float, height: Float, e: LayoutElement) { items += Triple(centreY - height / 2, height, e) }
-        fun column(): LayoutElement {
-            val col = Column.Builder().setWidth(expand()).setHeight(wrap()).setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            var y = 0f
+        fun placeInto(root: Box.Builder) {
+            var bottom = 0f
             for ((top, h, e) in items.sortedBy { it.first }) {
-                val gap = top - y
-                if (gap >= 0.5f) col.addContent(Spacer.Builder().setHeight(dp(gap)).build())
-                col.addContent(e)
-                y = max(top, y) + h
+                val t = max(top, bottom - OVERLAP_DP * fs)
+                root.addContent(Box.Builder().setWidth(expand()).setHeight(wrap())
+                    .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                    .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_TOP)
+                    .setModifiers(ModifiersBuilders.Modifiers.Builder()
+                        .setPadding(ModifiersBuilders.Padding.Builder().setTop(dp(t)).build()).build())
+                    .addContent(e)
+                    .build())
+                bottom = t + h
             }
-            return col.build()
         }
     }
 }
