@@ -5,7 +5,12 @@
 # updates (seconds apart, the app's process restarted for each). This measures three patterns:
 #   A. one process, SYNCS syncs INTERVAL s apart (the phone link delivering into a cached app);
 #   B. a fresh process for each sync, INTERVAL s apart (Play services waking the app for each delivery);
-#   C. control: the old rapid pattern, a fresh process every 25 s.
+#   C. control: the old rapid pattern, a fresh process every 25 s;
+#   D. a fresh process that then stays alive (120 s), 3 times, each well away from any other refresh
+#      (is it the fresh process, or a refresh shortly before, that delays the first refresh?);
+#   E. a fresh process that ends straight after its request, then up to 10 minutes without touching the
+#      Tile, twice (is such a refresh lost, or only late?).
+# MODES (default ABC) chooses the patterns, e.g. MODES=DE.
 # For each sync: was the Tile refreshed (the app answered a Tile request), how long after, and did the
 # screen change. Usage: tile-sync-interval.sh OUT PX LABEL [INTERVAL_S] [SYNCS]     Created By Shane BlackbuRn
 set -u
@@ -57,6 +62,8 @@ result() {  # mode sync latency change
   note "$1 sync $2: refreshed $( [ "$3" = none ] && echo "NO (not within ${WINDOW} s)" || echo "after $3 s"), screen changed $4"
 }
 
+MODES=${MODES:-ABC}
+if [[ $MODES == *A* ]]; then
 # --- A: one process, syncs INTERVAL s apart (the sync times come from the app's own log line)
 adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#syncSeries \
   -e syncs "$SYNCS" -e intervalS "$INTERVAL" "$RUNNER" > "$OUT/series.txt" 2>&1 &
@@ -68,7 +75,9 @@ for k in $(seq 1 "$SYNCS"); do
   result A "$k" "$(first_after "${T:-0}")" "$(shot_cmp "A-$k")"
 done
 wait "$SER"; grep -q "OK (1 test)" "$OUT/series.txt" && note "A: instrumentation finished normally" || { note "A: instrumentation did not finish normally"; tail -15 "$OUT/series.txt"; }
+fi
 
+if [[ $MODES == *B* ]]; then
 # --- B: a fresh process per sync, INTERVAL s apart (alternating night scenes, so the screen changes)
 for k in $(seq 1 "$SYNCS"); do
   T0=$(date +%s); T=$(dnow)
@@ -78,7 +87,9 @@ for k in $(seq 1 "$SYNCS"); do
   result B "$k" "$(first_after "$T")" "$(shot_cmp "B-$k")"
   R=$(( INTERVAL - ($(date +%s) - T0) )); [ "$R" -gt 0 ] && sleep "$R"
 done
+fi
 
+if [[ $MODES == *C* ]]; then
 # --- C: control, the rapid pattern (a fresh process every 25 s; window 20 s)
 WINDOW=20
 for k in $(seq 1 "$SYNCS"); do
@@ -89,15 +100,43 @@ for k in $(seq 1 "$SYNCS"); do
   result C "$k" "$(first_after "$T")" "$(shot_cmp "C-$k")"
   R=$(( 25 - ($(date +%s) - T0) )); [ "$R" -gt 0 ] && sleep "$R"
 done
+fi
+
+if [[ $MODES == *D* ]]; then
+# --- D: a fresh process that stays alive for 120 s after its sync, 3 times, 200 s apart
+WINDOW=120
+for k in 1 2 3; do
+  adb shell am force-stop $PKG; sleep 60                     # nothing refreshed for at least a minute before
+  adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#syncSeries \
+    -e syncs 1 -e intervalS 0 -e tailS 125 "$RUNNER" > "$OUT/series-D$k.txt" 2>&1
+  T=$(adb logcat -d -v epoch -s RBSBTileSync:I | tr -d '\r' | grep "SYNC 1 of" | tail -1 | awk '{printf "%d", $1}')
+  result D "$k" "$(first_after "${T:-0}")" "$(shot_cmp "D-$k")"
+done
+fi
+
+if [[ $MODES == *E* ]]; then
+# --- E: a fresh process that ends straight after its request; then up to 600 s, the Tile untouched
+WINDOW=600
+for k in 1 2; do
+  adb shell am force-stop $PKG; sleep 60
+  T=$(dnow)
+  [ $((k % 2)) = 0 ] && S=clear_night || S=rain_night
+  prepare "$S" || note "E sync $k: prepare failed"
+  for _ in $(seq 1 120); do [ "$(first_after "$T")" != none ] && break; sleep 5; done
+  result E "$k" "$(first_after "$T")" "$(shot_cmp "E-$k")"
+done
+fi
 rm -f "$OUT/prev.png"
 
 python3 - "$OUT/rows.txt" "$LABEL" "$INTERVAL" <<'PY'
 import sys, statistics
 rows = [l.split() for l in open(sys.argv[1]) if l.strip()]
 lab, iv = sys.argv[2], sys.argv[3]
-names = {"A": f"one process, {iv} s apart", "B": f"fresh process, {iv} s apart", "C": "control: fresh process, 25 s apart"}
-for m in "ABC":
+names = {"A": f"one process, {iv} s apart", "B": f"fresh process, {iv} s apart", "C": "control: fresh process, 25 s apart",
+         "D": "fresh process kept alive 120 s, nothing refreshed for 60 s before", "E": "fresh process ending at once; watched 600 s, Tile untouched"}
+for m in "ABCDE":
     r = [x for x in rows if x[0] == m]
+    if not r: continue
     ok = [x for x in r if x[2] != "none"]
     lat = [float(x[2]) for x in ok]
     ch = [x for x in r if float(x[3]) >= 0.01]

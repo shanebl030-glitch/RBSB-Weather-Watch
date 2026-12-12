@@ -56,12 +56,14 @@ class TileDeviceTest {
      * Wear OS 4/5 investigation (1.0.0-rc1, G1): phone-like syncs MINUTES apart in one running process,
      * as when the phone link delivers new weather while the app is cached. Each sync stores a newer
      * snapshot (alternating 11 and 24 degrees, so each refresh visibly changes the Tile) and asks the
-     * Tile to refresh, exactly as the phone link's onChanged does. Arguments: syncs (6), intervalS (150).
+     * Tile to refresh, exactly as the phone link's onChanged does. Arguments: syncs (6), intervalS (150),
+     * tailS (60: how long the process stays alive after the last sync).
      */
     @Test fun syncSeries() {
         val args = InstrumentationRegistry.getArguments()
         val n = args.getString("syncs")?.toInt() ?: 6
         val intervalMs = (args.getString("intervalS")?.toLong() ?: 150L) * 1000
+        val tailMs = (args.getString("tailS")?.toLong() ?: 60L) * 1000
         val store = WeatherRepository.store(ctx)
         for (i in 1..n) {
             val now = System.currentTimeMillis()
@@ -72,7 +74,7 @@ class TileDeviceTest {
             assertEquals(Outcome.Saved, store.offerSnapshot(SnapshotCodec.encode(snap), now))
             TileUpdates.request(ctx)
             android.util.Log.i("RBSBTileSync", "SYNC $i of $n temp=${if (warm) 24 else 11} at=$now")
-            Thread.sleep(if (i < n) intervalMs else 60_000L)        // after the last: time for its refresh
+            Thread.sleep(if (i < n) intervalMs else tailMs)         // after the last: time for its refresh
         }
     }
 
