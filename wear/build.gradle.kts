@@ -16,8 +16,8 @@ android {
         targetSdk = 36                  // Wear OS 6 / Android 16 behaviour (see docs/SDK_LEVELS.md)
         // Watch version codes live in their own range so they can never be confused with the
         // phone app's (14 for 0.7.2): 1_000_000 + major*10_000 + minor*100 + patch.
-        versionCode = 1_000_107
-        versionName = "0.1.7-dev"
+        versionCode = 1_000_108
+        versionName = "0.1.8-dev"
         // On-device tests on the emulators (Moon parity and memory; Data Layer from Stage 3).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Sample weather and the test launch options (DebugOptions): debug and perfcheck builds only
@@ -28,6 +28,9 @@ android {
         // perfcheck builds, so the bezel can be measured on the optimised build too. Never in release
         // (CI checks the value in each APK).
         buildConfigField("boolean", "INPUT_LOGS", "false")
+        // 0.1.8-dev: a log line for each Tile request with its timing and CPU time (RBSBTile), so the
+        // Tile's cost can be measured. Debug and perfcheck only; never in release (CI checks it).
+        buildConfigField("boolean", "TILE_LOGS", "false")
     }
 
     signingConfigs {
@@ -49,6 +52,7 @@ android {
             signingConfig = signingConfigs.getByName("sharedDebug")
             buildConfigField("boolean", "TEST_SAMPLES", "true")
             buildConfigField("boolean", "INPUT_LOGS", "true")
+            buildConfigField("boolean", "TILE_LOGS", "true")
         }
         getByName("release") {
             isMinifyEnabled = false
@@ -66,6 +70,7 @@ android {
             signingConfig = signingConfigs.getByName("sharedDebug")
             buildConfigField("boolean", "TEST_SAMPLES", "true")
             buildConfigField("boolean", "INPUT_LOGS", "true")
+            buildConfigField("boolean", "TILE_LOGS", "true")
             matchingFallbacks += listOf("release")
         }
     }
@@ -124,6 +129,13 @@ dependencies {
     implementation("com.google.android.gms:play-services-wearable:20.0.1")       // Data Layer
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation("androidx.wear.compose:compose-navigation:1.4.1")             // detail screens, swipe back
+
+    // 0.1.8-dev: the Weather Tile (document 40). ProtoLayout's basic elements only (decision T3);
+    // concurrent-futures answers the Tile's requests from a background thread.
+    implementation("androidx.wear.tiles:tiles:1.6.2")
+    implementation("androidx.wear.protolayout:protolayout:1.4.2")
+    implementation("androidx.wear.protolayout:protolayout-expression:1.4.2")
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
     testImplementation("androidx.compose.ui:ui-test-junit4")                     // screen tests (Robolectric)
     debugImplementation("androidx.compose.ui:ui-test-manifest")                  // debug only; its activity is kept unexported (src/debug)
 

@@ -14,6 +14,7 @@ import com.google.android.gms.wearable.Wearable
 import io.github.shanebl030glitch.rbsbweather.sync.RefreshCodec
 import io.github.shanebl030glitch.rbsbweather.sync.RefreshRequest
 import io.github.shanebl030glitch.rbsbweather.sync.SyncFormat
+import io.github.shanebl030glitch.rbsbweather.tile.TileUpdates
 import io.github.shanebl030glitch.rbsbweather.ui.PhoneStatus
 import io.github.shanebl030glitch.rbsbweather.ui.WeatherRepository
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,8 @@ object PhoneLink {
     const val TAG = "RBSBSync"
     private const val CALL_LIMIT_MS = 10_000L
 
-    fun inbox(ctx: Context): Inbox = Inbox(WeatherRepository.store(ctx), onChanged = { WeatherRepository.changed() },
+    // New weather or settings: open screens redraw, and the Weather Tile is asked to refresh (0.1.8-dev).
+    fun inbox(ctx: Context): Inbox = Inbox(WeatherRepository.store(ctx), onChanged = { WeatherRepository.changed(); TileUpdates.request(ctx) },
         log = { android.util.Log.i(TAG, it) })
 
     fun limiter(ctx: Context) = RefreshLimiter(File(ctx.applicationContext.filesDir, "weather/last-refresh-request"))

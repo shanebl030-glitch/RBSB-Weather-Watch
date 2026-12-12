@@ -137,6 +137,16 @@ jobs:
           [ "$D" = true ] && [ "$P" = true ] && [ "$R" = false ] || { echo "INPUT LOGS CHECK FAILED"; exit 1; }
           echo "INPUT LOGS CHECK OK"
 
+      - name: Tile request logs in debug and perfcheck only, never in release (0.1.8-dev)
+        run: |
+          set -e
+          DD=$(ls -d "$ANDROID_HOME"/build-tools/*/dexdump | sort -V | tail -1)
+          v() { "$DD" "$1" 2>/dev/null | grep -A3 "name *: 'TILE_LOGS'" | grep -m1 -oE "value *: *(true|false)" | grep -oE "true|false"; }
+          D=$(v wear/build/outputs/apk/debug/*.apk); P=$(v wear/build/outputs/apk/perfcheck/*.apk); R=$(v wear/build/outputs/apk/release/*.apk)
+          echo "TILE_LOGS: debug $D, perfcheck $P, release $R"
+          [ "$D" = true ] && [ "$P" = true ] && [ "$R" = false ] || { echo "TILE LOGS CHECK FAILED"; exit 1; }
+          echo "TILE LOGS CHECK OK"
+
       - name: 64-bit check
         run: python3 scripts/check-64bit.py wear/build/outputs/apk/debug/*.apk wear/build/outputs/apk/release/*.apk
 
@@ -153,7 +163,7 @@ jobs:
           echo "== Debug APK: $DBG"
           "$AAPT" dump badging "$DBG" | head -3 | tee badging.txt
           grep -q "package: name='io.github.shanebl030glitch.rbsbweather.dev'" badging.txt || { echo "Debug package is not ...rbsbweather.dev"; exit 1; }
-          grep -q "versionCode='1000107'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
+          grep -q "versionCode='1000108'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
           grep -q "minSdkVersion:'33'" <("$AAPT" dump badging "$DBG") || { echo "minSdk is not 33"; exit 1; }
           grep -q "targetSdkVersion:'36'" <("$AAPT" dump badging "$DBG") || { echo "targetSdk is not 36"; exit 1; }
           "$AS" verify --print-certs "$DBG" | tee dbg-signer.txt
@@ -210,7 +220,7 @@ jobs:
           cp wear/build/outputs/apk/perfcheck/*.apk out/rbsb-weather-watch_${V}_perfcheck.apk
           cd out && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
       - name: The private beta APK in the log (branch claude/stage-3-beta only; artifacts are not readable from the review environment)
-        if: github.ref_name == 'claude/stage-3-beta' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'claude/watch-anim' || github.ref_name == 'claude/watch-0.1.6' || github.ref_name == 'claude/watch-0.1.7'))
+        if: github.ref_name == 'claude/stage-3-beta' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'claude/watch-anim' || github.ref_name == 'claude/watch-0.1.6' || github.ref_name == 'claude/watch-0.1.7' || github.ref_name == 'claude/watch-0.1.8'))
         run: |
           cd out
           for A in *_debug.apk *_perfcheck.apk; do

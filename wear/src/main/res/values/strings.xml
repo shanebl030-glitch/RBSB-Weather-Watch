@@ -2,4 +2,5 @@
 <!-- RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn -->
 <resources>
     <string name="app_name">RBSB-Weather</string>
+    <string name="tile_label">RBSB-Weather</string>
 </resources>

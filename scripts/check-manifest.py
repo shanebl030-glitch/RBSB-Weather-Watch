@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Phone-link safeguards (Stage 3, decision D6): reads `aapt2 dump xmltree` of an APK's manifest
 and fails if the app requests any permission outside the allowlist, or exports any component
-other than the launcher activity, the Data Layer listener (DATA_CHANGED for /rbsb/v1/ only) and
-the ones listed below with their reasons.
+other than the launcher activity, the Data Layer listener (DATA_CHANGED for /rbsb/v1/ only), the
+Weather Tile (BIND_TILE_PROVIDER only, 0.1.8-dev) and the ones listed below with their reasons.
 Usage: check-manifest.py XMLTREE.txt PACKAGE      Created By Shane BlackbuRn
 """
 import re
@@ -76,6 +76,13 @@ def main(path, pkg):
             if good:
                 ok_components.append(name); continue
             bad.append(f"{name}: listener must take only DATA_CHANGED for wear://*/rbsb/v1/ (got {actions} {datas})")
+            continue
+        # The Weather Tile (0.1.8-dev, document 40): only the system's tile host can bind it
+        # (BIND_TILE_PROVIDER is a system permission), and it answers only tile requests.
+        if name == base + ".tile.WeatherTileService":
+            if perm == "com.google.android.wearable.permission.BIND_TILE_PROVIDER" and actions == ["androidx.wear.tiles.action.BIND_TILE_PROVIDER"]:
+                ok_components.append(name); continue
+            bad.append(f"{name}: the Tile must be protected by BIND_TILE_PROVIDER and take only the tile action (got {perm} {actions})")
             continue
         # AndroidX's profile installer: exported, but only the system shell (DUMP) can send to it
         if name == "androidx.profileinstaller.ProfileInstallReceiver" and perm == "android.permission.DUMP":

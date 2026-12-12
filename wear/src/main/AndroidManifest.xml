@@ -43,5 +43,22 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/rbsb/v1/" />
             </intent-filter>
         </service>
+
+        <!-- The Weather Tile (0.1.8-dev, document 40): only the system's tile host can bind it
+             (BIND_TILE_PROVIDER); it reads the weather the phone already sent and opens the app
+             when tapped. No permissions are needed. -->
+        <service
+            android:name=".tile.WeatherTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_preview" />
+        </service>
     </application>
 </manifest>
