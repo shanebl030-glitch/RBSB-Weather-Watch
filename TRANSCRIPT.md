@@ -589,4 +589,26 @@ Delivered at about 20:30:
   - perfcheck APKs aren't byte-identical across CI runs (debug are).
 - **Not merged, not production-signed, not installed on the watch.** Physical acceptance is Shane's.
 
+## 13 Dec 2026 · 0.1.8-dev physical validation
+
+**09:48, Shane.** He installed 0.1.8-dev Perfcheck over 0.1.7-dev on his Watch6 Classic. He reported:
+- the Tile looks amazing, updates automatically, and the hourly rollover is in sync;
+- taps open the app correctly;
+- bezel and touch are smooth, animations excellent, no freezing;
+- battery experience very positive;
+- no visual changes required.
+
+He sent a capture (`a26f1c8e…7a12`, verified) and photographs of the Tile at 07:35 and 09:30, and asked for: analysis against 0.1.7 allowing for the workload; investigation of the 120 px frame and the 21 ms median delay; input, GC and frame evidence; Tile activity; W3; battery recorded separately; observed versus measured; and a baseline recommendation. No code changes, merge, signing or publishing; Android and Desktop untouched.
+
+**Analysis (documentation only):**
+- **Workload:** about twice as fast as the 0.1.7 capture (median gap 111 ms against 231 ms; 31 fast notches against 11), first screen only.
+- **Frames:** glide 54.6 fps; 56.6/s presented.
+- **Notches:** 64/64, asked = moved.
+- **The 120 px frame:** a held 33 ms frame at 2.8 px/ms; on-time frames peaked at 65.9 px.
+- **Median delay:** notches arriving mid-glide wait for the frame (median 20 ms); at rest 1 ms.
+- **GC:** longest pause 14.4 ms.
+- **Memory:** not comparable (8.4 MB swapped).
+- **Tile:** no refresh during the capture.
+- **Recommendations:** close W3 on Shane's observation; accept 0.1.8-dev as the production development baseline.
+
 Created By Shane BlackbuRn

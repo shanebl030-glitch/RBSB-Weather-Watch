@@ -201,4 +201,179 @@ git tag -a watch-v0.1.7-dev-accepted 33c6f8b -m "RBSB-Weather Watch 0.1.7-dev: a
 git push origin watch-v0.1.7-dev-accepted
 ```
 
+## 9. Physical validation on Shane's Galaxy Watch6 Classic (13 Dec 2026)
+
+**Summary.**
+- **Your test:** 0.1.8-dev Perfcheck on your Galaxy Watch6 Classic, with an extremely positive report and no visual changes needed.
+- **The capture:** consistent with it. Gliding runs at about 55 frames a second, as in 0.1.7. Every bezel notch scrolled exactly its full step. There were no long frames, no skipped frames and no visible garbage-collection pauses.
+- **The two figures that look worse** (120 px largest frame, 21 ms median input delay) come from **much faster turning** in this capture, not from a change in the app. 0.1.8 didn't change the bezel code.
+- **Not measured on the watch:** the Tile's own cost, because the Tile didn't refresh during the 37-second capture.
+- **My recommendation:** accept 0.1.8-dev as the production development baseline (§9).
+
+### 1. The capture
+
+| | |
+|---|---|
+| File | `20261213-094106-home-bezel.zip`, 15 files, ZIP integrity OK |
+| SHA-256 | `a26f1c8e52d5811845194910297359b36e86fa78183d20d754c755253af27a12` (matches your value) |
+| App | `0.1.8-dev+perfcheck`, not debuggable; SM-R950, Wear OS 6 (API 36), 60 Hz |
+| Conditions | Battery 83 %, thermal 0, power saving off, animation scale 1 |
+| App copies | 1 before, 1 after |
+| Crashes, ANRs, skipped-frame warnings, long-frame (Davey) reports | None |
+| Screens used | The first screen only. No taps, no Hourly or Moon (the 0.1.7 capture visited both) |
+
+### 2. The workloads were different, and that matters
+
+| | 0.1.7 capture (12 Dec) | 0.1.8 capture (13 Dec) |
+|---|---|---|
+| Notches | 80 | 64 |
+| Median gap between notches | 231 ms | **111 ms** (about twice as fast) |
+| Fast notches (< 120 ms apart) | 11 | **31** |
+| Steady (120–400 ms) / single (> 400 ms) | 48 / 16 | 7 / 22 |
+| Median scrolling speed (per frame) | 0.49 px/ms | **0.91 px/ms** |
+| Fastest scrolling | 2.2 px/ms | **4.0 px/ms** |
+| Screens | First screen, Hourly, Moon (two screen changes) | First screen only |
+| Moving time | 16.3 s | 8.2 s |
+
+**This capture is mostly quick bursts of 3–7 notches separated by pauses.** The 0.1.7 capture was mostly steady turning. Faster scrolling moves the list further in each frame and brings new rows on screen more often. Any figure measured per frame or per input therefore has to be read against the speed.
+
+### 3. Results, read against the workload
+
+| Measure | 0.1.7 | 0.1.8 | Reading |
+|---|---|---|---|
+| Glide frames per second (app log) | 55.8 | **54.6** | The same |
+| Frames that actually reached the screen during glides (trace) | 55.2 / s | **56.6 / s** | The same. Presentation intervals median 17.6 ms, p90 27.4 ms; 15 % one refresh late in both captures |
+| Android janky frames | 15.83 % | **8.67 %** | Better, but **not a controlled comparison**: the 0.1.7 run included two screen changes and a longer, steadier workload |
+| Missed vsync / longest whole frame | 22 / 310 ms | **10 / 95.8 ms** | Better. 0.1.7's 310 ms frame was at a screen change; this run had none |
+| Garbage collections (app) | 4 + 1 at the end; longest pause 92 ms | **2 + 1 at the end; longest pause 14.4 ms** | Better in this run (§6) |
+| App CPU average / peak | 100 % / 242 % | 75 % / 180 % | Lower, but the runs differ in length and content. Indicative only |
+| App memory | 60 MB (PSS 62.3) | 46 MB (PSS 47.9) | **Not a real reduction.** In this run Android had moved 8.4 MB of the app into swap (0.3 MB in the 0.1.7 run), which lowers PSS without the app using less. The resident total (RSS) was 90.7 MB against 112.4 MB. Treat memory as unchanged, unproven either way |
+| Largest movement in one frame | 70 px | **120 px** | Faster turning (§4) |
+| Median bezel-to-app delay | 11 ms | **21 ms** | Notches arriving mid-glide (§5) |
+| Worst bezel-to-app delay | 418 ms | **185 ms** | Better |
+| Notch to first movement | median 9, max 36 ms | median 11, max 28 ms | The same |
+| Sessions per notch | 0.25 | 0.33 | More single notches (22 against 16) |
+| First-screen recompositions while scrolling | 1 in 80 notches | **2 in 64** | Both at the start of a burst (09:41:28.4 and 09:41:43.5); invisible, as in 0.1.7 |
+
+### 4. The 120 px frame
+
+- **How many:** 16 of 475 frames moved more than 60 px. **15 of them were frames held for an extra refresh** (33 ms, or 49 ms once), all in fast bursts (τ 28 ms, the quickest spring setting) at 2.1–3.7 px/ms.
+- **The 120 px frame** (09:41:58.202) is a 33 ms frame at 2.8 px/ms: two frames' worth of movement shown at once. The list's speed didn't jump.
+- **Frames that arrived on time:** the largest was **65.9 px**, the only one over 60. That one came at 4 px/ms, the fastest moment of the capture.
+- **Same cause as the accepted 70 px exception.** At that speed one frame is simply further. Reducing it means a slower spring (more lag) or a cheaper sky (visual change), and you have ruled out both. It is the expected behaviour of a list following a fast spin, and you describe it as smooth.
+- **Held frames by speed:** the proportion of held frames was the same as 0.1.7 at slow and medium speeds (6 % / 7 % against 6 % / 12 %). Above 1.5 px/ms it was 20 % (0.1.7: 10 %, from only 72 frames at that speed). Fast scrolling brings new rows on screen more often, which makes some frames heavier.
+
+**Result: an exception, recorded and explained. Not a regression, and no change proposed.**
+
+### 5. The median input delay
+
+The delay splits into the system part (Android's input reader to its dispatcher) and the app part (dispatcher to the app):
+
+| | 0.1.7 | 0.1.8 |
+|---|---|---|
+| System part: median / p90 / max | 10 / 74 / 410 ms | 7 / 100 / 209 ms |
+| App part: median / p90 / max | 2 / 13 / 42 ms | 8 / 34 / 140 ms |
+| App part for **notches arriving while a glide is drawing** | 54 notches: median 3 ms | **37 notches: median 20 ms** (max 53) |
+| App part for notches arriving **at rest** | 26 notches: median −1 ms (log rounding) | 27 notches: median **1 ms** |
+
+- **Mid-glide notches:** a notch that arrives while the app is drawing a glide frame waits for that frame to finish, up to one or two refreshes.
+- **At rest:** a notch is handled within about a millisecond, as before.
+- **Why it waited longer in this run:** the bursts were faster, so notches more often met a heavy frame.
+- **The 140 ms worst case** was a notch at rest at 09:41:52.821, just after an "explicit" garbage collection at 09:41:52.656. An explicit collection is normally triggered by a diagnostic memory read, so this one was probably caused by the measuring tool.
+- **What you feel** is the time from turning to the list moving. Notch to first movement stayed at median 11 ms (max 28), and **every notch was answered**.
+
+**Result: explained by the workload; no app change proposed.** Shortening the wait would mean interrupting a frame mid-draw, which risks the smoothness you have accepted.
+
+### 6. Bezel inputs, garbage collection and frame timing
+
+- **Every notch scrolled exactly as expected:**
+  - 64 notches from the bezel reached the app (64/64);
+  - in the 21 completed sessions, **asked = moved for every one** (136 px per notch);
+  - the last 6 notches (816 px) were still gliding when the capture stopped, but the log shows them moved in full (815.9 px; remainder 0);
+  - **no notch hit a list end** (no `ROTARY boundary` lines), so there were no intentional drops either;
+  - none lost, none doubled.
+- **Garbage collection:**
+  - two background collections, at 09:41:32.4 and 09:41:44.9, with pauses 3.7 + 10.5 ms and 5.3 + 9.7 ms;
+  - one explicit collection at 09:41:52.7 (1.5 + 14.4 ms);
+  - **longest pause 14.4 ms** (0.1.7: 92 ms);
+  - the tool's "longest 5.5 ms" reads only the first pause of each line, the known tool limitation from 12 Dec.
+- **Frame timing:**
+  - framestats: GPU median 19.3 ms (0.1.7: 20.3), render thread median 8.4 ms (12.1), whole frame max 95.8 ms (310);
+  - the GPU, mostly drawing the animated sky, remains the biggest stage. Frames are pipelined, so they still reach the screen about 56 times a second, as in 0.1.7;
+  - gfxinfo's "99th GPU percentile 4950 ms" is again the overflow bucket, not a real frame.
+
+### 7. Tile activity, CPU and memory on the watch
+
+- **No Tile refresh happened during the capture:**
+  - no `RBSBTile` log lines;
+  - no `rbsb-tile` thread in the trace.
+
+  The capture lasts 37 seconds and the Tile refreshes only after a phone sync or hourly, so this is expected. **The Tile's CPU and memory cost on the watch is therefore not measured.**
+- **The emulator figures stand as the only measurement:** the delivered perfcheck took 48 ms of CPU per Tile request and 23 ms for the pictures, with 32.8 MB PSS for a Tile-only process (report §5).
+- **What the capture does show:** the Tile didn't affect the app while you were scrolling.
+- **To measure it on the watch later (optional):** run `rbsb-watch-perf` while a sync arrives, or I can add a Tile mode to the tool. That would be a tool change, needing your approval.
+
+### 8. W3, battery, and what you observed
+
+**W3 (the sky freezing and resuming):**
+- Your observation: no freezing or stuttering, and weather animations remain excellent.
+- The capture agrees: no skipped-frame warnings, no Davey reports, longest frame 95.8 ms, longest collection pause 14.4 ms, presentation as steady as in 0.1.7.
+- **Recommendation: close W3**, on your observation, with the capture as supporting evidence. I've recorded it as "recommended for closure", so that the closure is your decision.
+
+**Battery (your experience, recorded separately):**
+- You report a very positive battery experience with 0.1.8-dev and the Tile.
+- That is your experience, not a measurement. **The formal P1 battery comparison remains deferred and is not marked as passed.**
+
+**What you observed, and what was measured independently:**
+
+| Item | Observed by you | Measured independently |
+|---|---|---|
+| Installed over 0.1.7-dev | Yes | — |
+| The Tile looks right | "Looks amazing"; no visual changes required. **Photographs 07:35 and 09:30**: the layout matches the approved design and the emulator renders (place, icon, temperature, condition, high/low, four hours, "Updated") | The emulator renders matched the mock-ups (0.1.8 report) |
+| Updates automatically | Yes. Photos: "Updated 07:27" taken at 07:35; "Updated 09:29" taken at 09:30 | Emulators: refresh 2–16 s after new weather |
+| Hourly rollover in sync | Yes. Photos: 07:35 shows 08:00–11:00; 09:30 shows 10:00–13:00, the next four whole hours both times | Emulators and unit tests: the timeline changes on the hour with no request |
+| Repeated taps open the app correctly | Yes | Emulators: 6 taps → 1 copy. This capture: 1 copy before and after |
+| Bezel and touch smooth; animations excellent; no freezing | Yes | This capture (bezel). Touch wasn't captured this time; it was unchanged on the emulator |
+| Battery very positive | Yes | **Not measured (P1 deferred)** |
+
+The photographs were taken on your watch at 07:35 and 09:30 (file names `20261213_073518.heic` and `20261213_093002.heic`; SHA-256 `93c3ab1b…` and `e787bda4…`, first 16 hex digits). They are kept in the handover. The data shown is real weather for Waiuku.
+
+### 9. Recommendation
+
+**Accept 0.1.8-dev as the production development baseline.**
+- It works as designed on your watch, by your observation and by the photographs.
+- The bezel figures match 0.1.7 once the faster workload is allowed for.
+- Every input was handled correctly.
+- No new long frames, pauses or skipped frames.
+- No outstanding defect in the app.
+
+**Exceptions recorded:**
+- 120 px on held frames during fast spins (on-time max 65.9 px);
+- mid-glide input waits about one frame;
+- Tile cost on the watch not measured;
+- memory not comparable in this run (swap).
+
+**If you accept it:**
+- 0.1.8-dev becomes the baseline;
+- 0.1.7-dev stays the previous rollback point;
+- the rollback tag still needs pushing by you;
+- W3 can be closed on your confirmation.
+
+### 10. Outstanding before production 1.0.0 (nothing here blocks accepting 0.1.8-dev)
+
+| # | Item | Status |
+|---|---|---|
+| B1 | **The released Android 0.7.3 has no watch link**: a production Android 0.8.x release is needed first | Separate approval (yours) |
+| B2 | **Production signing and signing gate 2**: decision D7 (my recommendation: sign in the Android repository's existing protected workflow, no key copy) | Your decision |
+| F1 | Development diagnostics still active in release builds: per-notch rotary logs, sky timing log/file/About line | Approved in principle; needs implementation approval |
+| F2 | The release build = the accepted perfcheck configuration; versions rc1 1_009_901, 1.0.0 1_010_000 | Approved in principle |
+| — | APK is 3.2 MB larger (ProtoLayout). R8 shrinking is possible but changes the build you accepted, so it would need its own validation | Your choice at Stage 3 |
+| — | Perfcheck/release APKs are not byte-identical between CI runs (debug are). For a release, the published file is the one signed and checked, but reproducibility should be looked at | Stage 3 investigation |
+| — | Tile refreshes were unreliable on the Wear OS 4 and 5 emulators in some runs; Wear OS 6 fine on emulator and watch. The compatibility statement for 1.0.0 must say "physically tested on Wear OS 6" | Documentation |
+| — | The Tile's cost on the watch not measured; battery P1 deferred | Documented, not passed |
+| — | The rollback tag `watch-v0.1.7-dev-accepted` is not yet pushed (checked: no tags in the repository) | You (commands in the 0.1.8 report §8) |
+| — | `rbsb-watch-perf` reads only the first GC pause per line | A tool fix, optional |
+| D5 | README screenshots from your watch: these two photos are good candidates, or a screenshot (Home + Back together) gives a clean image | At Stage 3 |
+| — | Android and Desktop: untouched throughout | — |
+
 Created By Shane BlackbuRn
