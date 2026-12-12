@@ -1,0 +1,131 @@
+# Wear OS 4 and 5 Tile refreshes at realistic sync spacing (1.0.0-rc1, G1; production release plan
+# section 7). Test scripts only: the app is unchanged. scripts/emulator/tile-sync-interval.sh compares
+# syncs minutes apart (one running process, and a fresh process per sync) with the old rapid pattern,
+# on Wear OS 4, 5 and 6 (6 as the control that always passed). Screenshots are kept as artifacts.
+# Created By Shane BlackbuRn
+name: Tile at realistic sync intervals
+
+on:
+  workflow_dispatch:
+    inputs:
+      interval:
+        description: "Seconds between syncs (A and B)"
+        required: false
+        default: "150"
+      syncs:
+        description: "Syncs per pattern"
+        required: false
+        default: "6"
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Build the debug APK once
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Build
+        run: ./gradlew --no-daemon :wear:assembleDebug :wear:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wear-sync-apks
+          path: |
+            wear/build/outputs/apk/debug/*.apk
+            wear/build/outputs/apk/androidTest/debug/*.apk
+          retention-days: 3
+
+  wear:
+    name: ${{ matrix.label }}
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: "Wear OS 4 (API 33) 432px", api: "33", px: 432, rotary: "no" }
+          - { label: "Wear OS 5 (API 34) 480px rotary", api: "34", px: 480, rotary: "yes" }
+          - { label: "Wear OS 6 (API 36) 432px rotary (control)", api: "36", px: 432, rotary: "yes" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDK packages
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          # Wear OS images from the stable channel and, if Google publishes newer ones there,
+          # the beta/canary channels. Tags vary by version, so match any tag containing "wear".
+          { "$SDK" --list 2>/dev/null; "$SDK" --list --channel=3 2>/dev/null; } \
+            | grep -oE "system-images;android-[0-9]+(\.[0-9]+)?(-[a-z0-9]+)?;[a-z0-9_-]*wear[a-z0-9_-]*;x86_64" | sort -u | tee wear-images.txt
+          api() { echo "$1" | sed -E 's/^system-images;android-([0-9]+).*/\1/'; }
+          if [ "${{ matrix.api }}" = "newest" ]; then
+            IMG=$(while read -r l; do echo "$(api "$l") $l"; done < wear-images.txt | sort -n -k1,1 | tail -1 | cut -d' ' -f2)
+          else
+            IMG=$(grep -m1 -E "^system-images;android-${{ matrix.api }}(\.[0-9]+)?;" wear-images.txt || true)
+          fi
+          [ -n "$IMG" ] || { echo "NO WEAR OS IMAGE for API ${{ matrix.api }} in the SDK repository"; exit 1; }
+          echo "IMG=$IMG" >> "$GITHUB_ENV"
+          echo "Using $IMG"
+          CH=""; "$SDK" --list 2>/dev/null | grep -q "$IMG" || CH="--channel=3"
+          yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: wear-sync-apks
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Create the watch emulator
+        run: |
+          AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$AVDM" list device -c | grep -i wear | tee devices.txt
+          DEV=$(grep -m1 -i "wearos_large_round" devices.txt || grep -m1 -i "round" devices.txt)
+          echo no | "$AVDM" create avd -n watch -k "$IMG" -d "$DEV" --force
+          AVD_DIR="$ANDROID_AVD_HOME/watch.avd"
+          CFG="$AVD_DIR/config.ini"
+          echo "AVD config: $CFG"
+          sed -i '/^hw.lcd.width/d;/^hw.lcd.height/d;/^hw.lcd.density/d;/^hw.rotaryInput/d;/^hw.ramSize/d' "$CFG"
+          {
+            echo "hw.lcd.width=${{ matrix.px }}"
+            echo "hw.lcd.height=${{ matrix.px }}"
+            echo "hw.lcd.density=320"
+            echo "hw.rotaryInput=${{ matrix.rotary }}"
+            echo "hw.ramSize=2048"
+          } >> "$CFG"
+          grep -E "image.sysdir|hw.lcd|hw.rotary|hw.ramSize|hw.device.name" "$CFG"
+      - name: Boot, install, measure
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          mkdir -p "$HOME/.android"
+          [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
+          export ADB_VENDOR_KEYS="$HOME/.android/adbkey"
+          adb kill-server || true; adb start-server
+          emulator -avd watch -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > emulator.log 2>&1 &
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
+          echo "Booted after about $((i * 4)) s; $(adb shell getprop ro.build.fingerprint | tr -d '\r')"
+          sleep 45
+          APP=$(find apk -name 'wear-debug.apk' | head -1); TEST=$(find apk -name 'wear-debug-androidTest.apk' | head -1)
+          adb install -r -t "$APP" > /dev/null && adb install -r -t "$TEST" > /dev/null || { echo "INSTALL FAILED"; exit 1; }
+          python3 -m pip install --quiet pillow 2>/dev/null || pip install --quiet --break-system-packages pillow
+          bash scripts/emulator/tile-sync-interval.sh out ${{ matrix.px }} "${{ matrix.label }}" "${{ inputs.interval || '150' }}" "${{ inputs.syncs || '6' }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sync-${{ strategy.job-index }}
+          path: |
+            out/
+            emulator.log
+          retention-days: 30

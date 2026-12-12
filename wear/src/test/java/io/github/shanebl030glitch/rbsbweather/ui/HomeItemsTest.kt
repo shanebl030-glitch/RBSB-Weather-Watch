@@ -52,4 +52,16 @@ class HomeItemsTest {
         val days = a.filterIsInstance<HomeItem.Day>().map { it.key }
         assertTrue(days.all { it.startsWith("day:20") })               // keyed by date, not position
     }
+
+    // 1.0.0-rc1 (plan section 3): the "Sky: ..." timing line at the end of About is a developer reading,
+    // listed in debug and perfcheck builds only. Everything else on the page is identical.
+    @Test fun skyTimingLineOnlyWithDiagnostics() {
+        val m = model("clear-day", 10 * 60_000L)
+        val dev = homeItems(m, skyPerf = true)
+        val release = homeItems(m, skyPerf = false)
+        assertEquals(1, dev.count { it is HomeItem.SkyPerf })
+        assertEquals(0, release.count { it is HomeItem.SkyPerf })
+        assertEquals("nothing else changes", dev.filter { it !is HomeItem.SkyPerf }, release)
+        assertTrue("About still ends with its gap", release.last() is HomeItem.End)
+    }
 }

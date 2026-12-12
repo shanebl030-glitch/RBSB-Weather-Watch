@@ -76,7 +76,7 @@ val ICON_ITEM_TYPES = setOf<Any>("hour", "day")
  * The first screen's items after the sky, in order, from [m]: the same sections, rows, texts and
  * gaps as 0.1.5 drew. Keys are unique (a repeated name gets a number).
  */
-fun homeItems(m: HomeModel): List<HomeItem> = Perf.trace("Build.homeItems") {
+fun homeItems(m: HomeModel, skyPerf: Boolean = SkyStats.enabled): List<HomeItem> = Perf.trace("Build.homeItems") {
     val out = ArrayList<HomeItem>(64)
     val used = HashMap<String, Int>()
     fun k(base: String): String { val n = used.merge(base, 1, Int::plus)!!; return if (n == 1) base else "$base#$n" }
@@ -116,7 +116,8 @@ fun homeItems(m: HomeModel): List<HomeItem> = Perf.trace("Build.homeItems") {
     // About
     out += HomeItem.Title(k("about"), "About")
     m.about.forEachIndexed { i, line -> out += HomeItem.AboutLine(k("about:$i"), line, first = i == 0) }
-    out += HomeItem.SkyPerf(k("about:sky"))
+    // The live "Sky: ..." timing line: a developer reading, debug and perfcheck builds only (1.0.0-rc1)
+    if (skyPerf) out += HomeItem.SkyPerf(k("about:sky"))
     out += HomeItem.End(k("about:end"))
     out
 }

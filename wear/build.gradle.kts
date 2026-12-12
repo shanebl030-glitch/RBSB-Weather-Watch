@@ -16,8 +16,8 @@ android {
         targetSdk = 36                  // Wear OS 6 / Android 16 behaviour (see docs/SDK_LEVELS.md)
         // Watch version codes live in their own range so they can never be confused with the
         // phone app's (14 for 0.7.2): 1_000_000 + major*10_000 + minor*100 + patch.
-        versionCode = 1_000_108
-        versionName = "0.1.8-dev"
+        versionCode = 1_009_901             // 1.0.0-rc1 (production release plan section 5)
+        versionName = "1.0.0-rc1"
         // On-device tests on the emulators (Moon parity and memory; Data Layer from Stage 3).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Sample weather and the test launch options (DebugOptions): debug and perfcheck builds only
@@ -31,6 +31,11 @@ android {
         // 0.1.8-dev: a log line for each Tile request with its timing and CPU time (RBSBTile), so the
         // Tile's cost can be measured. Debug and perfcheck only; never in release (CI checks it).
         buildConfigField("boolean", "TILE_LOGS", "false")
+        // 1.0.0-rc1 (production release plan section 3, F1): the sky's developer diagnostics - its
+        // 10-second timing log and SKY STALL warnings (RBSBSky), the sky-frame-timing.csv file and the
+        // "Sky: ..." line on the About page. Debug and perfcheck only; never in release (CI checks it).
+        // The sky's quality controller still measures frame times internally in every build.
+        buildConfigField("boolean", "DIAG_LOGS", "false")
     }
 
     signingConfigs {
@@ -53,6 +58,7 @@ android {
             buildConfigField("boolean", "TEST_SAMPLES", "true")
             buildConfigField("boolean", "INPUT_LOGS", "true")
             buildConfigField("boolean", "TILE_LOGS", "true")
+            buildConfigField("boolean", "DIAG_LOGS", "true")
         }
         getByName("release") {
             isMinifyEnabled = false
@@ -71,9 +77,16 @@ android {
             buildConfigField("boolean", "TEST_SAMPLES", "true")
             buildConfigField("boolean", "INPUT_LOGS", "true")
             buildConfigField("boolean", "TILE_LOGS", "true")
+            buildConfigField("boolean", "DIAG_LOGS", "true")
             matchingFallbacks += listOf("release")
         }
     }
+
+    // CI only (1.0.0-rc1 release-configuration check on the emulator): -Prbsb.testRelease=true builds
+    // the on-device tests against the release build, so they can put weather in its store and confirm
+    // that its diagnostics are off. Without the property nothing changes; no build delivered to anyone
+    // ever uses it, and the release APK itself is the same either way (CI compares its code).
+    if (project.findProperty("rbsb.testRelease") == "true") testBuildType = "release"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

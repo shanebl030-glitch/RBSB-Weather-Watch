@@ -71,4 +71,23 @@ class SkyStatsTest {
             assertEquals(stats.csv(), f.readLines()[1])
         } finally { dir.deleteRecursively() }
     }
+
+    // 1.0.0-rc1 (plan section 3): with the diagnostics off (release builds) nothing is logged, stored or shown.
+    @Test fun whenDisabledNothingIsWrittenOrShown() {
+        val dir = Files.createTempDirectory("skystats4").toFile()
+        val was = SkyStats.enabled
+        try {
+            SkyStats.enabled = false
+            SkyStats.latest.value = null
+            val stats = WindowStats(0L, 10.0, 300, 30.0, 5.0, 8.0, 12.0, 0.0,
+                io.github.shanebl030glitch.rbsbweather.scene.Quality.HIGH, false, "keep",
+                io.github.shanebl030glitch.rbsbweather.scene.Quality.HIGH)
+            SkyStats.recordAsync(stats, dir)
+            SkyStats.stall(500.0, 3.0, "test")                        // returns quietly
+            Thread.sleep(300)                                         // longer than any background write takes
+            assertTrue("no timing file", !java.io.File(dir, SkyStats.FILE).exists())
+            assertEquals(null, SkyStats.latest.value)                 // no "Sky:" reading for About
+            assertEquals(0, dir.listFiles()!!.size)
+        } finally { SkyStats.enabled = was; dir.deleteRecursively() }
+    }
 }

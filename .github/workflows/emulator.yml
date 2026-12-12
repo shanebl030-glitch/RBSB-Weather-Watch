@@ -7,7 +7,7 @@ name: Wear OS emulators
 
 on:
   push:
-    branches: ["claude/stage-*", "claude/emulator-*", "claude/watch-0.1.6", "claude/watch-0.1.7", "claude/watch-0.1.8"]
+    branches: ["claude/stage-*", "claude/emulator-*", "claude/watch-0.1.6", "claude/watch-0.1.7", "claude/watch-0.1.8", "claude/watch-1.0"]
   pull_request:
   workflow_dispatch:
 

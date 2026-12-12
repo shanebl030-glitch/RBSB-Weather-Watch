@@ -7,6 +7,7 @@
 // Created By Shane BlackbuRn
 package io.github.shanebl030glitch.rbsbweather.sky
 
+import io.github.shanebl030glitch.rbsbweather.BuildConfig
 import kotlinx.coroutines.channels.Channel
 
 /**
@@ -23,7 +24,9 @@ object RotaryInput {
 
     /** A rotary event from the activity's fallback, in pixels (positive = clockwise / down). */
     fun send(pixels: Float, eventMs: Long = -1L) {
-        try { android.util.Log.i("RBSBInput", "ROTARY activity $pixels px") } catch (e: Throwable) { }
+        // 1.0.0-rc1: the per-notch log line only in debug and perfcheck builds (INPUT_LOGS); the bezel
+        // code path itself is unchanged.
+        if (BuildConfig.INPUT_LOGS) try { android.util.Log.i("RBSBInput", "ROTARY activity $pixels px") } catch (e: Throwable) { }
         val n = RotaryNotch(pixels, eventMs)
         synchronized(this) {
             val t = targets.lastOrNull()
@@ -46,9 +49,9 @@ object RotaryInput {
     /** How many lists are registered now (for the tests). */
     val registered: Int get() = synchronized(this) { targets.size }
 
-    /** A rotary event seen by the list itself (Compose focus path); logged for the emulator test. */
+    /** A rotary event seen by the list itself (Compose focus path); logged for the emulator test (INPUT_LOGS builds only). */
     fun seen(pixels: Float) {
-        try { android.util.Log.i("RBSBInput", "ROTARY compose $pixels px") } catch (e: Throwable) { }
+        if (BuildConfig.INPUT_LOGS) try { android.util.Log.i("RBSBInput", "ROTARY compose $pixels px") } catch (e: Throwable) { }
     }
 
     /** Pixels of rotation that move one sample. */

@@ -52,6 +52,30 @@ class TileDeviceTest {
         Thread.sleep(25_000)
     }
 
+    /**
+     * Wear OS 4/5 investigation (1.0.0-rc1, G1): phone-like syncs MINUTES apart in one running process,
+     * as when the phone link delivers new weather while the app is cached. Each sync stores a newer
+     * snapshot (alternating 11 and 24 degrees, so each refresh visibly changes the Tile) and asks the
+     * Tile to refresh, exactly as the phone link's onChanged does. Arguments: syncs (6), intervalS (150).
+     */
+    @Test fun syncSeries() {
+        val args = InstrumentationRegistry.getArguments()
+        val n = args.getString("syncs")?.toInt() ?: 6
+        val intervalMs = (args.getString("intervalS")?.toLong() ?: 150L) * 1000
+        val store = WeatherRepository.store(ctx)
+        for (i in 1..n) {
+            val now = System.currentTimeMillis()
+            val warm = i % 2 == 0
+            val snap = TileScenarios.snapshot(now, ageMs = TileScenarios.MIN, currentTemp = if (warm) 24.0 else 11.0,
+                currentCode = if (warm) 0 else 61, codes = if (warm) listOf(0, 1, 2, 3) else listOf(61, 63, 61, 3),
+                sun = TileScenarios.DAY, sequence = 100L + i)
+            assertEquals(Outcome.Saved, store.offerSnapshot(SnapshotCodec.encode(snap), now))
+            TileUpdates.request(ctx)
+            android.util.Log.i("RBSBTileSync", "SYNC $i of $n temp=${if (warm) 24 else 11} at=$now")
+            Thread.sleep(if (i < n) intervalMs else 60_000L)        // after the last: time for its refresh
+        }
+    }
+
     companion object {
         /** "timeline": the orange warning ends this long after it is stored, and the data turns 3 h old after [TIMELINE_OLD_MS]. */
         const val TIMELINE_WARNING_MS = 100_000L

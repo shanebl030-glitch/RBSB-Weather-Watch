@@ -1,0 +1,167 @@
+# Release-configuration regression check (1.0.0-rc1, production release plan section 3; G1).
+# On one emulator, in this order: the accepted 0.1.8-dev perfcheck (6493529), the 1.0.0-rc1 perfcheck,
+# the 1.0.0-rc1 RELEASE build, and the 0.1.8-dev perfcheck again (shows whether the emulator stayed
+# steady). scripts/emulator/release-check.sh runs the same sequence on each and the results are compared.
+#
+# The release build has no signature of its own (only the protected workflow will sign it). To install
+# it on the emulator it is signed here with the PUBLIC test key, inside this job only: that copy is
+# never uploaded, printed or kept, and could not update a real installation of the app anyway.
+# Created By Shane BlackbuRn
+name: Release configuration check
+
+on:
+  push:
+    branches: ["claude/watch-1.0"]
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+      BASE: "6493529"     # the accepted 0.1.8-dev app source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: "Wear OS 6 (API 36) 432px rotary, like Watch6 Classic 43 mm (SM-R950)", api: "36", px: 432, rotary: "yes" }
+          - { label: "Wear OS 4 (API 33) 432px, like an un-updated Watch6", api: "33", px: 432, rotary: "no" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: SDK packages
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          yes | "$SDK" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          { "$SDK" --list 2>/dev/null; "$SDK" --list --channel=3 2>/dev/null; } \
+            | grep -oE "system-images;android-[0-9]+(\.[0-9]+)?(-[a-z0-9]+)?;[a-z0-9_-]*wear[a-z0-9_-]*;x86_64" | sort -u > wear-images.txt
+          IMG=$(grep -m1 -E "^system-images;android-${{ matrix.api }}(\.[0-9]+)?;" wear-images.txt || true)
+          [ -n "$IMG" ] || { echo "NO WEAR OS IMAGE for API ${{ matrix.api }}"; exit 1; }
+          echo "IMG=$IMG" >> "$GITHUB_ENV"; echo "Using $IMG"
+          CH=""; "$SDK" --list 2>/dev/null | grep -q "$IMG" || CH="--channel=3"
+          yes | "$SDK" $CH "emulator" "platform-tools" "$IMG" > /dev/null
+      - name: Build (this branch, and the accepted 0.1.8-dev)
+        run: |
+          set -e
+          mkdir -p b
+          # 1.0.0-rc1: the release build exactly as CI builds it, then again with its on-device tests
+          ./gradlew --no-daemon -q :wear:assembleRelease
+          cp wear/build/outputs/apk/release/wear-release-unsigned.apk b/release-plain.apk
+          ./gradlew --no-daemon -q -Prbsb.testRelease=true :wear:assembleRelease :wear:assembleReleaseAndroidTest
+          cp wear/build/outputs/apk/release/wear-release-unsigned.apk b/release-unsigned.apk
+          cp wear/build/outputs/apk/androidTest/release/*.apk b/release-test-unsigned.apk
+          ./gradlew --no-daemon -q :wear:assemblePerfcheck :wear:assembleDebugAndroidTest
+          cp wear/build/outputs/apk/perfcheck/wear-perfcheck.apk b/rc1-perfcheck.apk
+          cp wear/build/outputs/apk/androidTest/debug/*.apk b/dev-test.apk
+          git worktree add -q ../base "$BASE"
+          (cd ../base && ./gradlew --no-daemon -q :wear:assemblePerfcheck)
+          cp ../base/wear/build/outputs/apk/perfcheck/wear-perfcheck.apk b/018-perfcheck.apk
+          # The release APK's code must be the same with and without the test option (it only adds tests)
+          python3 - <<'PY'
+          import hashlib, zipfile
+          def dex(p):
+              z = zipfile.ZipFile(p)
+              return {n: hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if n.endswith(".dex") or n in ("AndroidManifest.xml", "resources.arsc")}
+          a, b = dex("b/release-plain.apk"), dex("b/release-unsigned.apk")
+          same = a == b
+          print(f"RELEASE CODE SAME WITH AND WITHOUT THE TEST OPTION: {'yes' if same else 'NO'} ({len(a)} entries compared)")
+          if not same:
+              for n in sorted(set(a) | set(b)):
+                  if a.get(n) != b.get(n): print("  differs:", n)
+              raise SystemExit(1)
+          PY
+          # Test-key signature for the emulator only (see the header). Not uploaded or printed.
+          AS="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          for f in release release-test; do
+            "$AS" sign --ks keystore/rbsb-test.keystore --ks-pass pass:rbsbtest --key-pass pass:rbsbtest --ks-key-alias rbsbtest \
+              --out b/$f-testkey.apk b/$f-unsigned.apk
+          done
+          sha256sum b/*.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator, then the four runs
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"; mkdir -p "$ANDROID_AVD_HOME"
+          DEV=$("$AVDM" list device -c | grep -m1 -i "wearos_large_round" || "$AVDM" list device -c | grep -m1 -i round)
+          echo no | "$AVDM" create avd -n watch -k "$IMG" -d "$DEV" --force
+          CFG="$ANDROID_AVD_HOME/watch.avd/config.ini"
+          sed -i '/^hw.lcd.width/d;/^hw.lcd.height/d;/^hw.lcd.density/d;/^hw.rotaryInput/d;/^hw.ramSize/d' "$CFG"
+          printf 'hw.lcd.width=${{ matrix.px }}\nhw.lcd.height=${{ matrix.px }}\nhw.lcd.density=320\nhw.rotaryInput=${{ matrix.rotary }}\nhw.ramSize=2048\n' >> "$CFG"
+          mkdir -p "$HOME/.android"; [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"
+          export ADB_VENDOR_KEYS="$HOME/.android/adbkey"; adb kill-server || true; adb start-server
+          emulator -avd watch -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot > emulator.log 2>&1 &
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
+          sleep 45
+          DEVPKG=io.github.shanebl030glitch.rbsbweather.dev; REL=io.github.shanebl030glitch.rbsbweather
+          bash scripts/emulator/release-check.sh b/018-perfcheck.apk b/dev-test.apk $DEVPKG 0.1.8-perfcheck out/a | tee -a rc.txt
+          bash scripts/emulator/release-check.sh b/rc1-perfcheck.apk b/dev-test.apk $DEVPKG rc1-perfcheck out/b | tee -a rc.txt
+          bash scripts/emulator/release-check.sh b/release-testkey.apk b/release-test-testkey.apk $REL rc1-release out/c | tee -a rc.txt
+          bash scripts/emulator/release-check.sh b/018-perfcheck.apk b/dev-test.apk $DEVPKG 0.1.8-again out/d | tee -a rc.txt
+          adb uninstall $REL > /dev/null 2>&1 || true
+          echo "=== SUMMARY (by measurement)"; awk '{print $3, $2, substr($0, index($0,$4))}' rc.txt | sort -s -k1,1
+          # The release build's pass conditions
+          python3 - <<'PY'
+          import re
+          rows = {}
+          for l in open("rc.txt"):
+              parts = l.rstrip("\n").split(" ", 3)
+              if len(parts) == 4 and parts[0] == "RC": rows[(parts[1], parts[2])] = parts[3]
+          r = lambda k: rows.get(("rc1-release", k), "?")
+          checks = {
+              "weather stored and shown": r("weather") == "stored",
+              "no crashes": r("crashes") == "0",
+              "no sky diagnostics in the log": r("log.RBSBSky") == "0" and r("log.sky-window") == "0",
+              "no input or rotary logs": r("log.RBSBInput") == "0" and r("log.rotary") == "0",
+              "no Tile logs": r("log.RBSBTile") == "0",
+              "no Sky: line on About": r("about.sky-lines") in ("0", "?") and r("about.sky-line") == "",
+              "About shows 1.0.0-rc1 and the credit": "1.0.0-rc1" in r("about.version") and r("about.credit") not in ("0", "?"),
+              "Tile taps open one copy": r("tile.taps-copies") == "1",
+              "in-app check passed (settings and files)": r("device-test") == "PASS",
+          }
+          bad = [k for k, ok in checks.items() if not ok]
+          for k, ok in checks.items(): print(f"RELEASE CHECK {'PASS' if ok else 'FAIL'}: {k}")
+          print("RELEASE CHECK RESULT", "PASS" if not bad else "FAIL")
+          raise SystemExit(1 if bad else 0)
+          PY
+      - name: Screenshots in the log (release run, and 0.1.8-dev for comparison)
+        if: always()
+        run: |
+          python3 -m pip install --quiet pillow 2>/dev/null || pip install --quiet --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for d, lab in (("out/a", "018"), ("out/c", "release")):
+              for name in ("sky", "about", "tile", "after-tap"):
+                  path = f"{d}/{name}.png"
+                  if not os.path.exists(path): continue
+                  im = Image.open(path).convert("RGB"); buf = io.BytesIO(); im.save(buf, "PNG")
+                  b = base64.b64encode(buf.getvalue()).decode()
+                  print(f"SCREENSHOT-BEGIN rc-{lab}-{name}.png {im.size[0]}x{im.size[1]}")
+                  for i in range(0, len(b), 4000): print(b[i:i+4000])
+                  print("SCREENSHOT-END")
+          PY
+      - name: Results (no APKs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: releasecheck-${{ strategy.job-index }}
+          path: |
+            out/
+            rc.txt
+            emulator.log
+          retention-days: 14

@@ -147,8 +147,35 @@ jobs:
           [ "$D" = true ] && [ "$P" = true ] && [ "$R" = false ] || { echo "TILE LOGS CHECK FAILED"; exit 1; }
           echo "TILE LOGS CHECK OK"
 
+      - name: Sky diagnostics in debug and perfcheck only, never in release (1.0.0-rc1, plan section 3)
+        run: |
+          set -e
+          DD=$(ls -d "$ANDROID_HOME"/build-tools/*/dexdump | sort -V | tail -1)
+          v() { "$DD" "$1" 2>/dev/null | grep -A3 "name *: 'DIAG_LOGS'" | grep -m1 -oE "value *: *(true|false)" | grep -oE "true|false"; }
+          D=$(v wear/build/outputs/apk/debug/*.apk); P=$(v wear/build/outputs/apk/perfcheck/*.apk); R=$(v wear/build/outputs/apk/release/*.apk)
+          echo "DIAG_LOGS: debug $D, perfcheck $P, release $R"
+          [ "$D" = true ] && [ "$P" = true ] && [ "$R" = false ] || { echo "DIAG LOGS CHECK FAILED"; exit 1; }
+          echo "DIAG LOGS CHECK OK"
+
+      - name: Release build settings (1.0.0-rc1)
+        run: |
+          set -e
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          REL=$(ls wear/build/outputs/apk/release/*.apk | head -1)
+          "$AAPT" dump badging "$REL" > rel-badging.txt
+          head -1 rel-badging.txt
+          grep -q "package: name='io.github.shanebl030glitch.rbsbweather' versionCode='1009901' versionName='1.0.0-rc1'" rel-badging.txt || { echo "RELEASE VERSION CHECK FAILED"; exit 1; }
+          ! grep -q "application-debuggable" rel-badging.txt || { echo "release is debuggable"; exit 1; }
+          "$AAPT" dump xmltree --file AndroidManifest.xml "$REL" > rel-manifest.txt
+          ! grep -q "profileable" rel-manifest.txt || { echo "release is profileable"; exit 1; }
+          ! grep -q "android:debuggable" rel-manifest.txt || { echo "release declares debuggable"; exit 1; }
+          echo "RELEASE SETTINGS OK: production package, versionCode 1009901, 1.0.0-rc1, not debuggable, not profileable"
+
       - name: 64-bit check
         run: python3 scripts/check-64bit.py wear/build/outputs/apk/debug/*.apk wear/build/outputs/apk/release/*.apk
+
+      - name: Manifest checker self-test (1.0.0-rc1, exact exported components)
+        run: python3 scripts/tests/test_check_manifest.py
 
       - name: Signing and package checks
         run: |
@@ -163,7 +190,7 @@ jobs:
           echo "== Debug APK: $DBG"
           "$AAPT" dump badging "$DBG" | head -3 | tee badging.txt
           grep -q "package: name='io.github.shanebl030glitch.rbsbweather.dev'" badging.txt || { echo "Debug package is not ...rbsbweather.dev"; exit 1; }
-          grep -q "versionCode='1000108'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
+          grep -q "versionCode='1009901'" badging.txt || { echo "Unexpected versionCode"; exit 1; }
           grep -q "minSdkVersion:'33'" <("$AAPT" dump badging "$DBG") || { echo "minSdk is not 33"; exit 1; }
           grep -q "targetSdkVersion:'36'" <("$AAPT" dump badging "$DBG") || { echo "targetSdk is not 36"; exit 1; }
           "$AS" verify --print-certs "$DBG" | tee dbg-signer.txt
@@ -198,8 +225,8 @@ jobs:
           PY
           done
 
-          echo "== Requested permissions and exported components (phone-link safeguards)"
-          for APK in "$DBG" "$REL"; do
+          echo "== Requested permissions and exported components (phone-link safeguards; exact set, 1.0.0-rc1)"
+          for APK in "$DBG" "$REL" $(ls wear/build/outputs/apk/perfcheck/*.apk | head -1); do
             PKGNAME=$("$AAPT" dump badging "$APK" | head -1 | sed -E "s/^package: name='([^']+)'.*/\1/")
             "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
             python3 scripts/check-manifest.py manifest.txt "$PKGNAME"
@@ -220,7 +247,7 @@ jobs:
           cp wear/build/outputs/apk/perfcheck/*.apk out/rbsb-weather-watch_${V}_perfcheck.apk
           cd out && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
       - name: The private beta APK in the log (branch claude/stage-3-beta only; artifacts are not readable from the review environment)
-        if: github.ref_name == 'claude/stage-3-beta' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'claude/watch-anim' || github.ref_name == 'claude/watch-0.1.6' || github.ref_name == 'claude/watch-0.1.7' || github.ref_name == 'claude/watch-0.1.8'))
+        if: github.ref_name == 'claude/stage-3-beta' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'claude/watch-anim' || github.ref_name == 'claude/watch-0.1.6' || github.ref_name == 'claude/watch-0.1.7' || github.ref_name == 'claude/watch-0.1.8' || github.ref_name == 'claude/watch-1.0'))
         run: |
           cd out
           for A in *_debug.apk *_perfcheck.apk; do
