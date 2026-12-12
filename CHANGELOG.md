@@ -4,7 +4,27 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
-## 0.1.8-dev (the Weather Tile; branch `claude/watch-0.1.8`; awaiting Shane's watch test; not merged)
+## 0.1.8-dev (the Weather Tile; branch `claude/watch-0.1.8`; **accepted by Shane 13 Dec 2026 as the final production development baseline**; not merged)
+
+**Accepted, 13 Dec 2026 10:12 (A46).**
+- 0.1.8-dev is the final production development baseline; 0.1.7-dev stays the previous rollback point.
+- W3 (sky freezing) closed. The documented bezel exceptions and the +3.2 MB APK accepted. R8 deferred to a future version.
+- The P1 battery comparison stays deferred.
+- D7 option A agreed in principle.
+- The production release plan is in handover document 45, awaiting approval.
+
+**Physical validation, 13 Dec 2026.** Shane: "The Weather Tile looks amazing on my actual watch".
+- Updates automatically; hourly rollover in sync; repeated taps open the app correctly.
+- Bezel and touch smooth; animations excellent; no freezing; battery experience very positive (not a measurement; P1 stays deferred).
+- No visual changes required.
+- Capture `20261213-094106-home-bezel.zip` (`a26f1c8e…7a12`):
+  - 54.6 glide fps (about 56.6/s presented);
+  - 64/64 notches, every one scrolled in full;
+  - janky frames 8.67 %;
+  - longest frame 95.8 ms; longest GC pause 14.4 ms.
+- The 120 px largest frame and the 21 ms median input delay follow from turning about twice as fast as in the 0.1.7 capture. Recorded as exceptions; no change proposed.
+- The Tile didn't refresh during the capture, so its cost on the watch isn't measured.
+- Details: `docs/TEST_REPORT_0.1.8-dev.md` §9.
 
 Approved by Shane on 12 Dec 2026 (A44): the Weather Tile as designed in handover document 40 (decisions T1–T6), on a separate branch from the accepted 0.1.7-dev (tag `watch-v0.1.7-dev-accepted` proposed for 33c6f8b, the rollback point). Version code 1_000_108. The app itself is unchanged: its screens, sky, animations, bezel and touch scrolling are as accepted in 0.1.7-dev.
 

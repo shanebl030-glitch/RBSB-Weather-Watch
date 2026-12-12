@@ -69,16 +69,20 @@ for s in fresh_day rain_night clear_night stale very_stale long_names warning ex
   D=$(wait_request "$N") || { note "screenshot $s: FAILED, the Tile was not refreshed within 150 s"; FAIL=1; continue; }
   sleep 3; shot "tile-$s"
   note "screenshot $s: tile-$s.png (refreshed $D s after the new weather was stored)"
+  sleep 25          # Wear OS 5 stops serving refreshes for a while after many in quick succession
 done
 
 # --- 2. changes by itself, with no new data: the screen is captured every 5 s (the Tile is not
 # shown again, so nothing asks the app for it) and the moments it changes are timed.
 N=$(requests)
+BEFORE_MS=$(( $(adb shell date +%s | tr -d '\r') * 1000 ))           # no later than the prepared time
 prepare timeline && {
   show; wait_request "$N" > /dev/null || note "timeline: the Tile was not refreshed in time"
   sleep 3; shot tile-timeline-0-warning
   AT=$(adb exec-out run-as $PKG cat files/tile-check/prepared.txt 2>/dev/null | grep -oE "at=[0-9]+" | cut -d= -f2)
-  [ -n "$AT" ] || { note "timeline: prepared time not readable"; FAIL=1; AT=0; }
+  # A perfcheck build isn't debuggable, so its files can't be read: then the device's time taken just
+  # before "prepare" stands in (at most a few seconds early, which only makes the delays look longer).
+  [ -n "$AT" ] || { AT=$BEFORE_MS; note "timeline: prepared time taken from the device clock before storing"; }
   A=$(requests)
   GONE=""; OLD=""
   for i in $(seq 1 80); do
