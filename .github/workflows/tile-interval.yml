@@ -6,6 +6,8 @@
 name: Tile at realistic sync intervals
 
 on:
+  push:
+    branches: ["claude/watch-1.0-sync"]      # a copy of claude/watch-1.0, pushed only to run this
   workflow_dispatch:
     inputs:
       interval:
