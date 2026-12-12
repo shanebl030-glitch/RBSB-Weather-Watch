@@ -10,7 +10,7 @@ Created By Shane BlackbuRn · 12 Dec 2026
   - 290/290 unit tests (25 new);
   - lint (0 errors);
   - all CI APK checks;
-  - the real Tile on all **five** Wear OS 4/5/6 emulators: every state, timed self-updates with no new data, repeated taps (one copy of the app), a large font, and the Tile's cost;
+  - the real Tile on all **five** Wear OS 4/5/6 emulators: every state, timed self-updates with no new data, repeated taps (one copy of the app), a large font, and the Tile's cost. All five passed in run 48955328482. Wear OS 6 (your watch's version) passed in every run since the fixes; the Wear OS 4 and 5 emulators were inconsistent (§4.2);
   - the app's scrolling and sky compared with 0.1.7-dev: unchanged.
 - **Not done yet:** physical testing on your Galaxy Watch6 Classic, which remains mandatory for acceptance.
 - **Status:** not merged, not production-signed, not published. Android and Desktop are unchanged.
@@ -75,9 +75,16 @@ Created By Shane BlackbuRn · 12 Dec 2026
 
 **CI APK checks:** samples, `INPUT_LOGS`, **`TILE_LOGS`** (debug true, perfcheck true, release false), signing, package, permissions, and the exported-components check. The only new exported component is the Tile service with `BIND_TILE_PROVIDER`; still no permissions.
 
-### 4.2 The real Tile on the emulators (`tile.yml`; final runs 48955328482 on c67399e and 48957982253 on 6493529, same app code)
+### 4.2 The real Tile on the emulators (`tile.yml`; full pass on all five in run 48955328482, c67399e, the same Tile code as delivered)
 
-The checks used the system's own Tile renderer on Wear OS 4 (432 px), Wear OS 5 (480 px, bezel), Wear OS 6 (432 px with a bezel like your SM-R950, and 438 px) and the newest image (498 px). The weather was put in place the way a phone sync does: stored by the same code, then a refresh request. **Result: PASS on all five.**
+The checks used the system's own Tile renderer on Wear OS 4 (432 px), Wear OS 5 (480 px, bezel), Wear OS 6 (432 px with a bezel like your SM-R950, and 438 px) and the newest image (498 px). The weather was put in place the way a phone sync does: stored by the same code, then a refresh request. **Result: PASS on all five** in run 48955328482.
+
+**The later runs on 6493529** (only the preview picture changed): 48957982253, 48962503227, and 48959837957 for the delivered APK.
+- **Wear OS 6, 432 and 438 px:** passed every time.
+- **The Wear OS 4 and 5 emulators sometimes stopped serving Tile refreshes** after the first few updates. With no refresh, those states couldn't be shown; nothing was ever drawn wrongly. Everything they did show was correct, and the taps check passed on them every time.
+- **The 498 px image** once missed one refresh within 150 s.
+
+The Tile code is identical across these runs. The cause is how those emulator images' Tile host handles a rapid series of refreshes from a process that the test restarts each time. It's recorded as an open limitation (§7), not as a pass.
 
 | Check | Result |
 |---|---|
@@ -93,7 +100,13 @@ The checks used the system's own Tile renderer on Wear OS 4 (432 px), Wear OS 5 
 
 ### 4.3 The delivered perfcheck APK itself
 
-Run 48959837957 (`tile.yml` with `apk_run`) installed the **delivered** perfcheck (`4c3236ce…decb`) on the Watch6 Classic-sized emulator and ran the full Tile check on it. Result: **see §8**.
+Run 48962503227 (`tile.yml` with `apk_run`) installed the **delivered** perfcheck (`4c3236ce…decb`) on the Watch6 Classic-sized emulator (Wear OS 6, 432 px, bezel) and ran the full Tile check on it. **Result: PASS.**
+- all 9 states rendered correctly;
+- the warning disappeared 59 s after its end time, and the old-data look appeared 35 s after the threshold, with 0 requests to the app;
+- 6 taps → 1 copy of the app;
+- cost: **48 ms CPU per Tile request (median, cold), 46 ms warm; 23 ms for the pictures; 32.8 MB PSS** for the app's process when only the Tile has run.
+
+An earlier attempt (48959837957) passed the states, taps and cost. Its timeline step couldn't read the stored time from a non-debuggable build; the script was fixed to use the device clock.
 
 This was done because perfcheck builds of the same commit don't come out byte-identical between CI runs; debug builds do (§7).
 
@@ -131,11 +144,13 @@ The rest varies from run to run. Your physical capture shows the app's memory (0
 
 | Build (emulator) | A Tile request (6-hour timeline, ~15 frames) | Pictures (resources) |
 |---|---|---|
-| **perfcheck**, Wear OS 6 432 px | median **51 ms CPU** (63 ms elapsed), cold or warm | **15 ms CPU**; at most 17 KB of pictures |
+| **perfcheck**, Wear OS 6 432 px | median **48–51 ms CPU** (57–70 ms elapsed), cold or warm; the delivered APK 48 ms cold, 46 ms warm | **13–23 ms CPU**; 17–29 KB of pictures |
 | debug, five emulators | median 141–276 ms CPU cold, 142–154 ms warm | median 36–45 ms CPU; up to 33 KB |
 | Before the 12 h → 6 h change (perfcheck) | ~55–70 ms CPU | — |
 
-- **Memory:** the app's process, started for the Tile alone (no screen opened), was **51–54 MB PSS** on four emulators (Wear OS 5 measured 23 MB). Wear OS stops it again soon after.
+- **Memory:** the app's process, started for the Tile alone (no screen opened):
+  - **32.8 MB PSS** with the delivered perfcheck;
+  - 51–54 MB with debug builds (one Wear OS 5 run measured 23 MB). Wear OS stops it again soon after.
 - **How often it runs:**
   - only when the system asks: after a phone sync (about every 15 minutes, when the Tile has been seen), on the hourly safety net, and when the Tile is added;
   - nothing runs in between: no animation, network, alarms or wake locks;
@@ -165,6 +180,7 @@ The rest varies from run to run. Your physical capture shows the app's memory (0
 - **Perfcheck APKs of the same commit differ byte-for-byte between CI runs.** Debug APKs are identical: the debug APK of commit c67399e came out the same in four separate runs. The cause wasn't investigated further; the likely candidates are build-time files in release-type builds. For that reason the delivered perfcheck APK was itself put through the full Tile check (§4.3).
 - **The emulators ran in real time:** midnight, time-zone changes and daylight saving were proven by unit tests, not on a device.
 - **Wear OS 4's renderer** shortens over-long text at a word, without "…".
+- **Tile refreshes on the Wear OS 4 and 5 emulators were unreliable in some runs** (§4.2). Wear OS 6 behaved consistently. Your watch is on Wear OS 6. Wear OS 4 and 5 watches can't be tested physically here, which matters for the 1.0.0 compatibility statement (Stage 3).
 
 ## 8. Delivered files
 
@@ -175,7 +191,7 @@ The rest varies from run to run. Your physical capture shows the app's memory (0
 
 - **Origin:** both from CI run 48958585161 on 6493529, decoded and checked against the log's size and SHA.
 - **Identity:** package `io.github.shanebl030glitch.rbsbweather.dev`; version code 1000108; signed with the shared test key (`a9618b32…`), the same as 0.1.7 and 0.1.6; ZIP intact; the Tile service present.
-- **Delivered perfcheck check (§4.3):** run 48959837957, result: _filled in below_.
+- **Delivered perfcheck check (§4.3):** run 48962503227, **PASS**.
 
 **The rollback tag (to run yourself):** in a clone of RBSB-Weather-Watch on your laptop:
 

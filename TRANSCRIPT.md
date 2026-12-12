@@ -536,4 +536,57 @@ CI fixes: the version code check, the beta script's APK name, and the workflows 
 - **Comparison limits:** the debug-vs-perfcheck limits are recorded in the test report §9.5.
 - **Records:** A42 recorded; W2 closed for development; W3 unchanged.
 
+## 12 Dec 2026 (night) · 0.1.8-dev: the Weather Tile
+
+**20:08, Shane (A43):**
+- the next stages: the Tile, then 1.0.0-rc1 and 1.0.0;
+- mock-ups, technical proposal and validation plan first;
+- release readiness review.
+
+Delivered at about 20:30:
+- handover `40` (Tile proposal, mock-ups);
+- handover `41` (release blockers B1 Android 0.8.x production and B2 watch signing, fixes F1/F2, decisions D1–D7).
+
+**20:29, Shane (A44).**
+- **Tile:** T1–T6 approved. Also verify:
+  - warnings expire without a sync;
+  - midnight, time zone and daylight saving;
+  - repeated taps never duplicate the app;
+  - app performance unchanged;
+  - the Tile's CPU, memory and resource costs measured.
+
+  Any significant visual deviation from the mock-ups needs his approval.
+- **Release:**
+  - D1: Stage 4 moves to 1.1;
+  - D2: W3 to be assessed physically;
+  - D3: W1 closed;
+  - D4: battery stays deferred;
+  - D5: README screenshots from his watch;
+  - D6: one final release PR (merge needs approval);
+  - D7: investigate keeping production signing local, recommendation first.
+- **Also approved:** a git tag for the 0.1.7-dev rollback point.
+- **Unchanged:** Android production is a separate approval; production hardening later; no merge, signing or publishing.
+
+**Rollback tag:** created locally. Pushing it was refused by this session's GitHub access (git push HTTP 403; API "write access not permitted"). The commands are in the test report §8, for Shane to run. Branch `claude/watch-0.1.7` stays frozen at 33c6f8b.
+
+**Development** on `claude/watch-0.1.8` from 33c6f8b:
+- **Built:** TileContent (frames and timeline, reusing the app's rules), TileLayout, TileIcons, WeatherTileService, the phone-link refresh hook, the manifest, `TILE_LOGS`, and version 0.1.8-dev.
+- **Found and fixed on the emulators:**
+  - an unset timeline end time read as "already over", so single-frame Tiles kept the previous weather;
+  - hour labels running together in a cached Tile at font 1.3×; text now ellipsises, and above 1.15× there are 3 columns and no high/low line;
+  - narrow screens get a smaller temperature;
+  - the timeline was reduced to 6 h after measuring its cost;
+  - the tile-picker preview is now the real render.
+- **Validation:**
+  - CI 290/290;
+  - the real Tile on 5 emulators: every state, warnings expiring and data ageing by themselves (0 requests to the app), 6 taps → 1 copy, font 1.3×, cost;
+  - the delivered perfcheck APK itself checked on the 432 px emulator;
+  - scrolling and sky unchanged against 0.1.7 (same debug APK as accepted).
+- **Reported honestly:**
+  - the APK is +3.2 MB (ProtoLayout library);
+  - memory PSS varied between runs, with code +3.5 MB;
+  - Wear OS 5's emulator stops serving refreshes after many in quick succession;
+  - perfcheck APKs aren't byte-identical across CI runs (debug are).
+- **Not merged, not production-signed, not installed on the watch.** Physical acceptance is Shane's.
+
 Created By Shane BlackbuRn
