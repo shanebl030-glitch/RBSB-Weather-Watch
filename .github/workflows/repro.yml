@@ -68,8 +68,11 @@ jobs:
           ./gradlew --no-daemon -q clean
           sleep 61   # a different minute, so any build-time clock value would show
           build . B
-          git worktree add -q /tmp/other-path/rbsb HEAD
+          # a real, separate clone at another path (a git worktree hides the commit from the build's
+          # version-control record, which is not what a signing workflow's checkout would see)
+          git clone -q --no-local . /tmp/other-path/rbsb && git -C /tmp/other-path/rbsb checkout -q "$(git rev-parse HEAD)"
           build /tmp/other-path/rbsb C
+          echo "REPRO version-control record: $(unzip -p out/A/release.apk META-INF/version-control-info.textproto | tr '\n' ' ')"
           for v in A B C; do for f in release perfcheck debug; do echo "REPRO sha256 $v/$f $(sha256sum out/$v/$f.apk | cut -d' ' -f1) $(stat -c %s out/$v/$f.apk)"; done; done
       - name: Compare
         run: |
