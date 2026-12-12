@@ -57,11 +57,16 @@ for _ in $(seq 1 30); do swipe_up; sleep 0.25; done; sleep 12
 adb exec-out screencap -p > "$OUT/about.png"
 dump() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb pull /sdcard/ui.xml "$1" > /dev/null 2>&1; }
 dump "$OUT/about-ui.xml"
-# the version and credit lines sit higher up About than its last screen: one short swipe back, read again
-adb shell input swipe $((W/2)) $((W*2/5)) $((W/2)) $((W*3/5)) 200; sleep 2; dump "$OUT/about-ui-2.xml"
+# the version and credit lines sit higher up About than its last screen: step back up a little at a
+# time (up to 5 short swipes), reading the screen each time, until the version line has been seen
+for k in 2 3 4 5 6; do
+  grep -q 'text="Version ' "$OUT"/about-ui*.xml 2>/dev/null && break
+  adb shell input swipe $((W/2)) $((W*2/5)) $((W/2)) $((W*3/5)) 250; sleep 2; dump "$OUT/about-ui-$k.xml"
+done
 adb exec-out screencap -p > "$OUT/about-2.png"
 if [ -s "$OUT/about-ui.xml" ]; then
-  cat "$OUT/about-ui.xml" "$OUT/about-ui-2.xml" 2>/dev/null > "$OUT/about-all.xml"
+  cat "$OUT"/about-ui*.xml 2>/dev/null > "$OUT/about-all.xml"
+  p about.texts "$(grep -oE 'text="[^"]+"' "$OUT/about-all.xml" | sort -u | sed 's/text=//' | tr '\n' ' ' | cut -c1-400)"
   p about.version "$(grep -oE 'text="Version [^"]*"' "$OUT/about-all.xml" | head -1)"
   p about.credit "$(grep -c 'Created By Shane BlackbuRn' "$OUT/about-all.xml")"
   p about.sky-line "$(grep -oE 'text="Sky: [^"]{0,40}' "$OUT/about-ui.xml" | head -1 | sed 's/text=//')"

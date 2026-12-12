@@ -261,7 +261,7 @@ As version 1. The release notes add:
   - Tile requests summarised.
 - **Tests:** 40/40.
 - **Delivered** as the standalone script, with its SHA-256. The installer `.deb` and the app are unchanged.
-- **It corrects an earlier figure:** the 0.1.7-dev capture's longest pause was 92.0 ms, not 33.5 ms (G2 report).
+- **The tool's own output now agrees with the written record:** 92.0 ms in the 0.1.7-dev capture and 14.4 ms in the 0.1.8-dev capture. The test reports had already found both by hand; the tool's 1.2.0 summaries said 33.5 ms and 5.5 ms.
 
 ## 11. Approval gates and the prerequisites of every signing run (your safeguard 6)
 

@@ -87,7 +87,7 @@ Times are shown in the place's own time. When your watch is set to a different t
 
 ## About
 
-About shows the version, the place, the weather provider and when the weather was fetched, the phone's status (once the phone link is ready), "Created By Shane BlackbuRn", the NASA credit for the Moon imagery, and the sky's latest performance (for example "Sky: High · 30.0 fps"), which helps when testing on a real watch.
+About shows the version, the place, the weather provider and when the weather was fetched, the phone's status (once the phone link is ready), "Created By Shane BlackbuRn", and the NASA credit for the Moon imagery. Development builds (debug and perfcheck) also show the sky's latest performance at the end (for example "Sky: High · 30.0 fps"), which helps when testing on a real watch; the released app doesn't (from 1.0.0-rc1).
 
 ## Supported watches (planned)
 
