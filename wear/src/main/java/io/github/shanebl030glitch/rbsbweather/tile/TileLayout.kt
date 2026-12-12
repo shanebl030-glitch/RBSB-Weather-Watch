@@ -34,6 +34,8 @@ object TileLayout {
     /** Below this width (dp), or above this font scale, the hour strip has 3 columns instead of 4. */
     const val NARROW_DP = 200f
     const val LARGE_FONT = 1.15f
+    /** The width the mock-ups were drawn for (432 px at density 2). */
+    const val DESIGN_DP = 216f
 
     // The app's colours (ui/Style.kt Palette).
     private const val TEXT = 0xFFFFFFFF.toInt()
@@ -75,8 +77,11 @@ object TileLayout {
             else -> {
                 f.note?.let { stack.add(0.208f * w, 16f * fs, text(it, 12f, AMBER, boxW = 0.70f * w, boxH = 16f * fs)) }
                 val isz = (if (note) HERO_ICON_NOTE else HERO_ICON) * w
-                val heroH = max(isz, 48f * fs)
-                stack.add((if (note) 0.35f else 0.335f) * w, heroH, hero(f, isz, heroH, w))
+                // The approved size is for 216 dp and wider (432 px watches and up); a narrower screen
+                // gets a proportionally smaller temperature so the lines below keep their places.
+                val k = minOf(1f, w / DESIGN_DP)
+                val heroH = max(isz, 48f * fs * k)
+                stack.add((if (note) 0.35f else 0.335f) * w, heroH, hero(f, isz, heroH, w, 40f * k))
                 stack.add(0.478f * w, 19f * fs, text(f.condition, 14f, SOFT, boxW = 0.74f * w, boxH = 19f * fs))
                 f.highLow?.let { stack.add(0.552f * w, 17f * fs, text(it, 13f, SOFT, boxW = 0.70f * w, boxH = 17f * fs)) }
                 val cardTop = 0.612f * w
@@ -112,7 +117,7 @@ object TileLayout {
 
     // ---------------------------------------------------------------- pieces
 
-    private fun hero(f: TileFrame, isz: Float, h: Float, w: Float): LayoutElement =
+    private fun hero(f: TileFrame, isz: Float, h: Float, w: Float, tempSp: Float): LayoutElement =
         Box.Builder().setWidth(dp(w)).setHeight(dp(h))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
@@ -120,7 +125,7 @@ object TileLayout {
                 .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
                 .addContent(image(TileIcons.heroId(f.code, f.isDay), isz))
                 .addContent(Spacer.Builder().setWidth(dp(4f)).build())
-                .addContent(Text.Builder().setText(f.temperature).setMaxLines(1).setFontStyle(font(40f, TEXT, bold = true)).build())
+                .addContent(Text.Builder().setText(f.temperature).setMaxLines(1).setFontStyle(font(tempSp, TEXT, bold = true)).build())
                 .build())
             .build()
 

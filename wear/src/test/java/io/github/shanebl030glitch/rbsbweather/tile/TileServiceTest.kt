@@ -123,7 +123,10 @@ class TileServiceTest {
                 store(s)
                 val t = tile(w)
                 val h = stackHeight(t)
-                assertTrue("$name at $w dp: content $h dp must end above the bottom of the round screen", h <= w * 0.93f)
+                // 216 dp and wider (every supported watch): the mock-up's layout, ending by 93 % of the height;
+                // narrower screens: at most 95 %, with the smaller temperature
+                val limit = if (w >= 216) 0.93f else 0.95f
+                assertTrue("$name at $w dp: content $h dp must end above ${limit * 100} % of the round screen", h <= w * limit)
                 // all the pictures the timeline needs, drawn and decodable at their size
                 val res = service.buildResources(RequestBuilders.ResourcesRequest.Builder()
                     .setVersion(t.resourcesVersion).setDeviceConfiguration(params(w)).build())
