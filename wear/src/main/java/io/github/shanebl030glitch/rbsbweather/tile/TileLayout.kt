@@ -85,7 +85,9 @@ object TileLayout {
                 val heroH = max(isz, 48f * fs * k)
                 stack.add((if (note) 0.35f else 0.335f) * w, heroH, hero(f, isz, heroH, w, 40f * k))
                 stack.add(0.478f * w, 19f * fs, text(f.condition, 14f, SOFT, boxW = 0.74f * w, boxH = 19f * fs))
-                f.highLow?.let { stack.add(0.552f * w, 17f * fs, text(it, 13f, SOFT, boxW = 0.70f * w, boxH = 17f * fs)) }
+                // With a large font (over 1.15x) there isn't room for every line on a round screen:
+                // the high and low line is left out (the app shows it); everything else stays.
+                if (fs <= LARGE_FONT) f.highLow?.let { stack.add(0.552f * w, 17f * fs, text(it, 13f, SOFT, boxW = 0.70f * w, boxH = 17f * fs)) }
                 val cardTop = 0.612f * w
                 val warning = f.warning
                 if (warning != null) {
@@ -195,13 +197,12 @@ object TileLayout {
             .build()
 
     /** One line of text, centred in a box of the given size, shortened with "…" if too long. */
-    @Suppress("DEPRECATION")
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false, boxW: Float, boxH: Float): LayoutElement =
         Box.Builder().setWidth(dp(boxW)).setHeight(dp(boxH))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .addContent(Text.Builder().setText(s).setMaxLines(1)
-                .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE_END)
+                .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)     // also a single word wider than its box
                 .setMultilineAlignment(LayoutElementBuilders.TEXT_ALIGN_CENTER)
                 .setFontStyle(font(size, color, bold)).build())
             .build()
@@ -218,7 +219,9 @@ object TileLayout {
         fun placeInto(root: Box.Builder) {
             var bottom = 0f
             for ((top, h, e) in items.sortedBy { it.first }) {
-                val t = max(top, bottom - OVERLAP_DP * fs)
+                // Lines may overlap a little at the normal font size (as in the mock-up); with a
+                // larger font they never do.
+                val t = max(top, bottom - (if (fs > 1.05f) 0f else OVERLAP_DP))
                 root.addContent(Box.Builder().setWidth(expand()).setHeight(wrap())
                     .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
                     .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_TOP)

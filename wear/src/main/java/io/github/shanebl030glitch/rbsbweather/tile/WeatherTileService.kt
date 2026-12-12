@@ -82,7 +82,7 @@ class WeatherTileService : TileService() {
             .build()
         if (BuildConfig.TILE_LOGS) log("TILE request state=${entries.first().frame.state} entries=${entries.size} hours=${TileLayout.hourCount(w, fs)} " +
             "w=${w.toInt()}dp density=${p.screenDensity} font=$fs images=${ids.size} version=$version " +
-            "ms=${ms(SystemClock.elapsedRealtimeNanos() - t0)} cpuMs=${ms(Debug.threadCpuTimeNanos() - c0)}")
+            "ms=${ms(SystemClock.elapsedRealtimeNanos() - t0)} cpuMs=${ms(Debug.threadCpuTimeNanos() - c0)} procUpMs=${procUpMs()}")
         return tile
     }
 
@@ -109,11 +109,13 @@ class WeatherTileService : TileService() {
                 .build())
         }
         if (BuildConfig.TILE_LOGS) log("TILE resources images=${ids.size} bytes=$bytes version=${req.version} " +
-            "ms=${ms(SystemClock.elapsedRealtimeNanos() - t0)} cpuMs=${ms(Debug.threadCpuTimeNanos() - c0)}")
+            "ms=${ms(SystemClock.elapsedRealtimeNanos() - t0)} cpuMs=${ms(Debug.threadCpuTimeNanos() - c0)} procUpMs=${procUpMs()}")
         return res.build()
     }
 
     private fun ms(nanos: Long) = "%.1f".format(nanos / 1e6)
+    /** How long the app's process has been running: tells a cold request (process started for it) from a warm one. */
+    private fun procUpMs() = SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
     private fun log(s: String) { try { android.util.Log.i(TAG, s) } catch (e: Throwable) { } }
 
     companion object {

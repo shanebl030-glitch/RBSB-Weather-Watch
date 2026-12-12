@@ -144,6 +144,19 @@ class TileServiceTest {
         }
     }
 
+    @Test fun largeFontKeepsEveryLineApart() {
+        val now = System.currentTimeMillis()
+        val s = TileScenarios.snapshot(now)
+        val fs = 1.3f
+        val frame = TileContent.frame(s, null, now, TileLayout.hourCount(216f, fs))
+        val open = ActionBuilders.LaunchAction.Builder().build()
+        val texts = mutableListOf<String>()
+        walk(TileLayout.root(frame, 216f, fs, open), texts, mutableListOf())
+        assertEquals(3, texts.count { Regex("""\d\d:00""").matches(it) })   // 3 hour columns
+        assertTrue(texts.none { it.startsWith("H ") })                             // the high/low line makes room
+        assertTrue(texts.containsAll(listOf("Auckland", "18°", "Partly cloudy")))
+    }
+
     @Test fun warningShownInPlaceOfTheHours() {
         val now = System.currentTimeMillis()
         store(TileScenarios.screenshotSet(now).toMap()["warning"])
