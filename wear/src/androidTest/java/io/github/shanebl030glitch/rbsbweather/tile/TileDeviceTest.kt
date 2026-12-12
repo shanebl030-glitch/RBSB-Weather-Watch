@@ -43,6 +43,11 @@ class TileDeviceTest {
         TileUpdates.request(ctx)
         File(ctx.filesDir, "tile-check").apply { mkdirs() }.resolve("prepared.txt")
             .writeText("scenario=$name stored=${outcome ?: "none (no weather)"} at=$now\n")
+        // 1.0.0-rc1: tile-check.sh waits for this line, then the process stays alive for stayS seconds,
+        // as after a real phone delivery (the harness otherwise ends it at once; G2 report, pattern E).
+        android.util.Log.i("RBSBTileSync", "PREPARED $name at=$now")
+        val stay = InstrumentationRegistry.getArguments().getString("stayS")?.toLong() ?: 0L
+        if (stay > 0) Thread.sleep(stay * 1000)
     }
 
     /** A refresh request while the app's process is already running (a warm Tile request), then waits for it. */

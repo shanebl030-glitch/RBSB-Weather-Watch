@@ -72,7 +72,10 @@ if [ -s "$OUT/about-ui.xml" ]; then
   p about.sky-line "$(grep -oE 'text="Sky: [^"]{0,40}' "$OUT/about-ui.xml" | head -1 | sed 's/text=//')"
   p about.sky-lines "$(grep -c 'text="Sky: ' "$OUT/about-all.xml")"
 else p about.ui "(UI Automator gave no dump)"; fi
-p memory.pss-kb "$(adb shell dumpsys meminfo "$PKG" | tr -d '\r' | grep -m1 -E 'TOTAL PSS:|TOTAL:' | grep -oE '[0-9]+' | head -1)"
+adb shell dumpsys meminfo "$PKG" | tr -d '\r' > "$OUT/meminfo.txt"
+p memory.pss-kb "$(grep -m1 -E 'TOTAL PSS:|TOTAL:' "$OUT/meminfo.txt" | grep -oE '[0-9]+' | head -1)"
+# where the memory is (App Summary, PSS in KB): Java heap, native heap, code, graphics, other, system
+p memory.summary "$(sed -n '/App Summary/,/TOTAL/p' "$OUT/meminfo.txt" | grep -E 'Java Heap|Native Heap|Code|Stack|Graphics|Private Other|System' | sed -E 's/ +/ /g; s/^ //' | awk -F: '{split($2,a," "); printf "%s %s; ", $1, a[1]}')"
 # 4. the log
 adb logcat -d -v brief | tr -d '\r' > "$OUT/logcat.txt"
 for tag in RBSBSky RBSBInput RBSBTile RBSBLink; do p log.$tag "$(grep -cE "/$tag *\(" "$OUT/logcat.txt")"; done   # brief format pads short tags

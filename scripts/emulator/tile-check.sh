@@ -26,9 +26,29 @@ adb shell settings put system font_scale 1.0 > /dev/null 2>&1
 wake() { adb shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1; }
 adb logcat -G 16M > /dev/null 2>&1                    # keep the Tile's log lines for the whole run
 
+# Stores a scenario's weather the way a phone sync does. 1.0.0-rc1 (G1 Wear OS 4/5 investigation): the
+# app's process stays alive for STAY seconds afterwards (default 45), as after a real phone delivery,
+# when the app is left cached. Before, the test harness ended the process the instant the app had asked
+# for a Tile refresh, and Wear OS 4 and 5 drop a request made that way (G2 report, pattern E), so the
+# screenshots there failed for a reason that doesn't occur in real use. STAY=0 keeps the old behaviour
+# (the cold-start cost measurement needs the process stopped).
+PREP_PID=""
 prepare() {
-  adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario "$1" "$RUNNER" > "$OUT/prepare-$1.txt" 2>&1
-  grep -q "OK (1 test)" "$OUT/prepare-$1.txt" || { note "prepare $1: FAILED"; tail -20 "$OUT/prepare-$1.txt"; FAIL=1; return 1; }
+  [ -n "$PREP_PID" ] && wait "$PREP_PID" 2>/dev/null; PREP_PID=""
+  local before; before=$(adb logcat -d -s RBSBTileSync:I 2>/dev/null | grep -c "PREPARED $1 ")
+  if [ "${STAY:-45}" = 0 ]; then
+    adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario "$1" "$RUNNER" > "$OUT/prepare-$1.txt" 2>&1
+    grep -q "OK (1 test)" "$OUT/prepare-$1.txt" || { note "prepare $1: FAILED"; tail -20 "$OUT/prepare-$1.txt"; FAIL=1; return 1; }
+    return 0
+  fi
+  adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario "$1" \
+    -e stayS "${STAY:-45}" "$RUNNER" > "$OUT/prepare-$1.txt" 2>&1 &
+  PREP_PID=$!
+  local i; for i in $(seq 1 60); do
+    [ "$(adb logcat -d -s RBSBTileSync:I 2>/dev/null | grep -c "PREPARED $1 ")" -gt "$before" ] && return 0
+    sleep 1
+  done
+  note "prepare $1: FAILED (no PREPARED line within 60 s)"; tail -20 "$OUT/prepare-$1.txt"; FAIL=1; return 1
 }
 
 # --- add the Tile and find its index
@@ -122,7 +142,7 @@ PY
 grep -q "^TIMELINE PASS" "$OUT/tile-check.txt" || FAIL=1
 
 # --- 3. repeated taps: one copy of the app
-prepare fresh_day
+prepare fresh_day; [ -n "$PREP_PID" ] && wait "$PREP_PID" 2>/dev/null; PREP_PID=""
 adb shell am force-stop $PKG
 copies() { adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -c "Hist  #.*$PKG/.*MainActivity"; }
 for i in 1 2 3 4 5 6; do
@@ -148,8 +168,9 @@ fi   # COST_ONLY
 
 # --- 5. cost
 # cold: each "prepare" ends with the app's process stopped, so the Tile's request starts it again
+[ -n "$PREP_PID" ] && wait "$PREP_PID" 2>/dev/null; PREP_PID=""
 for i in 1 2 3; do
-  N=$(requests); prepare fresh_day; show; wait_request "$N" > /dev/null
+  N=$(requests); STAY=0 prepare fresh_day; show; wait_request "$N" > /dev/null
   [ "$i" = 1 ] && { sleep 2; adb shell dumpsys meminfo $PKG > "$OUT/meminfo-tile-only.txt" 2>&1; }
 done
 # warm: a refresh while the process is already running

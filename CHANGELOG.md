@@ -4,6 +4,43 @@ RBSB-Weather for Galaxy Watch. Created By Shane BlackbuRn
 
 Version codes use their own range: 1_000_000 + major × 10_000 + minor × 100 + patch.
 
+## 1.0.0-rc1 (production release hardening; branch `claude/watch-1.0`; G1 approved 13 Dec 2026 (A47); **not tagged, signed, merged or published**; results awaiting Shane's review at G2)
+
+From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, versionCode 1_009_901. Screens, sky, animations, bezel and touch scrolling, and the Tile are unchanged.
+
+### Release builds only: developer diagnostics off
+- The sky's 10-second timing log and `SKY STALL` warnings, the `sky-frame-timing.csv` file and the "Sky: …" line at the end of About now run only when the new `DIAG_LOGS` flag is on. That's debug and perfcheck builds; release has it off.
+- The per-notch `ROTARY activity / compose` log lines now follow `INPUT_LOGS`, already off in release. The bezel code path is unchanged.
+- The sky's quality controller still measures frames internally in every build. Phone-link status lines stay.
+- **App source changes:** 3 files, 23 lines added, 7 removed.
+
+### Checks added
+- **CI:**
+  - `DIAG_LOGS` true in debug and perfcheck, false in release (dexdump);
+  - the release APK's package, versionCode 1009901, versionName `1.0.0-rc1`, not debuggable, not profileable;
+  - **exactly** the expected exported components, in every build type: MainActivity (MAIN/LAUNCHER only), the phone listener, the Tile, AndroidX's profile receiver. MainActivity is the only launcher entry (Shane's safeguard 5). The checker has 12 self-tests.
+- **On the emulators (`releasecheck.yml`):** the release build itself is checked in-app: settings, files, no sample weather. The checks:
+  - its log, About page and Tile taps;
+  - it compared against the accepted 0.1.8-dev perfcheck and the rc1 perfcheck in the same session.
+
+  The test-key copy needed to install it exists only inside that job.
+- **Unit tests:** 293 (wear 236, sync 57); 3 new: the release-candidate version, diagnostics off, the About line.
+
+### Tools and investigations (no app change)
+- **`rbsb-watch-perf` 1.2.1 (reporting only):**
+  - garbage collections counted for RBSB-Weather only, with every pause read (microseconds too) and the longest single pause;
+  - swapped memory shown;
+  - Tile requests summarised.
+
+  On Shane's captures it now reports 92.0 ms (12 Dec) and 14.4 ms (13 Dec), as the test reports had found by hand. Tests: 40/40.
+- **Reproducibility (`repro.yml`, `scripts/repro/compare-apks.py`):**
+  - the unsigned release APK is byte-identical across clean rebuilds, separate clones and separate runners;
+  - production-style signing (rotation plus lineage) is repeatable;
+  - perfcheck APKs differed only in AGP's encrypted dependency block. A fix for that is proposed, not applied.
+- **Wear OS 4/5 Tile refreshes at realistic sync spacing** (`tile-interval.yml`, `scripts/emulator/tile-sync-interval.sh`): results in `docs/G2_RESULTS_1.0.0-rc1.md`.
+- **`tile-check.sh`:** after storing a scenario's weather, the app now stays alive for 45 s, as after a real phone delivery. Before, the test harness ended the app the instant it asked for a refresh. Wear OS 4 and 5 drop a refresh asked for that way (pattern E), so the check failed there for a reason that doesn't occur in real use. Test code only.
+- **The production release plan, version 2** (`docs/PRODUCTION_RELEASE_PLAN_1.0.0.md`): Shane's G1 safeguards 1–8 and D8 (a), with encrypted delivery of the signed files.
+
 ## 0.1.8-dev (the Weather Tile; branch `claude/watch-0.1.8`; **accepted by Shane 13 Dec 2026 as the final production development baseline**; not merged)
 
 **Accepted, 13 Dec 2026 10:12 (A46).**

@@ -627,4 +627,39 @@ He sent a capture (`a26f1c8e…7a12`, verified) and photographs of the Tile at 0
 
 **Delivered:** `PRODUCTION_RELEASE_PLAN_1.0.0.md` (handover `45`): 10 steps, gates G1–G11, and the new decision D8 (where the signed watch APK goes).
 
+## 13 Dec 2026, 10:27–10:34 · G1
+
+**10:27, Shane:** an approval message for G1. **10:33:** "stop and ignore my last response". Work had not changed anything yet: a local branch with no changes was deleted (never pushed) and the task list cleared.
+
+**10:34, Shane (A47):** approved G1, with requirements.
+- **Authorised:**
+  - `rbsb-watch-perf` 1.2.1 (GC reporting, swapped memory, Tile requests);
+  - the reproducibility investigation on GitHub;
+  - release hardening on `claude/watch-1.0`;
+  - release-candidate versioning;
+  - the Wear OS 4/5 emulator investigation at realistic sync intervals.
+- **D8 (a):** he attaches the signed files to draft watch releases himself; no access token.
+- **Mandatory safeguards for later stages:**
+  1. the unsigned build and test job separate from the protected signing job, with no access to signing secrets;
+  2. the signing job verifies the approved commit and the unsigned APK's digest, and runs no watch build scripts;
+  3. physically validate the exact signed 1.0.0 APK before publishing;
+  4. verify Android rollback data and settings compatibility;
+  5. confirm the exact exported manifest components, including the launcher;
+  6. Android signing approval gates ordered before any signing run;
+  7. report unresolved reproducibility differences before asking for release approval;
+  8. Wear OS 4/5 claims limited to the evidence.
+- **Preserve** the 0.1.8-dev baseline and the 0.1.7-dev rollback point; no visual, scrolling or animation changes.
+- **Android and Desktop untouched;** nothing past G1 before his review at G2. Complete test results, documentation, checksums and the handover when G1 is complete.
+
+**Work (watch repository only):**
+- `claude/watch-1.0` from 6493529: diagnostics off in release (`DIAG_LOGS`, rotary logs behind `INPUT_LOGS`), versionName 1.0.0-rc1 / 1009901. CI checks for the release flags, version, settings and the exact exported set (safeguard 5, done now). The accepted 0.1.8 documentation merged in.
+- **Release-configuration emulator check:** the release build itself, against 0.1.8-dev and rc1 perfcheck in one session.
+- `rbsb-watch-perf` 1.2.1.
+- **Reproducibility** on the scratch branch `claude/watch-repro`.
+- **Tile at realistic sync intervals** on Wear OS 4, 5 and 6 (`claude/watch-1.0-sync`, a copy used only to start the test).
+- **Plan version 2** with all eight safeguards. Both repositories are public and any signed-in GitHub user can download their workflow artifacts, so the signed files are encrypted to a certificate only Shane holds.
+
+Nothing tagged, merged, signed or published. Android and Desktop untouched. Results: `docs/G2_RESULTS_1.0.0-rc1.md`.
+
+
 Created By Shane BlackbuRn
