@@ -1,7 +1,7 @@
 # Release-configuration regression check (1.0.0-rc1, production release plan section 3; G1).
 # On one emulator, in this order: the accepted 0.1.8-dev perfcheck (6493529), the 1.0.0-rc1 perfcheck,
-# the 1.0.0-rc1 RELEASE build, and the 0.1.8-dev perfcheck again (shows whether the emulator stayed
-# steady). scripts/emulator/release-check.sh runs the same sequence on each and the results are compared.
+# the 1.0.0-rc1 RELEASE build, the 0.1.8-dev perfcheck again and the release build again (the repeats
+# show whether the emulator stayed steady and whether a difference recurs). scripts/emulator/release-check.sh runs the same sequence on each and the results are compared.
 #
 # The release build has no signature of its own (only the protected workflow will sign it). To install
 # it on the emulator it is signed here with the PUBLIC test key, inside this job only: that copy is
@@ -112,6 +112,7 @@ jobs:
           bash scripts/emulator/release-check.sh b/rc1-perfcheck.apk b/dev-test.apk $DEVPKG rc1-perfcheck out/b | tee -a rc.txt
           bash scripts/emulator/release-check.sh b/release-testkey.apk b/release-test-testkey.apk $REL rc1-release out/c | tee -a rc.txt
           bash scripts/emulator/release-check.sh b/018-perfcheck.apk b/dev-test.apk $DEVPKG 0.1.8-again out/d | tee -a rc.txt
+          bash scripts/emulator/release-check.sh b/release-testkey.apk b/release-test-testkey.apk $REL rc1-release-again out/e | tee -a rc.txt
           adb uninstall $REL > /dev/null 2>&1 || true
           echo "=== SUMMARY (by measurement)"; awk '{print $3, $2, substr($0, index($0,$4))}' rc.txt | sort -s -k1,1
           # The release build's pass conditions
@@ -121,20 +122,22 @@ jobs:
           for l in open("rc.txt"):
               parts = l.rstrip("\n").split(" ", 3)
               if len(parts) == 4 and parts[0] == "RC": rows[(parts[1], parts[2])] = parts[3]
-          r = lambda k: rows.get(("rc1-release", k), "?")
-          checks = {
-              "weather stored and shown": r("weather") == "stored",
-              "no crashes": r("crashes") == "0",
-              "no sky diagnostics in the log": r("log.RBSBSky") == "0" and r("log.sky-window") == "0",
-              "no input or rotary logs": r("log.RBSBInput") == "0" and r("log.rotary") == "0",
-              "no Tile logs": r("log.RBSBTile") == "0",
-              "no Sky: line on About": r("about.sky-lines") in ("0", "?") and r("about.sky-line") == "",
-              "About shows 1.0.0-rc1 and the credit": "1.0.0-rc1" in r("about.version") and r("about.credit") not in ("0", "?"),
-              "Tile taps open one copy": r("tile.taps-copies") == "1",
-              "in-app check passed (settings and files)": r("device-test") == "PASS",
-          }
-          bad = [k for k, ok in checks.items() if not ok]
-          for k, ok in checks.items(): print(f"RELEASE CHECK {'PASS' if ok else 'FAIL'}: {k}")
+          bad = []
+          for run in ("rc1-release", "rc1-release-again"):
+            r = lambda k: rows.get((run, k), "?")
+            checks = {
+                "weather stored and shown": r("weather") == "stored",
+                "no crashes": r("crashes") == "0",
+                "no sky diagnostics in the log": r("log.RBSBSky") == "0" and r("log.sky-window") == "0",
+                "no input or rotary logs": r("log.RBSBInput") == "0" and r("log.rotary") == "0",
+                "no Tile logs": r("log.RBSBTile") == "0",
+                "no Sky: line on About": r("about.sky-lines") in ("0", "?") and r("about.sky-line") == "",
+                "About shows 1.0.0-rc1 and the credit": "1.0.0-rc1" in r("about.version") and r("about.credit") not in ("0", "?"),
+                "Tile taps open one copy": r("tile.taps-copies") == "1",
+                "in-app check passed (settings and files)": r("device-test") == "PASS",
+            }
+            bad += [f"{run}: {k}" for k, ok in checks.items() if not ok]
+            for k, ok in checks.items(): print(f"RELEASE CHECK {run} {'PASS' if ok else 'FAIL'}: {k}")
           print("RELEASE CHECK RESULT", "PASS" if not bad else "FAIL")
           raise SystemExit(1 if bad else 0)
           PY

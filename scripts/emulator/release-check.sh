@@ -55,17 +55,22 @@ else p bezel "n/a (no rotary input on this emulator)"; fi
 # 3. About: to the end of the list, wait past one 10-second sky window, read the screen
 for _ in $(seq 1 30); do swipe_up; sleep 0.25; done; sleep 12
 adb exec-out screencap -p > "$OUT/about.png"
-adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb pull /sdcard/ui.xml "$OUT/about-ui.xml" > /dev/null 2>&1
+dump() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb pull /sdcard/ui.xml "$1" > /dev/null 2>&1; }
+dump "$OUT/about-ui.xml"
+# the version and credit lines sit higher up About than its last screen: one short swipe back, read again
+adb shell input swipe $((W/2)) $((W*2/5)) $((W/2)) $((W*3/5)) 200; sleep 2; dump "$OUT/about-ui-2.xml"
+adb exec-out screencap -p > "$OUT/about-2.png"
 if [ -s "$OUT/about-ui.xml" ]; then
-  p about.version "$(grep -oE 'text="Version [^"]*"' "$OUT/about-ui.xml" | head -1)"
-  p about.credit "$(grep -c 'Created By Shane BlackbuRn' "$OUT/about-ui.xml")"
+  cat "$OUT/about-ui.xml" "$OUT/about-ui-2.xml" 2>/dev/null > "$OUT/about-all.xml"
+  p about.version "$(grep -oE 'text="Version [^"]*"' "$OUT/about-all.xml" | head -1)"
+  p about.credit "$(grep -c 'Created By Shane BlackbuRn' "$OUT/about-all.xml")"
   p about.sky-line "$(grep -oE 'text="Sky: [^"]{0,40}' "$OUT/about-ui.xml" | head -1 | sed 's/text=//')"
-  p about.sky-lines "$(grep -c 'text="Sky: ' "$OUT/about-ui.xml")"
+  p about.sky-lines "$(grep -c 'text="Sky: ' "$OUT/about-all.xml")"
 else p about.ui "(UI Automator gave no dump)"; fi
 p memory.pss-kb "$(adb shell dumpsys meminfo "$PKG" | tr -d '\r' | grep -m1 -E 'TOTAL PSS:|TOTAL:' | grep -oE '[0-9]+' | head -1)"
 # 4. the log
 adb logcat -d -v brief | tr -d '\r' > "$OUT/logcat.txt"
-for tag in RBSBSky RBSBInput RBSBTile RBSBLink; do p log.$tag "$(grep -c "/$tag(" "$OUT/logcat.txt")"; done
+for tag in RBSBSky RBSBInput RBSBTile RBSBLink; do p log.$tag "$(grep -cE "/$tag *\(" "$OUT/logcat.txt")"; done   # brief format pads short tags
 p log.rotary "$(grep -c 'ROTARY' "$OUT/logcat.txt")"
 p log.sky-window "$(grep -c 'SKY FRAME WINDOW' "$OUT/logcat.txt")"
 adb logcat -b crash -d | tr -d '\r' > "$OUT/crash.txt"
