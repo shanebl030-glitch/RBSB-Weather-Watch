@@ -40,7 +40,8 @@ IDX=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
 show() { wake; adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "$IDX" > /dev/null 2>&1; }
 
 # Stores the linger scenario; the app stays alive 45 s afterwards, as after a real phone delivery.
-# Prints the stored time (ms) or "notclear" / "failed".
+# Sets AT to the stored time (ms), or to "notclear" / "failed"; PREP_PID to the background run. (Not
+# called in $( ): a subshell would lose both.)
 prepare_linger() {  # $1 = gap seconds
   local before; before=$(adb logcat -d -s RBSBTileSync:I 2>/dev/null | grep -c "PREPARED linger \|WINDOW NOT CLEAR")
   adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario linger \
@@ -49,12 +50,12 @@ prepare_linger() {  # $1 = gap seconds
   local i; for i in $(seq 1 60); do
     if [ "$(adb logcat -d -s RBSBTileSync:I 2>/dev/null | grep -c "PREPARED linger \|WINDOW NOT CLEAR")" -gt "$before" ]; then
       local last; last=$(adb logcat -d -s RBSBTileSync:I | tr -d '\r' | grep "PREPARED linger \|WINDOW NOT CLEAR" | tail -1)
-      case "$last" in *"WINDOW NOT CLEAR"*) wait "$PREP_PID" 2>/dev/null; echo notclear; return;; esac
-      echo "$last" | grep -oE "at=[0-9]+" | cut -d= -f2; return
+      case "$last" in *"WINDOW NOT CLEAR"*) wait "$PREP_PID" 2>/dev/null; AT=notclear; return;; esac
+      AT=$(echo "$last" | grep -oE "at=[0-9]+" | cut -d= -f2); return
     fi
     sleep 1
   done
-  echo failed
+  AT=failed
 }
 
 # Fractions of the Tile's own colours: orange warning pill (rows 60-82 %), amber "Updated" line (84-92 %),
@@ -80,7 +81,7 @@ PY
 one_rep() {  # $1 = kind (long/short), $2 = gap seconds, $3 = repeat number
   local kind=$1 gap=$2 k=$3
   local N; N=$(requests)
-  local AT; AT=$(prepare_linger "$gap")
+  AT=""; PREP_PID=""; prepare_linger "$gap"
   case "$AT" in notclear) note "$kind $k: window not clear (another scheduled change); skipped"; return 2;; failed|"") note "$kind $k: prepare failed"; return 1;; esac
   show
   local i; for i in $(seq 1 120); do [ "$(requests)" -gt "$N" ] && break; sleep 1; done
