@@ -50,7 +50,7 @@ jobs:
     name: ${{ matrix.label }}
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       # One AVD folder for both avdmanager and the emulator (they default to different places)
       ANDROID_AVD_HOME: /home/runner/.android/avd
@@ -157,7 +157,12 @@ jobs:
           if [ -d delivered ]; then
             DP=$(ls delivered/*_perfcheck.apk | head -1)
             echo "== the delivered perfcheck APK itself: $(basename "$DP") $(stat -c %s "$DP") bytes, SHA-256 $(sha256sum "$DP" | cut -d' ' -f1)"
-            adb install -r -t "$DP" > /dev/null && bash scripts/emulator/tile-check.sh emu-out/delivered 432 "delivered perfcheck" || RC=1
+            # an older version can't be installed over a newer one (1.0.0-rc1 is 1009901, 0.1.8 is 1000108): remove first
+            adb uninstall io.github.shanebl030glitch.rbsbweather.dev > /dev/null 2>&1 || true
+            adb install -r -t "$DP" > /dev/null || { echo "INSTALL OF THE DELIVERED APK FAILED"; RC=1; }
+            bash scripts/emulator/tile-check.sh emu-out/delivered 432 "delivered perfcheck" || RC=1
+            echo "== the delivered perfcheck APK, cost only, for a like-for-like comparison with this branch's perfcheck above"
+            COST_ONLY=1 bash scripts/emulator/tile-check.sh emu-out/delivered-cost 432 "delivered perfcheck" || RC=1
             for f in emu-out/delivered/tile-*.png; do cp "$f" "emu-out/tile-delivered-$(basename "$f" .png | sed 's/^tile-//').png"; done
           fi
           exit $RC

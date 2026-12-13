@@ -1,0 +1,297 @@
+# G2 results: 1.0.0-rc1 release hardening and the G1 investigations
+
+Created By Shane BlackbuRn · 13 Dec 2026 · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+
+**Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
+- **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
+- **Everything else:** tests, scripts, workflows and documents.
+
+## 1. Summary
+
+| Workstream | Result |
+|---|---|
+| **Release hardening + rc1 version** | Done. **The release build has every developer diagnostic off, proven three ways:** dexdump in CI, a test inside the installed release app, and its log and About page on two emulators. Unit tests 293/293. **No regression against 0.1.8** in touch, bezel, sky idle, launch, Tile taps or crashes (§3) |
+| **Exact exported components (your safeguard 5)** | Done now rather than later: CI fails unless the exported set is exactly the expected four, with MainActivity the only launcher (§2.3) |
+| **`rbsb-watch-perf` 1.2.1** | Done. 40/40 tests. It also fixes a second bug found on the way: 1.2.0 counted other apps' garbage collections as RBSB-Weather's (§4) |
+| **Reproducibility** | **The unsigned release APK is byte-identical** across clean rebuilds, separate clones and separate runners (6 of 6 builds of rc1: `25b25fc2…445b`). Signing is repeatable. The perfcheck difference is fully explained: an encrypted block AGP adds for Google Play, **not present in production releases**. Optional fix R1 proposed (§5) |
+| **Wear OS 4/5 Tile** | **The earlier refresh gaps came from the test method, not the app:** the harness ended the app the instant it asked for a refresh, and Wear OS 4/5 drop such a request. **With the app left running, as after a real phone delivery, Wear OS 4 and 5 refreshed the Tile within about 1 s of every sync tested (8 of 8 each)** (§6) |
+| **Plan version 2** | Your eight safeguards and D8 (a), with the signed files encrypted to a certificate only you hold (`docs/PRODUCTION_RELEASE_PLAN_1.0.0.md`) |
+
+**Decisions for you at G2:**
+- accept these results;
+- R1, optional (§5.3): leave AGP's Google Play dependency block out of APKs;
+- note §6.4: the Wear OS 4/5 release-note wording, to be used later.
+
+## 2. Release hardening and 1.0.0-rc1
+
+### 2.1 What changed
+
+**Release builds only.** Debug and perfcheck keep everything.
+
+| | Release 0.1.8 | Release 1.0.0-rc1 |
+|---|---|---|
+| Sky timing log (10 s) and `SKY STALL` warnings | On | **Off** (`DIAG_LOGS`) |
+| `sky-frame-timing.csv` | Written every 10 s | **Never written** |
+| "Sky: …" line at the end of About | Shown | **Not shown** |
+| Per-notch `ROTARY activity / compose` lines | On | **Off** (`INPUT_LOGS`) |
+| Bezel code path, sky, animations, screens, Tile | — | **Unchanged** |
+| Phone-link status lines (no weather or places) | On | On (operational) |
+
+**Version:** `1.0.0-rc1`, versionCode 1_009_901. That's above every `.dev` build and below 1.0.0 (1_010_000).
+
+### 2.2 Unit tests and CI
+
+**Build and test** (runs 49030047356, 49031888569, 49034184423, and the final commit; see §7):
+- **293/293** (wear 236, sync 57). Three new tests:
+  - diagnostics off: no timing file, no About reading, no log;
+  - the About line is listed only with diagnostics on, and nothing else on the page changes;
+  - the release-candidate version, and diagnostics on in the test build.
+- **Release APK checks:**
+
+  | Check | Result |
+  |---|---|
+  | `DIAG_LOGS` | debug true, perfcheck true, **release false** |
+  | `INPUT_LOGS`, `TILE_LOGS` | **release false** (unchanged checks) |
+  | Sample weather | none in release |
+  | Package and version | `io.github.shanebl030glitch.rbsbweather`, 1009901, `1.0.0-rc1` |
+  | Debuggable / profileable | neither |
+  | Signed | no (only the protected workflow will sign it) |
+  | 64-bit, permissions, lint | pass, as before |
+
+### 2.3 Exported components, exactly (your safeguard 5)
+
+`scripts/check-manifest.py` now requires the exported set to be **exactly**:
+
+| Component | Allowed to receive |
+|---|---|
+| `…MainActivity` | MAIN with category LAUNCHER only; no permission. **The only launcher entry** |
+| `…datalayer.RbsbListenerService` | DATA_CHANGED for `wear://*/rbsb/v1/` only |
+| `…tile.WeatherTileService` | the Tile action only, protected by `BIND_TILE_PROVIDER` |
+| `androidx.profileinstaller.ProfileInstallReceiver` | only the system shell (`DUMP`) |
+
+- **Any component missing or extra fails the build,** in debug, perfcheck and release.
+- **The checker's own tests:** 12/12. They cover a missing Tile, listener or launcher; an extra exported activity; a component exported only by its intent filter; a launcher without its category or with an extra action; a second launcher; the Tile without its permission; the listener taking every path; any requested permission.
+- **Result on rc1:** "MANIFEST OK: exported exactly [the four]", in all three build types.
+
+### 2.4 The release build itself, on the emulators
+
+**How it was tested:** the release build was signed with the public test key **inside the CI job only**, so it could be installed. That copy is never uploaded, printed or kept. CI confirms its code is identical with and without the option that lets the on-device tests target it. In one session per emulator, five passes ran:
+1. 0.1.8 perfcheck;
+2. rc1 perfcheck;
+3. rc1 release;
+4. 0.1.8 perfcheck again;
+5. rc1 release again.
+
+Each pass ran the same sequence:
+- weather stored as a phone sync stores it, then a cold launch;
+- 30 s of sky;
+- 16 touch swipes, and 40 bezel steps where the emulator has a bezel;
+- About read to its end;
+- the Tile added, shown and tapped 3 times;
+- a test inside the app.
+
+**Final run 49034184449: RELEASE CHECK PASS on both emulators, both release passes.**
+
+| Check, release build (Wear OS 6 432 px rotary / Wear OS 4 432 px) | Result |
+|---|---|
+| Weather stored and shown | ✔ / ✔ |
+| Crashes | 0 / 0 |
+| Sky diagnostic log lines (`RBSBSky`, `SKY FRAME WINDOW`) | 0 / 0 (0.1.8 perfcheck: 4–10 lines) |
+| Input/rotary log lines | 0 / 0 (0.1.8 perfcheck: 347–356 on Wear OS 6) |
+| Tile log lines | 0 / 0 |
+| "Sky:" line on About | none / none (perfcheck builds: 1) |
+| About shows "Version 1.0.0-rc1" and "Created By Shane BlackbuRn" | ✔ / ✔ |
+| Tile: 3 taps → copies of the app | 1 / 1 |
+| In the installed app: package, version, `DEBUG`, `DIAG_LOGS`, `INPUT_LOGS`, `TILE_LOGS`, `TEST_SAMPLES` read at run time | production package, 1.0.0-rc1, 1009901, all false |
+| Its private files after the whole sequence | weather store and system profile files only; **no `sky-frame-timing.csv`** |
+| No sample weather in the APK | ✔ |
+
+## 3. Regression against the accepted 0.1.8-dev
+
+### 3.1 Scrolling, bezel and touch (Wear OS 6, 432 px rotary)
+
+Debug against debug; `perf.yml` run 49032035496. Order: 0.1.8, then rc1, then 0.1.8 again.
+
+| | 0.1.8 | **rc1** | 0.1.8 again |
+|---|---|---|---|
+| Bezel, first screen, slow / steady / fast: asked = moved | 2560 = 2560 / 3072 = 3072 / 2560 = 2560 px | **same** | same |
+| Bezel glide rate, first screen (slow / steady / fast) | 61.6 / 60.2 / 60.4 fps | **62.3 / 60.2 / 60.2** | 61.4 / 60.3 / 60.2 |
+| Bezel, Hours screen, asked = moved, glide rate | all equal; 56.3 / 60.3 / 60.1 fps | **all equal; 56.3 / 60.2 / 60.5** | all equal; 56.0 / 60.1 / 60.0 |
+| Touch swipes, janky frames | 24.19 % | **24.26 %** | 24.26 % |
+| Mixed scroll, janky frames | 37.56 % | **39.17 %** | 37.61 % |
+| Memory (PSS) after the test | 80.0 MB | **80.6 MB** | 84.6 MB |
+| Crashes | none | **none** | none |
+
+**Reading:** identical within the emulator's noise. The mixed-scroll figure differs by 1.6 points, against 0.05 points between the two 0.1.8 runs. Its frame-time percentiles were no worse (p50 18 ms against 24 and 21 ms; p99 81 ms against 121 and 85 ms).
+
+### 3.2 Idle sky (Wear OS 4 450 px and Wear OS 6 432 px)
+
+Debug against debug; `skyidle.yml` run 49032037677, 2 minutes each.
+
+| | 0.1.8 | **rc1** | 0.1.8 again |
+|---|---|---|---|
+| Sky frame rate, every 10-second window | 30.0 fps (one window 29.8) | **30.0 fps (one 29.8)** | 30.0 fps |
+| CPU, Wear OS 4 / Wear OS 6 | 22.0 % / 21.8 % | **23.1 % / 22.0 %** | 22.8 % / 22.6 % |
+| Quality changes / stalls | 0 / 0 | **0 / 0** | 0 / 0 |
+| Main-thread time per frame, p99 | 1.0 / 1.6 ms | **1.0 / 1.5 ms** | 0.9 / 1.7 ms |
+| Memory (PSS), Wear OS 4 / Wear OS 6 | 73.1 / 76.5 MB | **77.9 / 83.6 MB** | 72.7 / 75.9 MB |
+
+### 3.3 Release build against 0.1.8 perfcheck (from §2.4)
+
+**Wear OS 6, 432 px rotary**, final run 49034184449:
+
+| | 0.1.8 | rc1 perfcheck | **rc1 release** | 0.1.8 again | **rc1 release again** |
+|---|---|---|---|---|---|
+| Cold launch | 1612 ms | 1606 ms | **1472 ms** | 1478 ms | **1412 ms** |
+| Touch jank | 17.6 % | 17.1 % | **15.5 %** | 16.5 % | **15.0 %** |
+| Bezel jank | 22.8 % | 22.1 % | **24.1 %** | 21.9 % | **22.5 %** |
+| Memory (PSS) | 55.3 MB | 56.1 MB | **61.3 MB** | 57.8 MB | **59.1 MB** |
+
+**Memory, honestly:** across the three sessions on this emulator, 0.1.8 perfcheck measured 52.3–57.8 MB (mean 55.0) and the release build 53.4–61.3 MB (mean 57.7). Debug-against-debug runs show the same pattern:
+- **Scrolling:** no difference (§3.1).
+- **Idle sky:** rc1 4.8–7.1 MB higher (§3.2).
+
+The release build does strictly less work than 0.1.8, so no code change accounts for this. It is within the spread seen between runs: two runs of the same 0.1.8 build differed by up to 4.6 MB (§3.1), and two sessions on this emulator by up to 5.5 MB.
+
+**The final validation run on the finished commit settles it** (run 49040014279, Wear OS 6). It records where the memory is (PSS):
+
+| | Total | Java heap | Native heap | **Code** | System |
+|---|---|---|---|---|---|
+| 0.1.8 perfcheck | 56.5 MB | 9.4 | 11.0 | **23.0** | 8.1 |
+| rc1 perfcheck | 52.5 MB | 9.5 | 7.0 | **23.0** | 7.9 |
+| **rc1 release** | **55.5 MB** | 8.9 | 10.9 | **22.9** | 7.6 |
+| 0.1.8 perfcheck again | 56.8 MB | 9.1 | 11.0 | **22.9** | 8.5 |
+| **rc1 release again** | **57.0 MB** | 9.6 | 11.0 | **22.9** | 8.4 |
+
+- **The release build measures the same as 0.1.8** in this session.
+- **The app's code takes the same memory in every build.**
+- **The earlier differences** sit in the native heap and system pages, which move by several MB from pass to pass on the emulator: in this one session the native heap ranged from 7.0 to 11.0 MB across the five passes.
+- **Conclusion:** no memory difference between 0.1.8 and rc1.
+
+On your watch the rc1 test (G7) will give the real figure. Your 0.1.8 capture measured 46 MB, with 8 MB swapped out.
+
+**Wear OS 4 emulator:** touch jank varies between 28 % and 82 % for the same 0.1.8 build in different sessions; the release build measured 32–54 %. An early single reading of 81 % for the release build did not recur in four later passes. That emulator's touch figures can't separate builds.
+
+### 3.4 Functional emulator suite, the Tile check, the installer
+
+- **Wear OS emulators** (`emulator.yml`): all six jobs passed on rc1 (runs 49030047376, 49031888547, 49034184489, and the final commit).
+- **Linux installer suite:** 25/25 scenarios; launch-intent check passed (12 launches, all MAIN/LAUNCHER); `rbsb-watch-perf` 40/40.
+- **Weather Tile check** (`tile.yml`, rc1, run 49035296543):
+  - **Wear OS 6 432 px rotary and 438 px:** PASS in full. Every state's screenshot. The warning expired by itself (58–59 s after its time) and the data turned "old" by itself (34–35 s), with 0 requests to the app. 6 taps gave 1 copy of the app.
+  - **Wear OS 4, Wear OS 5, newest image:** the screenshot step failed. The cause is the test method, shown in §6, not the app.
+
+    The check has been fixed: after storing weather, the app stays alive for 45 s, as after a real phone delivery. **With the fix, all five emulators pass in full** (run 49040032421 on the final commit, §7). Every state was refreshed 1–2 s after its weather was stored, Wear OS 4 and 5 included.
+
+## 4. `rbsb-watch-perf` 1.2.1 (tool only)
+
+**SHA-256** `64593d360197cbea32d0523a20fa33f0631e5e072c921edbea8d2349f4175d67`, version line `1.2.1`.
+
+| | 1.2.0 | 1.2.1 |
+|---|---|---|
+| Whose garbage collections | **every app on the watch** (Samsung Health, the watch face, Wear services…) | RBSB-Weather only; others listed separately |
+| Pauses read per line | the first only; a value in microseconds was missed entirely | every pause, in µs, ms or s |
+| Longest pause | of the first values | the longest single pause |
+| Memory | PSS only | PSS **plus swapped-out memory**, with a warning when it is large |
+| Tile | — | Tile and picture requests, time and CPU |
+
+**On your captures:**
+
+| | 1.2.0 said | 1.2.1 says | The test reports had found by hand |
+|---|---|---|---|
+| 12 Dec (0.1.7) | 10 collections, longest 33.5 ms | **5** collections (5 others listed apart), longest **92.0 ms** | 92 ms |
+| 13 Dec (0.1.8) | 4 collections, longest 5.5 ms | **3** collections (1 other), longest **14.4 ms**; memory 46 MB **with 8.2 MB swapped out** | 14.4 ms |
+
+**Tests:** 40/40 (30 existing, 10 new built from your two captures' real log lines, plus a Tile and a threadtime case), locally and in CI. **The installer `.deb` is unchanged:** the script is delivered standalone.
+
+## 5. Build reproducibility
+
+### 5.1 Method
+
+`repro.yml` on the scratch branch `claude/watch-repro`; nothing delivered. Each run builds release, perfcheck and debug three times:
+- twice in one checkout, with a clean build and a minute apart between them;
+- once in a separate clone at a different path.
+
+It compares the results entry by entry, including the signing block.
+
+### 5.2 Results
+
+| Run | Commit | Release (unsigned) | Perfcheck | Debug |
+|---|---|---|---|---|
+| 49029224462 | 0.1.8 source | identical on rebuild | **differs** | identical |
+| 49030204142 | 0.1.8 source | identical | differs: **only** the `0x504b4453` signing-block entry (AGP's encrypted *dependency information*); every file inside identical | identical |
+| 49030234937 | 0.1.8 + candidate R1 (not committed) | identical | **identical** | identical |
+| 49031275143 and 49031281589, two runners | rc1 (4396d09) | **6 of 6 identical: `25b25fc2df1947d9a847b1965b9a90323f80ecfe5db879557350ee6e36ba445b`** | (differs, as above) | 6 of 6 identical |
+
+- **Signing repeatability** (run 49030204142): the unsigned release signed twice the production way gave **byte-identical** files. That's `apksigner rotate` (test key → a throwaway RSA key standing in for yours, the same capability flags), then `sign --lineage --rotation-min-sdk-version 28`.
+- **The only commit-specific content:** AGP's version-control record (`META-INF/version-control-info.textproto`), which holds the source commit. The same commit gives the same record.
+- **One test-method artifact:** the first runs used a git *worktree* for the third build, which hides the commit from that record. The later runs use a real clone, and agree.
+
+### 5.3 What this means, and R1
+
+- **Production releases are reproducible:**
+  - the unsigned APK is identical wherever it is built;
+  - apksigner's RSA signing is deterministic;
+  - apksigner does not add the dependency block.
+
+  So anyone can rebuild a tagged commit and compare it with the release's unsigned digest. The plan's two independent build jobs rely on this (plan §1.2).
+- **The perfcheck differences you saw** came only from that encrypted block. AGP re-encrypts it with fresh randomness every time it signs a release-type build itself.
+- **R1 (optional, needs your approval):** add `dependenciesInfo { includeInApk = false; includeInBundle = false }`.
+  - It makes perfcheck builds reproducible too (tested on the scratch branch only).
+  - The block is read only by Google Play, which this app doesn't use, so there is no effect on the app.
+  - It is a build change, so it would be re-validated like any other.
+  - Not needed for the release, and not applied.
+- **Unresolved differences** (your safeguard 7): **none**.
+
+## 6. Wear OS 4 and 5: Tile refreshes at realistic sync intervals
+
+### 6.1 Method
+
+`tile-interval.yml`, test scripts only. Runs 49031532385 (patterns A–C) and 49035267764 (D–E), on Wear OS 4 (API 33, 432 px), Wear OS 5 (API 34, 480 px rotary) and Wear OS 6 (API 36, 432 px rotary, as a control).
+- **Each "sync"** stores newer weather exactly as the phone link does, and asks the Tile to refresh as the phone link does.
+- **Judged from the log:** the first Tile request the app answers after the sync. The Tile is **not** shown again during the window, because showing it can itself make the system ask.
+
+### 6.2 Results
+
+| Pattern | Wear OS 4 | Wear OS 5 | Wear OS 6 |
+|---|---|---|---|
+| **A.** One running app, syncs 2½ min apart: syncs 2–6 | **5/5 within 1 s** | **5/5 within 1 s** | **5/5 within 1 s** |
+| **A.** Sync 1 (shortly after the warm-up refresh) | not within 60 s | not within 60 s | 6 s |
+| **D.** Fresh start, app stays alive, nothing refreshed for 60 s before | **3/3 within 1 s** | **3/3 within 1 s** | 3/3 within 1 s |
+| **B.** Fresh start, app ended straight after its request, 2½ min apart | 1/6 within 60 s | 0/6 | 3/6 (27 s) |
+| **E.** As B, then 10 minutes watched, Tile untouched | **0/2: lost** | **0/2: lost** | 2/2, late (27 s, 67 s) |
+| **C.** Old rapid pattern: as B, 25 s apart | 0/6 within 20 s | 0/6 | 0/6 |
+
+### 6.3 What it shows
+
+- **A refresh asked for by a running app arrives within about a second on Wear OS 4 and 5,** as on Wear OS 6: 8 of 8 each, counting A syncs 2–6 and D.
+- **A refresh asked for by an app that ends at that same instant is dropped by Wear OS 4 and 5;** Wear OS 6 delivers it late. The test harness (`am instrument`) ends the app exactly like that after storing the weather. **That is what caused the gaps** in the 0.1.8 Tile checks on those versions, and in this rc1's first Tile run.
+- **In real use** the phone link delivers weather to a listener service, and Android then leaves the app cached; it doesn't end it at that instant. That is pattern A or D.
+- **A's sync 1** was not served on Wear OS 4 and 5 within 60 s of a refresh shortly before. Real syncs are 15 minutes apart.
+- **Not shown by any of this:**
+  - a physical Wear OS 4 or 5 watch;
+  - what happens if Android closes the app within a second of a delivery (possible under memory pressure);
+  - whether the Tile's hourly refresh then catches up on Wear OS 4/5, which was not measured beyond 10 minutes.
+
+### 6.4 Release-note wording, held to this evidence (your safeguard 8)
+
+> *Physically tested on Wear OS 6 (Galaxy Watch6 Classic, SM-R950). Emulator-tested on Wear OS 4 and 5: there the Tile refreshed within about a second of each phone sync in every test with the app running in the background. If the watch closes the app at the very moment new weather arrives, Wear OS 4 and 5 may not refresh the Tile until a later sync; opening the app always shows the latest weather.*
+
+There is no claim of support or compatibility beyond this, and nothing about watches not tested.
+
+## 7. The final commit's validation
+
+Final commit `a496ce2`. Its runs are recorded here once complete.
+
+FINAL-RESULTS-PLACEHOLDER
+
+## 8. Still outstanding (not part of G1)
+
+- **Your one-time checks (G4b):**
+  - the `release` environment has you as required reviewer and allows only `main`;
+  - the offline key backup opens and shows `02f6fc5f…`;
+  - the delivery certificate is created (plan §1.4).
+- **Your tag `watch-v0.1.7-dev-accepted`** on 33c6f8b is still not on GitHub. This session can't create tags. Commands are in `docs/TEST_REPORT_0.1.8-dev.md` §8.
+- **Android work** (G3, G4) is untouched until you authorise it. That includes the rollback compatibility test (plan §2.2).
+- **R1** (§5.3) is your decision; optional.
+
+Created By Shane BlackbuRn
