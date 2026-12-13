@@ -749,7 +749,7 @@ Nothing built or started; Shane decides.
 
 **Done:**
 - the kit (script, tests, emulator self-test, labelled scenario, CI test APK, guide);
-- the first self-test run passed; the Ctrl+C run found three kit issues, all fixed, and the self-test is rerunning;
+- the emulator self-test passes in full (run 49155473185) after two fixes to the kit and one to the self-test (G2 report §7.3.2);
 - the kit APKs come from CI run 49151130298 at ccada62.
 
 Nothing installed on the watch or run there.

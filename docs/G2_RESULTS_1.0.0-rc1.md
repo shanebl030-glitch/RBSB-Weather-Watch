@@ -1,6 +1,6 @@
 # G2 results: 1.0.0-rc1 release hardening and the G1 investigations
 
-Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
 
 **Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
 - **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
@@ -414,7 +414,7 @@ App source unchanged since `a496ce2`. The later commits are test workflows and d
 - **The Tile source is identical in 0.1.8 and rc1,** so neither observation is new in rc1. That is a statement about the source, not a guarantee about runtime behaviour.
 - **If a physical test shows a warning staying past 90 s,** possible remedies exist, for example asking for a Tile refresh at the warning's end. I would propose them to you before changing anything.
 
-### 7.3 Proposed: a controlled physical warning-expiry test on your watch (G7; not started)
+### 7.3 A controlled physical warning-expiry test on your watch (package prepared 14 Dec, A51; not installed or run)
 
 **Why:** James recommends a release-blocking G7 check that does not wait for a real warning to happen. A naturally occurring warning (test B) may never come before release, and **no observation is not a pass**.
 
@@ -425,11 +425,11 @@ App source unchanged since `a496ce2`. The later commits are test workflows and d
 | **Which app** | **The development app only** (`…rbsbweather.dev`, rc1 debug build, test key). Your production app, if installed, is untouched. The Tile code is the same source as the release; the development build also logs each Tile request, which the test needs to show the Tile changed by itself |
 | **The test warning** | **Stored only inside the development app's own private storage** on your watch, by the on-device test (the same `linger` scenario as test A). Labelled **"TEST - not a real warning"**. Nothing is sent anywhere, and no public alert system is involved. The app posts no notifications and doesn't vibrate (checked in the source), so it shows only on the development app's screens and Tile |
 | **How it runs** | From your Linux PC over wireless debugging, as with `rbsb-watch-perf`, with the watch on its charger (screen kept on while charging). A new script runs the same repeats as test A against your watch. Each photo is a screen capture over adb, and the same colour checks are applied. You add the "RBSB-Weather (dev)" Tile once and leave it showing, in case Samsung's Tile list doesn't accept the debug "add Tile" command |
-| **Repeats** | 3 long repeats (the next change 20 minutes after the warning) and 6 short (60 s). About 2 hours; the script waits for windows clear of forecast-hour changes |
+| **Repeats** | 3 long repeats (the next change 20 minutes after the warning) and 6 short (60 s). About 3½–4 hours (the script stops at 4); the script waits for windows clear of forecast-hour changes |
 | **Stale-data indicator** | In every repeat: when the amber "Updated" appears after the data turns 3 h old, watched for 15 minutes. Reported separately |
 | **Outcomes** | **PASS:** valid repeat, warning gone ≤ 90 s after its end. **FAIL:** valid, over 90 s, or never gone. **NOT OBSERVED:** not valid (Tile left the screen, the app answered a request, the window not clear), counted with its reason. **NOT OBSERVED is never a pass.** |
 | **Proposed release-blocking criterion** (your decision) | At least **3 valid long repeats on your watch, 0 FAIL**. Stale indicator: reported with its delays, no criterion unless you set one. If fewer than 3 valid long repeats are achieved, it is not a pass: either another session, or your explicit written risk acceptance before release |
-| **Afterwards** | The script stores ordinary fresh weather again; the next phone sync to the development app replaces it. Or, if you prefer, clear the development app's data |
+| **Afterwards** | The script puts the development app's own data back exactly as it was before the test, checked file by file, and the screen settings too, also on Ctrl+C or a closed terminal (James's safeguard) |
 
 **Limitations to accept knowingly:**
 - **It tests the development build, not the signed production APK.** The production app has no way to receive test weather without an app change, and none is proposed. The final signed APK is checked at G10b (§6.2 of the plan) without a warning test, unless a real warning happens.
@@ -447,6 +447,51 @@ App source unchanged since `a496ce2`. The later commits are test workflows and d
 - **Now:** none.
 - **After the session:** the results folder the script makes, as a zip. It holds Tile screen captures showing the test data, the script's log and the app's Tile log lines; no personal data.
 - **Optionally:** a note of anything you saw on the watch.
+
+#### 7.3.1 The prepared package (A51: preparation only)
+
+Shane approved preparing the package only ("Yeah mate. I approve", relayed in issue #5, comment 7678212757). The package includes James's safeguards (comment 7678173846). Nothing has been installed on the watch or run there.
+
+| James's safeguard | How the kit meets it |
+|---|---|
+| Preflight device, package and certificate checks | Read-only `check`: exactly one SM-R95x watch; the installed development app and its test package are byte-for-byte the delivered APKs (pulled and compared by SHA-256), so the test-key certificate is the delivered one; the development app is debuggable; the production app is noted, never addressed; on the charger with at least 30 % battery; screen capture works |
+| Backup and restore of the development app's settings, data and Tile | Before anything changes: the screen settings and the development app's whole private data. At the end, or on Ctrl+C or a closed terminal: the data restored and checked file by file; the settings put back; a Tile the script added removed. `restore RESULTS_FOLDER` repeats this after a crash |
+| Screen timeout and stay-awake restored even on interruption | The same restore, by an exit trap; tested by a Ctrl+C sent while a repeat was being timed (emulator self-test) |
+| The test warning visible before timing begins | A repeat is timed only once a capture shows the amber warning on the Tile; otherwise it is NOT STARTED, with the reason |
+| The device clock and capture cadence | `device.txt`: the watch clock against the PC, automatic time and time zone. Each repeat records its capture interval (median and longest) |
+| Every invalid attempt recorded; stale-indicator results kept separate | `repeats.csv`: every attempt with its outcome and reason. The stale indicator has its own column and summary line |
+| No personal data or unrelated logs in the ZIP | Only `summary.txt`, `repeats.csv`, `device.txt`, the Tile captures (taken only while the Tile is showing) and the app's own Tile log lines. Checked by an allowlist when the ZIP is built, and in the self-test |
+| 3 valid long and 0 FAIL is a minimum, not a guarantee; short failures investigated | The summary says so, and lists every FAIL, long or short |
+| The signed production APK still needs G7/G10b | Stated in the summary and the guide |
+
+**Checks done:**
+- 17 simulated-adb tests (`installer/linux/tests/tiletest-tests.sh`), in CI on every push;
+- shellcheck clean;
+- the emulator self-test (`tiletest-selftest.yml`, Wear OS 6 432 px), §7.3.2.
+
+**Proven only on the emulator:**
+- Samsung's Tile commands and screen capture on the Watch6 Classic;
+- the clock-difference check over wireless debugging.
+
+#### 7.3.2 Self-test history
+
+| Run | Result |
+|---|---|
+| 49150291985 | Run 1 (complete, short): every check passed. Run 2 (Ctrl+C): the script stopped before timing, because the Tile it had removed at the end of run 1 couldn't be put back on screen. Fixed by retrying the Tile for 20 s, and by always restoring the app's data once it is backed up |
+| 49154264460 | Ctrl+C sent while a repeat was being timed: exit 130, "Stopped by you", settings restored, and the script's own check found every data file identical to its backup. The self-test's own comparison failed on `files/profileInstalled`, which AndroidX writes when the app first starts. It was written between the self-test's snapshot and the script's backup, so the self-test snapshot was in the wrong place, not the script. The snapshot is now taken after the Tile has started the app |
+| [49155473185](https://github.com/shanebl030-glitch/RBSB-Weather-Watch/actions/runs/49155473185) | **SELFTEST RESULT PASS.** Run 1: short repeats PASS; settings restored; app data identical (3 files); the ZIP holds only the allowed files. Run 2: Ctrl+C sent while a repeat was being timed; exit 130; "Stopped by you"; settings restored; app data identical (4 files) |
+
+#### 7.3.3 When the test runs: before G2 closes, or at G7
+
+**My recommendation: run it before you formally close G2.** Its result then goes into G2 and stays a release-blocking G7 item:
+- G2 closes with evidence from the one platform the emulators could not cover: Wear OS 6, the version on your watch, had 0 valid long repeats in test A;
+- a problem then reaches G3/G4 before the signing work is built on top of it;
+- it is repeated at G7 only if the Tile or timeline code changes in between;
+- the signed production APK is still checked at G7/G10b either way; the development-build test does not replace that.
+
+**The alternative:** close G2 now with Wear OS 6 recorded as open, and run the test as a mandatory G7 condition. This is quicker to G2, but a problem would be found after G3/G4.
+
+**Your decision.** Both are within what you approved. Installing and running need your separate confirmation.
 
 ## 8. Still outstanding (not part of G1)
 

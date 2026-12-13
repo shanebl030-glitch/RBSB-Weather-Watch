@@ -1,6 +1,6 @@
 # Physical Tile warning-expiry test: guide
 
-Created By Shane BlackbuRn · 14 Dec 2026 · kit for the test proposed in the G2 report §7.3, prepared under A50 ("preparation only").
+Created By Shane BlackbuRn · 14 Dec 2026 · kit for the test proposed in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757).
 
 **Nothing in this kit has been installed or run on your watch.** Installing and running it each need your go-ahead.
 
