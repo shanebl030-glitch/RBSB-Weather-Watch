@@ -1,6 +1,6 @@
 # G2 results: 1.0.0-rc1 release hardening and the G1 investigations
 
-Created By Shane BlackbuRn · 13 Dec 2026 · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
 
 **Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
 - **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
@@ -13,14 +13,15 @@ Created By Shane BlackbuRn · 13 Dec 2026 · **for your review at G2**. Nothing 
 | **Release hardening + rc1 version** | Done. **The release build has every developer diagnostic off, proven three ways:** dexdump in CI, a test inside the installed release app, and its log and About page on two emulators. Unit tests 293/293. **No regression against 0.1.8** in touch, bezel, sky idle, launch, memory, Tile cost, Tile taps or crashes (§3, §7) |
 | **Exact exported components (your safeguard 5)** | Done now rather than later: CI fails unless the exported set is exactly the expected four, with MainActivity the only launcher (§2.3) |
 | **`rbsb-watch-perf` 1.2.1** | Done. 40/40 tests. It also fixes a second bug found on the way: 1.2.0 counted other apps' garbage collections as RBSB-Weather's (§4) |
-| **Reproducibility** | **The unsigned release APK is byte-identical** across clean rebuilds, separate clones and separate runners (6 of 6 builds of rc1: `25b25fc2…445b`). Signing is repeatable. The perfcheck difference is fully explained: an encrypted block AGP adds for Google Play, **not present in production releases**. Optional fix R1 proposed (§5) |
+| **Reproducibility** | **The unsigned release APK is byte-identical** across clean rebuilds, separate clones and separate runners (6 of 6 builds of rc1: `25b25fc2…445b`). Signing is repeatable. The perfcheck difference is fully explained: an encrypted block AGP adds for Google Play, **not present in production releases**. R1 **deferred** by you (A48): not needed for production 1.0.0 (§5) |
 | **Wear OS 4/5 Tile** | **The earlier refresh gaps came from the test method, not the app:** the harness ended the app the instant it asked for a refresh, and Wear OS 4/5 drop such a request. **With the app left running, as after a real phone delivery, Wear OS 4 and 5 refreshed the Tile within about 1 s of every sync tested (8 of 8 each)** (§6) |
 | **Plan version 2** | Your eight safeguards and D8 (a), with the signed files encrypted to a certificate only you hold (`docs/PRODUCTION_RELEASE_PLAN_1.0.0.md`) |
+| **Run 49046689389, marked "failed"** | **Every rc1 check in it passed.** The only failure is the historical comparison on the accepted 0.1.8 APK: warning expiry 96 s against the unchanged 90 s limit. The cause is the Wear OS Tile renderer showing the change late, together with the next scheduled one. Identical Tile code; rc1 0 of 18 over 90 s, 0.1.8 1 of 18 (§7.1) |
 
 **Decisions for you at G2:**
 - accept these results;
-- R1, optional (§5.3): leave AGP's Google Play dependency block out of APKs;
-- note §6.4: the Wear OS 4/5 release-note wording, to be used later.
+- note §6.4: the Wear OS 4/5 release-note wording, to be used later;
+- optional (§7.1): (a) an emulator test of how long an expired warning can stay on the Tile; (b) a note on your watch at G7.
 
 ## 2. Release hardening and 1.0.0-rc1
 
@@ -235,7 +236,7 @@ It compares the results entry by entry, including the signing block.
 
   So anyone can rebuild a tagged commit and compare it with the release's unsigned digest. The plan's two independent build jobs rely on this (plan §1.2).
 - **The perfcheck differences you saw** came only from that encrypted block. AGP re-encrypts it with fresh randomness every time it signs a release-type build itself.
-- **R1 (optional, needs your approval):** add `dependenciesInfo { includeInApk = false; includeInBundle = false }`.
+- **R1: deferred by you (A48, 13 Dec 14:30); not applied, not needed for production 1.0.0.** It would add `dependenciesInfo { includeInApk = false; includeInBundle = false }`.
   - It makes perfcheck builds reproducible too (tested on the scratch branch only).
   - The block is read only by Google Play, which this app doesn't use, so there is no effect on the app.
   - It is a build change, so it would be re-validated like any other.
@@ -288,7 +289,8 @@ App source unchanged since `a496ce2`. The later commits are test workflows and d
 | Linux installer | 49040014210 | 25/25 scenarios; launch intent passed; `rbsb-watch-perf` 40/40 |
 | Wear OS emulators (functional, 5 images) | 49040014253, 49046679722 | all passed |
 | Release build on the emulators | 49040014279, 49046679733 | **RELEASE CHECK PASS**, both emulators, both release passes each; memory as 0.1.8 (§3.3) |
-| Weather Tile check, rc1 | 49040032421 (all five emulators), 49046689389 (rc1 on all five again) | **PASS on all five**: every state refreshed in 1–2 s; timeline by itself; taps one copy; large font |
+| Weather Tile check, **rc1** | 49040032421 (all five emulators); 49046689389 (rc1 on all five again) | **rc1 PASS on all five, in both runs**: every state refreshed in 1–2 s; timeline by itself within 90 s; taps one copy; large font |
+| Weather Tile check, **historical comparison: the accepted 0.1.8 APK** (`4c3236ce…`) | 49046689389, Wear OS 6 432 px job only | **FAIL**: warning expiry 96 s against the 90 s limit. **This alone marks the run "failed"** (§7.1) |
 | Tile cost, **same job, same emulator** (432 px rotary), perfcheck builds | 49046689389 | below |
 
 **The Tile's cost, like for like:**
@@ -302,9 +304,54 @@ App source unchanged since `a496ce2`. The later commits are test workflows and d
 
 - **Same or slightly lower.** The Tile code is unchanged; the small differences are run noise.
 - **Run-to-run spread:** across separate runs, the same rc1 perfcheck measured 37–66 ms of CPU per request, so only same-job figures are comparable.
-- **0.1.8's own timeline step in that job:** the accepted 0.1.8 APK also ran the full check. Its warning cleared by itself with no request to the app, but 96 s after its end time, against the check's 90 s limit. Its non-debuggable build gives the start time from the device clock before storing, which makes delays read slightly longer; 0.1.8's earlier runs measured 34–59 s.
+### 7.1 Why run 49046689389 is marked "failed"
 
-  This is a borderline reading on the old APK. **rc1 passed the timeline in every run.**
+**Confirmed against the workflow log** (job "Wear OS 6 (API 36) 432px rotary", step "Boot, install, launch, screenshot"). The job runs four checks in sequence. A check that fails sets the step's exit status, and the step exits non-zero at the end (`##[error]Process completed with exit code 1`, 01:20:11 UTC):
+
+| # | Check, in order | Build | Result (log time, UTC) |
+|---|---|---|---|
+| 1 | Full Tile check | **rc1** debug | **PASS** (00:59:32). Timeline: warning gone 27 s after its end, old data 29 s after 3 h |
+| 2 | Tile cost | **rc1** perfcheck | **PASS** (01:01:57) |
+| 3 | Full Tile check | **0.1.8-dev, the accepted APK you have** (`4c3236ce…`) | **FAIL** (01:18:16). Timeline: warning gone **96 s** after its end (limit 90 s); old data 36 s after 3 h; 0 requests to the app; taps PASS; screenshots all refreshed |
+| 4 | Tile cost | 0.1.8-dev, the same APK | **PASS** (01:20:11) |
+
+- **The other four jobs** (Wear OS 4, Wear OS 5, Wear OS 6 438 px, newest image) ran rc1 only, and all passed.
+- **The one failure in the run** is check 3, the historical comparison on the accepted 0.1.8 APK. Every rc1 check in the run passed.
+- **Nothing was changed to resolve it:** not the 0.1.8 app, not the 90 s threshold, not any visual.
+
+**What happened in check 3.** The test stores weather with an orange warning ending 100 s later, and data that turns 3 h old 160 s later (60 s after the warning ends). It takes a screenshot about every 7 s: a 5 s sleep plus the capture.
+
+1. The warning's disappearance and the old-data look were **first seen in the same screenshot**. 96 − 36 = 60 s, exactly the gap between the two scheduled changes. The script records both in one pass of its loop.
+2. **On that run, the watch's Tile renderer did not show the warning's end at its own time.** It showed it together with the next scheduled change, 60 s later, which itself came 36 s late. The renderer is part of Wear OS, not the app.
+3. **The app was not involved:** 0 Tile requests were answered meanwhile. The content shown was correct as soon as it changed.
+4. **Two smaller effects lengthen the figure slightly**, and only in this check:
+   - a non-debuggable build hides its "prepared at" file, so the start time is the device clock read just before storing (whole seconds), a little early;
+   - the 7 s screenshot spacing.
+
+**The same renderer behaviour occurs with rc1.** All valid timeline measurements, from every Tile run kept on GitHub:
+
+| | Valid measurements | Warning gone after its end | Over 90 s | "Same screenshot as the next change" (warning − old = 60 s) |
+|---|---|---|---|---|
+| **rc1** (debug), runs 49035296543, 49040032421, 49043428252, 49046689389 | 18 | 6–76 s | **0** | 2 (76 s and 76 s, run 49040032421: Wear OS 4, Wear OS 6 432 px) |
+| **0.1.8** (debug), runs 48955328482, 48957982253, 48959837957, 48962503227 | 16 | 15–73 s | 0 | 1 (73 s, Wear OS 5) |
+| **0.1.8, the delivered APK**, runs 48962503227, 49046689389 | 2 | 59 s, **96 s** | **1** | 1 (96 s) |
+
+- **Not counted as valid:** six earlier readings where the old test method never got the timeline Tile shown first. The log says "timeline: the Tile was not refreshed in time" (runs 48957982253, 48962503227 and 49035296543 on Wear OS 4/5); one of them read 92 s. Also one reading from a since-fixed clock bug (run 48959837957).
+- **The Tile code is identical** in 0.1.8 and rc1: `git diff 6493529..HEAD` of the Tile, data, phone-link, manifest and resource sources is empty. So this is not a difference between the builds.
+- **rc1 has simply not hit 90 s in 18 tries;** 0.1.8 hit it once in 18.
+
+**Does it affect the release candidate's acceptance?**
+- **Against rc1's own validation: no.**
+  - Every rc1 check passed against the unchanged 90 s threshold, in every valid run.
+  - The failing check is a historical comparison on a different build.
+  - The Tile code is identical, so rc1 cannot be worse than 0.1.8 here.
+- **As a product question, one honest open point** (it applies equally to the accepted 0.1.8):
+  - On the emulators, the Tile renderer sometimes shows a timed change only when the **next** scheduled change arrives. In our test that next change was 60 s later. In real use the next one may be later: the next hour boundary, sunrise or sunset, the data turning 3 h old. Or the Tile is replaced at the next phone sync, about 15 minutes apart; that last point is inferred from the design, not measured.
+  - **So an expired warning might stay on the Tile for longer than in the test.** How much longer is not measured. Opening the app always shows the current warnings.
+- **Proposed, for your decision** (nothing done):
+  - **(a) An emulator test, test scripts only:** a warning ends with the next scheduled change 20 minutes later, to measure whether an expired warning lingers until that change. Same 90 s threshold; no app change.
+  - **(b) At G7, on your watch:** if a warning occurs, note when it disappears from the Tile after its end time.
+  - **Only if (a) or (b) shows long lingering** would I propose a fix, and only for your approval.
 
 ## 8. Still outstanding (not part of G1)
 
@@ -314,6 +361,6 @@ App source unchanged since `a496ce2`. The later commits are test workflows and d
   - the delivery certificate is created (plan §1.4).
 - **Your tag `watch-v0.1.7-dev-accepted`** on 33c6f8b is still not on GitHub. This session can't create tags. Commands are in `docs/TEST_REPORT_0.1.8-dev.md` §8.
 - **Android work** (G3, G4) is untouched until you authorise it. That includes the rollback compatibility test (plan §2.2).
-- **R1** (§5.3) is your decision; optional.
+- **R1:** deferred (A48).
 
 Created By Shane BlackbuRn

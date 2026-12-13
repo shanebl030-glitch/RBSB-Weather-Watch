@@ -189,7 +189,7 @@ The sky's quality controller still measures frame times internally in every buil
 - **The unsigned release APK is byte-identical** across clean rebuilds and across separate clones on separate runners. Its only commit-specific content is AGP's version-control record (the source commit), which is the same for the same commit.
 - **Signing is repeatable:** the production signing method (rotation plus lineage, RSA), applied twice to the same unsigned APK with a throwaway key, gives byte-identical files.
 - **Why the perfcheck builds differed:** every file inside them is identical. The one varying part is AGP's *dependency information* block, which it encrypts for Google Play inside the signature block of every release-type build it signs itself. It's re-encrypted with fresh randomness each time. Debug builds don't have it; the unsigned release doesn't have it; apksigner doesn't add it. So **production releases are not affected**.
-- **Optional proposal R1** (needs your approval; not implemented):
+- **R1: deferred by you (A48, 13 Dec 14:30).** Not needed for production 1.0.0; not implemented. For the record:
   - add `dependenciesInfo { includeInApk = false; includeInBundle = false }`. Tested on the scratch branch only, it makes perfcheck byte-identical too;
   - effect on users: none. The block is only read by Google Play, which isn't used;
   - it also stops the APK carrying an encrypted list of libraries meant only for Google.
@@ -209,7 +209,7 @@ Unchanged from version 1:
 - watch rc1 beside `.dev`;
 - the checklist: pairing, 15-minute updates with the phone locked, the Tile, the app's feel and screens, settings from the phone, update and rollback rehearsal.
 
-Added: the **Android rollback** step of §2.2 on your A22.
+Added: the **Android rollback** step of §2.2 on your A22. If a warning occurs, note when it leaves the Tile after its end time (G2 report §7.1).
 
 ### 6.2 The exact signed 1.0.0 APK, before publishing (your safeguard 3, gate G10b)
 

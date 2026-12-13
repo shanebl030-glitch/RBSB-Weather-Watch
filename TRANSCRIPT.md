@@ -661,5 +661,26 @@ He sent a capture (`a26f1c8e…7a12`, verified) and photographs of the Tile at 0
 
 Nothing tagged, merged, signed or published. Android and Desktop untouched. Results: `docs/G2_RESULTS_1.0.0-rc1.md`.
 
+## 13 Dec 2026, 14:30 · G2 review: one discrepancy to document
+
+**Shane (A48):** satisfied with the hardening, the tool fixes, the reproducibility investigation and the Wear OS emulator improvements. Before approving G2 he asked to:
+- confirm, against the workflow logs, why Tile run 49046689389 is marked failed. Its Wear OS 6 432 px job passed the rc1 tests, but the accepted 0.1.8 APK failed the 90-second warning-expiry threshold at 96 s;
+- explain whether it affects the release candidate's acceptance;
+- update the G2 results to separate the passing rc1 validation from the failing historical comparison.
+
+Constraints: don't change the 0.1.8 app, weaken the threshold or make visual changes. **R1 deferred.** No G3, G4, tags, signing, merging or publishing; Android and Desktop untouched.
+
+**Done (documentation only):**
+- **Confirmed from the job log:** of the four checks in that job, only the 0.1.8 full check failed (01:18:16 UTC), and the step exited 1 because of it. The rc1 checks and the 0.1.8 cost check passed.
+- **Cause:** the warning's end and the next scheduled change (60 s later) were first seen in the same screenshot, so the Tile renderer showed the first change only with the second. 0 requests to the app.
+- **All valid timeline measurements from every kept run:**
+  - rc1: 18, 6–76 s, none over 90 s;
+  - 0.1.8: 18, one over 90 s (this one);
+  - the same renderer pattern is seen with both builds (2× rc1, 2× 0.1.8);
+  - the Tile code is identical.
+- **Acceptance:** rc1's validation is unaffected.
+- **Open product point:** how long an expired warning can stay on the Tile when the next scheduled change is further away. Not measured. Optional emulator test and a G7 observation proposed.
+
+Report §7.1, plan §4 and §6.1, and the CHANGELOG updated.
 
 Created By Shane BlackbuRn

@@ -39,6 +39,10 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - perfcheck APKs differed only in AGP's encrypted dependency block. A fix for that is proposed, not applied.
 - **Wear OS 4/5 Tile refreshes at realistic sync spacing** (`tile-interval.yml`, `scripts/emulator/tile-sync-interval.sh`): results in `docs/G2_RESULTS_1.0.0-rc1.md`.
 - **`tile-check.sh`:** after storing a scenario's weather, the app now stays alive for 45 s, as after a real phone delivery. Before, the test harness ended the app the instant it asked for a refresh. Wear OS 4 and 5 drop a refresh asked for that way (pattern E), so the check failed there for a reason that doesn't occur in real use. Test code only.
+- **G2 review (13 Dec 14:30, A48):**
+  - Tile run 49046689389 is marked failed only because of its historical comparison: the accepted 0.1.8 APK's warning cleared 96 s after its end, against the unchanged 90 s limit. Every rc1 check in that run passed.
+  - The cause is the Wear OS Tile renderer showing the change together with the next scheduled one; the Tile code is identical in both builds. Documented in `docs/G2_RESULTS_1.0.0-rc1.md` §7.1; nothing changed to resolve it.
+  - R1 deferred.
 - **The production release plan, version 2** (`docs/PRODUCTION_RELEASE_PLAN_1.0.0.md`): Shane's G1 safeguards 1–8 and D8 (a), with encrypted delivery of the signed files.
 
 ## 0.1.8-dev (the Weather Tile; branch `claude/watch-0.1.8`; **accepted by Shane 13 Dec 2026 as the final production development baseline**; not merged)
