@@ -18,6 +18,10 @@ on:
         description: "Minutes per emulator"
         required: false
         default: "240"
+      subset:
+        description: "all: every emulator; rerun: the three Wear OS 6 emulators and one each of Wear OS 4 and 5"
+        required: false
+        default: "all"
 
 permissions:
   contents: read
@@ -111,6 +115,7 @@ jobs:
           grep -E "image.sysdir|hw.lcd|hw.rotary|hw.ramSize|hw.device.name" "$CFG"
       - name: Boot, install, measure
         run: |
+          if [ "${{ inputs.subset }}" = rerun ] && [ "${{ matrix.api }}" != 36 ] && [ "${{ matrix.n }}" != 1 ]; then echo "not part of this rerun"; exit 0; fi
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           mkdir -p "$HOME/.android"
           [ -f "$HOME/.android/adbkey" ] || adb keygen "$HOME/.android/adbkey"

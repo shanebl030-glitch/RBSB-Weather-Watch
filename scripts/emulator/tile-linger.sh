@@ -38,6 +38,22 @@ R=$(adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es
 IDX=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
 [ -n "$IDX" ] || { note "add-tile FAILED: $R"; exit 1; }
 show() { wake; adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "$IDX" > /dev/null 2>&1; }
+# Wear OS 6 dropped the Tile from its list during the first full run (run 49056415667, from about an hour
+# in): showing it by its index then showed something else. Before each repeat (never during one), the
+# Tile is shown and checked, and added again if it isn't there.
+ensure_tile() {
+  local t; for t in 1 2 3; do
+    show; sleep 4; adb exec-out screencap -p > "$OUT/.check.png"
+    read -r _ _ V < <(measure "$OUT/.check.png")
+    [ "$V" = 1 ] && return 0
+    local R; R=$(adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component "$SVC" 2>&1 | tr -d '\r')
+    local NEW; NEW=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
+    [ -n "$NEW" ] && IDX=$NEW
+    note "the Tile was not on screen before a repeat; added again (index ${NEW:-?})"
+    sleep 10
+  done
+  return 1
+}
 
 # Stores the linger scenario; the app stays alive 45 s afterwards, as after a real phone delivery.
 # Sets AT to the stored time (ms), or to "notclear" / "failed"; PREP_PID to the background run. (Not
@@ -80,6 +96,9 @@ PY
 
 one_rep() {  # $1 = kind (long/short), $2 = gap seconds, $3 = repeat number
   local kind=$1 gap=$2 k=$3
+  # long repeats watch the second change for up to 15 minutes (the first full run saw it more than 5 minutes late)
+  local AFTER=300; [ "$kind" = long ] && AFTER=900
+  ensure_tile || { note "$kind $k: the Tile could not be put on screen; skipped"; return 1; }
   local N; N=$(requests)
   AT=""; PREP_PID=""; prepare_linger "$gap"
   case "$AT" in notclear) note "$kind $k: window not clear (another scheduled change); skipped"; return 2;; failed|"") note "$kind $k: prepare failed"; return 1;; esac
@@ -96,7 +115,7 @@ one_rep() {  # $1 = kind (long/short), $2 = gap seconds, $3 = repeat number
     [ "$V" = 1 ] || HID=$((HID + 1))
     if [ -z "$GONE" ] && [ "$V" = 1 ] && [ "$O" -lt 20 ]; then GONE=$T; cp "$OUT/.poll.png" "$OUT/$kind-$k-1-warning-gone.png"; fi
     if [ -n "$GONE" ] && [ -z "$OLD" ] && [ "$M" -gt 15 ]; then OLD=$T; cp "$OUT/.poll.png" "$OUT/$kind-$k-2-old.png"; break; fi
-    [ "$T" -gt $(( OLD_AT + 300 )) ] && break
+    [ "$T" -gt $(( OLD_AT + AFTER )) ] && break
     wake; sleep 4
   done
   wait "$PREP_PID" 2>/dev/null
@@ -117,7 +136,7 @@ show; for i in $(seq 1 48); do [ "$(requests)" -gt "$N" ] && break; show; sleep 
 note "warm-up: first Tile request after about $((i * 5)) s"
 
 LONG_DONE=0; SHORT_DONE=0
-LONG_NEED=$(( WARN_END + 1200 + 300 + 150 ))      # seconds of the hour a long repeat needs, start to finish
+LONG_NEED=$(( WARN_END + 1200 + 900 + 150 ))      # seconds of the hour a long repeat needs, start to finish
 SHORT_NEED=$(( WARN_END + 60 + 300 + 150 ))
 while [ $(( ($(date +%s) - T_START) / 60 )) -lt "$BUDGET_MIN" ]; do
   INHOUR=$(( $(dnow) % 3600 ))
