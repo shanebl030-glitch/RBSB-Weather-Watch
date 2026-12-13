@@ -10,7 +10,7 @@ Created By Shane BlackbuRn · 13 Dec 2026 · **for your review at G2**. Nothing 
 
 | Workstream | Result |
 |---|---|
-| **Release hardening + rc1 version** | Done. **The release build has every developer diagnostic off, proven three ways:** dexdump in CI, a test inside the installed release app, and its log and About page on two emulators. Unit tests 293/293. **No regression against 0.1.8** in touch, bezel, sky idle, launch, Tile taps or crashes (§3) |
+| **Release hardening + rc1 version** | Done. **The release build has every developer diagnostic off, proven three ways:** dexdump in CI, a test inside the installed release app, and its log and About page on two emulators. Unit tests 293/293. **No regression against 0.1.8** in touch, bezel, sky idle, launch, memory, Tile cost, Tile taps or crashes (§3, §7) |
 | **Exact exported components (your safeguard 5)** | Done now rather than later: CI fails unless the exported set is exactly the expected four, with MainActivity the only launcher (§2.3) |
 | **`rbsb-watch-perf` 1.2.1** | Done. 40/40 tests. It also fixes a second bug found on the way: 1.2.0 counted other apps' garbage collections as RBSB-Weather's (§4) |
 | **Reproducibility** | **The unsigned release APK is byte-identical** across clean rebuilds, separate clones and separate runners (6 of 6 builds of rc1: `25b25fc2…445b`). Signing is repeatable. The perfcheck difference is fully explained: an encrypted block AGP adds for Google Play, **not present in production releases**. Optional fix R1 proposed (§5) |
@@ -280,9 +280,31 @@ There is no claim of support or compatibility beyond this, and nothing about wat
 
 ## 7. The final commit's validation
 
-Final commit `a496ce2`. Its runs are recorded here once complete.
+App source unchanged since `a496ce2`. The later commits are test workflows and documents only. Final head `893a071` before the documentation commit.
 
-FINAL-RESULTS-PLACEHOLDER
+| Check | Run(s) | Result |
+|---|---|---|
+| Build and test | 49040014248 (a496ce2), 49046679719 (893a071) | **293/293**; DIAG/INPUT/TILE logs off in release; release settings OK; exported components exactly the four, in all build types; checker 12/12 |
+| Linux installer | 49040014210 | 25/25 scenarios; launch intent passed; `rbsb-watch-perf` 40/40 |
+| Wear OS emulators (functional, 5 images) | 49040014253, 49046679722 | all passed |
+| Release build on the emulators | 49040014279, 49046679733 | **RELEASE CHECK PASS**, both emulators, both release passes each; memory as 0.1.8 (§3.3) |
+| Weather Tile check, rc1 | 49040032421 (all five emulators), 49046689389 (rc1 on all five again) | **PASS on all five**: every state refreshed in 1–2 s; timeline by itself; taps one copy; large font |
+| Tile cost, **same job, same emulator** (432 px rotary), perfcheck builds | 49046689389 | below |
+
+**The Tile's cost, like for like:**
+
+| | 0.1.8-dev (the APK you have, `4c3236ce…`) | **1.0.0-rc1** |
+|---|---|---|
+| CPU per Tile request, cold / warm | 40.7 / 44.6 ms | **37.1 / 38.2 ms** |
+| Time per Tile request, cold / warm | 56.3 / 52.7 ms | **48.9 / 46.2 ms** |
+| CPU per picture request | 15.4 ms | **11.1 ms** |
+| App memory after a cold Tile request, no screen opened | 33.0 MB | **33.1 MB** |
+
+- **Same or slightly lower.** The Tile code is unchanged; the small differences are run noise.
+- **Run-to-run spread:** across separate runs, the same rc1 perfcheck measured 37–66 ms of CPU per request, so only same-job figures are comparable.
+- **0.1.8's own timeline step in that job:** the accepted 0.1.8 APK also ran the full check. Its warning cleared by itself with no request to the app, but 96 s after its end time, against the check's 90 s limit. Its non-debuggable build gives the start time from the device clock before storing, which makes delays read slightly longer; 0.1.8's earlier runs measured 34–59 s.
+
+  This is a borderline reading on the old APK. **rc1 passed the timeline in every run.**
 
 ## 8. Still outstanding (not part of G1)
 
