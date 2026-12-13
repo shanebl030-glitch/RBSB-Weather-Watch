@@ -27,11 +27,34 @@ class TileDeviceTest {
     @Test fun prepare() {
         val name = InstrumentationRegistry.getArguments().getString("scenario") ?: "fresh_day"
         val now = System.currentTimeMillis()
+        val args = InstrumentationRegistry.getArguments()
+        val warnEndS = args.getString("warnEndS")?.toLong() ?: 100L
+        val gapS = args.getString("gapS")?.toLong() ?: 1200L
         val snap = when (name) {
+            // G2 test A (A49): an orange warning ending warnEndS from now, and the data turning 3 h old gapS
+            // after that: the ONLY two scheduled Tile changes in the watched window (checked below), so a
+            // change the renderer shows late can only catch up at the next one, gapS later.
+            "linger" -> TileScenarios.snapshot(now, ageMs = io.github.shanebl030glitch.rbsbweather.data.WeatherView.STALE_MS - (warnEndS + gapS) * 1000,
+                codes = listOf(65, 63, 61, 3), currentCode = 65, sun = TileScenarios.DAY,
+                warnings = listOf(TileScenarios.warning(WarningLevel.ORANGE, "Heavy rain", now - TileScenarios.HOUR, now + warnEndS * 1000)))
             "timeline" -> TileScenarios.snapshot(now, ageMs = 3 * TileScenarios.HOUR - TIMELINE_OLD_MS, codes = listOf(65, 63, 61, 3),
                 currentCode = 65, sun = TileScenarios.DAY,
                 warnings = listOf(TileScenarios.warning(WarningLevel.ORANGE, "Heavy rain", now - TileScenarios.HOUR, now + TIMELINE_WARNING_MS)))
             else -> TileScenarios.screenshotSet(now).toMap().also { require(name in it) { "unknown scenario $name" } }[name]
+        }
+        if (name == "linger") {
+            // The window must hold exactly the two expected changes; otherwise the run would measure
+            // something else (an hour boundary, say), so the test refuses and the script tries later.
+            val warnEnd = now + warnEndS * 1000
+            val old = snap!!.fetchedAt + io.github.shanebl030glitch.rbsbweather.data.WeatherView.STALE_MS
+            val windowEnd = old + 300_000L
+            val starts = TileContent.timeline(snap, SyncSettings(sentAt = now), now, 4, windowEnd - now + 1)
+                .mapNotNull { it.startMs }.filter { it <= windowEnd }
+            android.util.Log.i("RBSBTileSync", "LINGER entries(+s)=${starts.map { (it - now) / 1000 }} expected=[${warnEndS}, ${warnEndS + gapS}]")
+            if (starts != listOf(warnEnd, old)) {
+                android.util.Log.i("RBSBTileSync", "WINDOW NOT CLEAR")
+                throw AssertionError("window not clear: changes at +${starts.map { (it - now) / 1000 }} s")
+            }
         }
         val store = WeatherRepository.store(ctx)
         store.clear()
