@@ -43,6 +43,12 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - Tile run 49046689389 is marked failed only because of its historical comparison: the accepted 0.1.8 APK's warning cleared 96 s after its end, against the unchanged 90 s limit. Every rc1 check in that run passed.
   - The cause is the Wear OS Tile renderer showing the change together with the next scheduled one; the Tile code is identical in both builds. Documented in `docs/G2_RESULTS_1.0.0-rc1.md` §7.1; nothing changed to resolve it.
   - R1 deferred.
+- **G2 test A (A49), extended warning-expiry test** (`tile-linger.sh`, `tile-linger.yml`; test code only):
+  - **What it tests:** the next scheduled Tile change 20 minutes after the warning ends; the 90 s threshold unchanged.
+  - **Results:** in 358 valid repeats on Wear OS 4, 5 and 6, none over 90 s (longest 79 s), and no expired warning lingered until the next change (27 of 27 twenty-minute repeats cleared in 65–79 s). Wear OS applies timed Tile changes about 75–79 s late on the emulators.
+  - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
+  - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
+- **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
 - **The production release plan, version 2** (`docs/PRODUCTION_RELEASE_PLAN_1.0.0.md`): Shane's G1 safeguards 1–8 and D8 (a), with encrypted delivery of the signed files.
 
 ## 0.1.8-dev (the Weather Tile; branch `claude/watch-0.1.8`; **accepted by Shane 13 Dec 2026 as the final production development baseline**; not merged)

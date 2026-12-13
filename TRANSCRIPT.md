@@ -683,4 +683,30 @@ Constraints: don't change the 0.1.8 app, weaken the threshold or make visual cha
 
 Report §7.1, plan §4 and §6.1, and the CHANGELOG updated.
 
+## 13 Dec 2026, 14:37 onwards · G2 tests A and B; the issue #5 hub
+
+**14:37, Shane (A49):** satisfied with the §7.1 explanation; accepted the release hardening. Before closing G2 he approved:
+- **A:** an extended emulator warning-expiry test: the next change 20 minutes after expiry, the 90 s threshold kept, Wear OS 4/5/6, repeated, delay and catch-up recorded, no app change, no weaker criteria;
+- **B:** observing warning expiry on his watch at G7.
+
+If A finds a problem: findings and proposals before any change. R1 stays deferred. No G3, G4, signing, tags, merges or publishing; Android and Desktop untouched.
+
+**14:42, Shane:** a shared GitHub communication hub with James (ChatGPT, independent review), issue #5. Claude confirms it can read and post there; progress, results and review requests go there; Shane keeps final approval.
+- Read through the REST API (GraphQL isn't available here).
+- Posts so far: a status report, the trial result, the full-run result.
+- Comments appear under Shane's account, so each one starts with "Claude:" and states it isn't an owner approval.
+
+**Work (test code only):**
+- A self-validating "linger" scenario: the device test refuses unless the warning end and the 3 h mark are the only scheduled changes in the window.
+- `tile-linger.sh` and `tile-linger.yml`.
+- A first trial failed on a script bug (a subshell), fixed.
+- **Runs:** trial 49053377356; full run 49056415667 (9 emulators, about 4 h); rerun 49078212264 (Wear OS 6 Tile re-added if dropped; second change watched 15 min).
+
+**Results:** in 358 valid repeats, none over 90 s (longest 79 s). With the next change 20 minutes away, the warning was gone 65–79 s after its end (27 of 27); none lingered.
+- Wear OS applies timed Tile changes about 75–79 s late on the emulators. That corrects the §7.1 "held until the next change" reading.
+- The "3 h old" change 20 minutes after a refresh can be minutes late.
+- Wear OS 6 has no valid 20-minute repeat; its emulator drops the Tile from its list.
+
+No problem against the criterion; no change proposed. Report §7.2; plan G7 test B.
+
 Created By Shane BlackbuRn

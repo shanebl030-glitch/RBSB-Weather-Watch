@@ -209,7 +209,7 @@ Unchanged from version 1:
 - watch rc1 beside `.dev`;
 - the checklist: pairing, 15-minute updates with the phone locked, the Tile, the app's feel and screens, settings from the phone, update and rollback rehearsal.
 
-Added: the **Android rollback** step of §2.2 on your A22. If a warning occurs, note when it leaves the Tile after its end time (G2 report §7.1).
+Added: the **Android rollback** step of §2.2 on your A22. **Test B (approved, A49):** if a weather warning occurs, note the time it ends and when it leaves the Tile. On the emulators it left 65–79 s after its end (G2 report §7.2).
 
 ### 6.2 The exact signed 1.0.0 APK, before publishing (your safeguard 3, gate G10b)
 

@@ -1,6 +1,6 @@
 # G2 results: 1.0.0-rc1 release hardening and the G1 investigations
 
-Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred) and 13 Dec evening (A49: test A results in §7.2) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
 
 **Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
 - **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
@@ -16,12 +16,13 @@ Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 490466
 | **Reproducibility** | **The unsigned release APK is byte-identical** across clean rebuilds, separate clones and separate runners (6 of 6 builds of rc1: `25b25fc2…445b`). Signing is repeatable. The perfcheck difference is fully explained: an encrypted block AGP adds for Google Play, **not present in production releases**. R1 **deferred** by you (A48): not needed for production 1.0.0 (§5) |
 | **Wear OS 4/5 Tile** | **The earlier refresh gaps came from the test method, not the app:** the harness ended the app the instant it asked for a refresh, and Wear OS 4/5 drop such a request. **With the app left running, as after a real phone delivery, Wear OS 4 and 5 refreshed the Tile within about 1 s of every sync tested (8 of 8 each)** (§6) |
 | **Plan version 2** | Your eight safeguards and D8 (a), with the signed files encrypted to a certificate only you hold (`docs/PRODUCTION_RELEASE_PLAN_1.0.0.md`) |
+| **Test A: warning expiry with the next change 20 min later** (A49) | **No lingering, and nothing over 90 s.** Wear OS 4 and 5: 27 valid 20-minute repeats, warning gone **65–79 s** after its end. 331 valid 60-second repeats on Wear OS 4, 5 and 6, longest 79 s. The Tile display applies timed changes consistently about 75–79 s late, so the margin to 90 s is about 11 s on the emulators. Wear OS 6: the test could not keep the Tile on screen long enough for a valid 20-minute repeat (§7.2) |
 | **Run 49046689389, marked "failed"** | **Every rc1 check in it passed.** The only failure is the historical comparison on the accepted 0.1.8 APK: warning expiry 96 s against the unchanged 90 s limit. The cause is the Wear OS Tile renderer showing the change late, together with the next scheduled one. Identical Tile code; rc1 0 of 18 over 90 s, 0.1.8 1 of 18 (§7.1) |
 
 **Decisions for you at G2:**
 - accept these results;
 - note §6.4: the Wear OS 4/5 release-note wording, to be used later;
-- optional (§7.1): (a) an emulator test of how long an expired warning can stay on the Tile; (b) a note on your watch at G7.
+- test A done (§7.2); test B (when a warning leaves the Tile on your watch) is in the G7 checklist.
 
 ## 2. Release hardening and 1.0.0-rc1
 
@@ -348,10 +349,62 @@ App source unchanged since `a496ce2`. The later commits are test workflows and d
 - **As a product question, one honest open point** (it applies equally to the accepted 0.1.8):
   - On the emulators, the Tile renderer sometimes shows a timed change only when the **next** scheduled change arrives. In our test that next change was 60 s later. In real use the next one may be later: the next hour boundary, sunrise or sunset, the data turning 3 h old. Or the Tile is replaced at the next phone sync, about 15 minutes apart; that last point is inferred from the design, not measured.
   - **So an expired warning might stay on the Tile for longer than in the test.** How much longer is not measured. Opening the app always shows the current warnings.
-- **Proposed, for your decision** (nothing done):
-  - **(a) An emulator test, test scripts only:** a warning ends with the next scheduled change 20 minutes later, to measure whether an expired warning lingers until that change. Same 90 s threshold; no app change.
-  - **(b) At G7, on your watch:** if a warning occurs, note when it disappears from the Tile after its end time.
-  - **Only if (a) or (b) shows long lingering** would I propose a fix, and only for your approval.
+- **Proposed then, approved by you (A49):** (a) the emulator test, done and reported in §7.2; (b) the G7 observation on your watch, now in the plan's G7 checklist.
+- **The "same photo" reading above is corrected by §7.2.** The display doesn't hold a change until the next one. It applies timed changes about 75–79 s late. With only 60 s between two changes, both are due by then, so they appear together.
+
+### 7.2 Test A: extended warning-expiry test (A49)
+
+**What you approved:**
+- the next scheduled Tile change 20 minutes after the warning expires;
+- the 90 s threshold kept;
+- Wear OS 4, 5 and 6, repeated enough to investigate the intermittent behaviour;
+- the actual expiry delay recorded, and whether the Tile catches up at the next change;
+- no app change and no weaker criteria.
+
+**Method** (`scripts/emulator/tile-linger.sh`, `.github/workflows/tile-linger.yml`; test code only):
+- **Each repeat** stores weather as a phone sync does. An orange warning ends 100 s later, and the data turns 3 h old *gap* seconds after that.
+- **The device test refuses to run** unless those are the **only two scheduled Tile changes** in the window. It computes the Tile's real timeline to check this, so an hour boundary, for example, can never contaminate a reading. Forecast hours start on the hour, so each 20-minute repeat starts just after an hour begins.
+- **The Tile is then left untouched** and photographed about every 5 s. Each photo records whether the warning pill is there, whether the "Updated" line is amber (3 h old), and whether the Tile is on screen at all.
+- **A repeat counts as valid only if** the Tile was on screen in every photo and the app answered **0** Tile requests. With 0 requests, every change came from the timeline already on the watch.
+- **Gaps:** **long** = 1200 s (the next change 20 minutes later); **short** = 60 s, repeated in the rest of each hour.
+
+**Runs:**
+- [49053377356](https://github.com/shanebl030-glitch/RBSB-Weather-Watch/actions/runs/49053377356): trial, short repeats, 9 emulators.
+- [49056415667](https://github.com/shanebl030-glitch/RBSB-Weather-Watch/actions/runs/49056415667): full run, 9 emulators, about 4 h each.
+- [49078212264](https://github.com/shanebl030-glitch/RBSB-Weather-Watch/actions/runs/49078212264): rerun on Wear OS 6 ×3, Wear OS 4 ×1 and Wear OS 5 ×1, with the Tile re-added if dropped and the second change watched for 15 minutes.
+- A first trial, run 49052457829, failed on a bug in my script, fixed in `d7e64f4`.
+
+**Results:** all valid repeats, all runs. "Warning gone" is the time after the warning's end until the first photo without it.
+
+| | Long repeats (next change 20 min later) | Short repeats (next change 60 s later) |
+|---|---|---|
+| **Wear OS 4** | **12 valid**: warning gone **75–79 s** (median 78); over 90 s: **0**; lingered until the next change: **0** | **129 valid**: 12–79 s (median 76); over 90 s: **0** |
+| **Wear OS 5** | **15 valid**: warning gone **65–79 s** (median 78); over 90 s: **0**; lingered until the next change: **0** | **164 valid**: 4–79 s (median 75); over 90 s: **0** |
+| **Wear OS 6** | **0 valid**: Wear OS 6 dropped the Tile partway through every 20-minute repeat. In 3 repeats the warning was gone 75–77 s after its end while the Tile was still on screen, **not counted** under the test's own rule | **38 valid**: 27–79 s (median 75); over 90 s: **0** |
+
+**What the results show:**
+1. **No expired warning stayed until the next scheduled change.** With 20 minutes to the next change, the warning was gone 65–79 s after its end every time (27 of 27 valid). **The answer to the question in §7.1 is no.**
+2. **0 of 358 valid repeats went over 90 s;** the longest was 79 s.
+3. **The Tile display applies timed changes consistently about 75–79 s late.** On every emulator, after its first few repeats, the delay settled at 75–79 s. The first 2–4 repeats on each emulator were 4–56 s.
+   - This display is part of Wear OS, not the app: 0 requests to the app, the same delay whatever the gap, the same on Wear OS 4 and 5.
+   - It explains the "same photo" signature of §7.1. With only 60 s between changes, both are due when the display catches up.
+   - **On the emulators, the margin to the 90 s threshold is therefore about 11 s.**
+4. **The second change (data 3 h old, amber "Updated") in the long repeats** was 8–138 s late when it was seen. In the first full run, which watched only 5 minutes, it had not appeared in 15 of 24 repeats. In the rerun (Wear OS 5, watched 15 minutes) it appeared 8, 137 and 137 s late.
+   - So a timed change 20 minutes after the last refresh can take longer to appear: at least 5 minutes in some cases; how much longer is not known.
+   - This is outside the warning criterion. The "Updated HH:mm" text itself always shows the real time of the weather.
+
+**Limitations, plainly:**
+- **Wear OS 6, which your watch runs, has no valid 20-minute repeat.** The emulator kept dropping the Tile from its list after some time, and re-adding it didn't work. Its 38 valid short repeats and the earlier Tile checks show the same 75–79 s pattern.
+- **In the rerun's Wear OS 4 job, most repeats were invalid** because the Tile didn't take the stored weather. The likely cause is the extra "show" step added just before storing: Wear OS 4/5 drop a refresh asked for soon after another (§6). The first full run's 12 valid Wear OS 4 repeats are unaffected.
+- **These are emulators.** Test B on your watch at G7 is the real-world check.
+
+**Does this identify a problem?**
+- **Against the criterion, no.** Every valid repeat cleared the warning within 90 s, and none lingered.
+- **Two observations, for your information. No change is proposed, and none was made:**
+  - **(i) the margin is about 11 s** on the emulators;
+  - **(ii) the "3 h old" change can be minutes late.**
+- **Both are the same for the accepted 0.1.8:** the Tile code is identical.
+- **If test B on your watch shows a warning staying past 90 s,** possible remedies exist, for example asking for a Tile refresh at the warning's end. I would propose them to you before changing anything.
 
 ## 8. Still outstanding (not part of G1)
 
