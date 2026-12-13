@@ -49,6 +49,18 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **Physical Tile warning-expiry test kit** (A50: preparation only; not installed or run):
+  - **`installer/linux/rbsb-watch-tiletest` 1.0.0:**
+    - a read-only preflight: one SM-R95x watch; the installed development app and test package byte-for-byte the delivered APKs; on the charger with at least 30 % battery; the device clock against the PC; screen capture works;
+    - a backup of the screen settings and the development app's data;
+    - a restore on success, error, Ctrl+C or a closed terminal, verified file by file, and a `restore` command for after a crash;
+    - the test warning must be visible before timing;
+    - PASS, FAIL or NOT OBSERVED with reasons; stale-indicator results; capture cadence;
+    - a ZIP limited to results, Tile captures and the app's Tile log lines.
+  - **Tests:** 17 simulated-adb tests (`tests/tiletest-tests.sh`), and a Wear OS 6 emulator self-test (`tiletest-selftest.yml`): a complete run, and a run stopped with Ctrl+C.
+  - **The linger scenario** reads "TEST DATA" and "TEST - not a real warning".
+  - **CI** builds and checksums the test APK (`*_tiletest.apk`).
+  - **Guide:** `docs/PHYSICAL_TILE_TEST_GUIDE.md`.
 - **James's review (issue #5, 14 Dec):** the G2 report's test A conclusions are now limited to the valid Wear OS 4/5 long repeats; the Wear OS 6 20-minute case is stated as open. Every outcome is counted with its reason. Absolute wording is removed: "cannot be worse", "the app always shows current warnings". A controlled physical warning-expiry test on Shane's watch is proposed as a release-blocking G7 check (§7.3); not started.
 - **The production release plan, version 2** (`docs/PRODUCTION_RELEASE_PLAN_1.0.0.md`): Shane's G1 safeguards 1–8 and D8 (a), with encrypted delivery of the signed files.
 

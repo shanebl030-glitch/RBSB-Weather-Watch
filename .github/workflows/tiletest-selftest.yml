@@ -127,11 +127,13 @@ jobs:
           print("SELFTEST", "PASS" if ok else "FAIL", ": the ZIP holds only the allowed files"); raise SystemExit(0 if ok else 1)
           PY
           echo "== 2. a run stopped with Ctrl+C while a repeat is being timed"
-          snap before.tar     # the state this run starts from
           # as Shane would on the watch: the development Tile added and left showing before he starts
           R=$(adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component $DEV/io.github.shanebl030glitch.rbsbweather.tile.WeatherTileService | tr -d '\r'); echo "  pre-added Tile: $R"
           I=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
           adb shell input keyevent KEYCODE_WAKEUP; adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "${I:-0}" > /dev/null; sleep 30
+          # the state this run starts from: taken after the Tile has started the app once (AndroidX writes
+          # files/profileInstalled on an app's first start), exactly as the watch would be when Shane begins
+          snap before.tar
           true
           python3 - <<'PY' || RC=1
           import os, signal, subprocess, sys, time, glob

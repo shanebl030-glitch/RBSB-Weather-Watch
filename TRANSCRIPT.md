@@ -729,4 +729,29 @@ No problem against the criterion; no change proposed. Report §7.2; plan G7 test
 
 Nothing built or started; Shane decides.
 
+## 14 Dec 2026, 07:53 · Physical test kit: preparation approved (A51)
+
+**Shane:** "please check James response as I approve".
+
+**Issue #5:**
+- **James's review (7678173846)** asks for:
+  - preflight device, package and certificate checks;
+  - backup and restoration of the development app's settings and cache, and of the Tile configuration;
+  - the screen timeout and stay-awake settings restored even on interruption;
+  - the test warning visible before timing;
+  - the device clock and capture cadence recorded;
+  - every invalid attempt recorded, and stale-indicator results kept separate;
+  - a ZIP free of personal data and unrelated logs;
+  - three valid long repeats with zero failures treated as a minimum sample only, with short failures investigated;
+  - the signed APK still needing G7/G10b;
+  - clarity on when the test runs.
+- **Owner approval relayed by James (7678212757):** "Yeah mate. I approve". Preparation of the package only, with those safeguards; stop before installation or running. No production changes, G2 closure, G3/G4, production signing, tags, merges or publication. Android and Desktop untouched; R1 deferred.
+
+**Done:**
+- the kit (script, tests, emulator self-test, labelled scenario, CI test APK, guide);
+- the first self-test run passed; the Ctrl+C run found three kit issues, all fixed, and the self-test is rerunning;
+- the kit APKs come from CI run 49151130298 at ccada62.
+
+Nothing installed on the watch or run there.
+
 Created By Shane BlackbuRn
