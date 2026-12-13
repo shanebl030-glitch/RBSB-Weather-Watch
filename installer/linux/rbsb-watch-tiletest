@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+# rbsb-watch-tiletest - the controlled physical warning-expiry test for the Weather Tile (G2 report §7.3).
+# Runs on Shane's Linux PC against his watch over wireless debugging. It uses the DEVELOPMENT app only
+# (io.github.shanebl030glitch.rbsbweather.dev); the production app is never addressed.
+#
+# What it does, in order:
+#   1. Preflight, read-only:
+#      - one watch connected (Galaxy Watch6 Classic expected);
+#      - the two delivered APKs match their checksums, and the installed development app and its test
+#        package are byte-for-byte those APKs (which also proves the certificate);
+#      - the watch is on its charger;
+#      - the device clock against the PC;
+#      - a screen capture works.
+#   2. Backup:
+#      - the screen settings it will change (stay awake, screen timeout, font size);
+#      - the development app's private data (weather cache, settings), kept on the PC only, never in
+#        the results ZIP.
+#   3. The repeats (as test A on the emulators), each judged from screen captures every ~5 s:
+#      - stores a TEST warning ("TEST - not a real warning", place "TEST DATA") in the development
+#        app's own storage, ending 100 s later, with the data turning 3 h old GAP s after that;
+#      - the on-device test refuses unless those are the only two scheduled Tile changes in the window;
+#      - before timing starts, the Tile must be on screen showing the warning;
+#      - long repeats: GAP = 1200 s (next change 20 min after the warning); short: GAP = 60 s.
+#   4. Restores everything, even if stopped part-way (Ctrl+C, closing the terminal, an error):
+#      - the app's data;
+#      - the screen settings;
+#      - the Tile, if this script added it.
+#   5. Writes the results and one ZIP with only:
+#      - results;
+#      - Tile captures (test data only);
+#      - the app's Tile log lines.
+#      No other logs, no captures where the Tile wasn't showing, no app data.
+#
+# Outcomes per repeat:
+#   PASS          valid, warning gone <= 90 s after its end;
+#   FAIL          valid, over 90 s or never gone;
+#   NOT OBSERVED  not valid, with its reason (never counted as a pass).
+# Valid means: the Tile on screen in every capture, and 0 Tile requests answered by the app meanwhile.
+# Minimum acceptance sample (proposed; Shane decides): at least 3 valid long repeats, and 0 FAIL in any
+# repeat. A minimum sample, not a reliability guarantee.
+#
+# Usage:
+#   rbsb-watch-tiletest check   APK_FOLDER     preflight only; changes nothing
+#   rbsb-watch-tiletest run     APK_FOLDER     the test (about 3-4 hours; the watch on its charger)
+#   rbsb-watch-tiletest restore RESULTS_FOLDER puts back what a stopped run saved, if its own restore
+#                                              couldn't run (the PC crashed, say)
+# Environment (optional):
+#   RBSB_SERIAL                 the watch's adb serial
+#   RBSB_LONG / RBSB_SHORT      valid repeats wanted (3 / 6)
+#   RBSB_MAX_MIN                time limit in minutes (240)
+#   RBSB_ANY_MODEL=1            allow a watch other than SM-R950 (for the emulator self-test)
+#   RBSB_OUT                    the results folder
+# Created By Shane BlackbuRn
+set -u
+VERSION="1.0.0"
+DEV=io.github.shanebl030glitch.rbsbweather.dev
+PROD=io.github.shanebl030glitch.rbsbweather
+TESTPKG=$DEV.test
+RUNNER=$TESTPKG/androidx.test.runner.AndroidJUnitRunner
+SVC=$DEV/io.github.shanebl030glitch.rbsbweather.tile.WeatherTileService
+ADB=${RBSB_ADB:-adb}
+WARN_END=100
+LONG_GAP=1200; SHORT_GAP=60
+LONG_AFTER=900; SHORT_AFTER=300          # how long the stale indicator is watched after its time
+LONG_WANT=${RBSB_LONG:-3}; SHORT_WANT=${RBSB_SHORT:-6}; MAX_MIN=${RBSB_MAX_MIN:-240}
+MODE=${1:-}; ARG=${2:-}
+
+usage() { sed -n '/^# Usage:/,/^# Created/p' "$0" | sed 's/^# \{0,1\}//' | grep -v '^Created'; exit 2; }
+[ -n "$MODE" ] && [ -n "$ARG" ] || usage
+
+# ---------------------------------------------------------------- output, the restore record
+if [ "$MODE" = restore ]; then OUT=$(cd "$ARG" 2>/dev/null && pwd) || { echo "No such folder: $ARG"; exit 1; }
+else OUT=${RBSB_OUT:-$HOME/rbsb-tiletest-$(date +%Y%m%d-%H%M%S)}; mkdir -p "$OUT/results" "$OUT/private"; fi
+RES=$OUT/results; PRIV=$OUT/private
+say() { echo "$*" | tee -a "$RES/log.txt"; }
+die() { say "STOPPED: $*"; exit 1; }
+command -v "$ADB" >/dev/null 2>&1 || die "adb isn't installed (install the RBSB-Weather Watch Installer first)."
+command -v python3 >/dev/null 2>&1 || die "python3 isn't installed (sudo apt install python3)."
+python3 -c "import PIL" 2>/dev/null || die "The Python imaging library isn't installed (sudo apt install python3-pil)."
+
+W=${RBSB_SERIAL:-}
+[ "$MODE" = restore ] && [ -f "$PRIV/serial" ] && W=$(cat "$PRIV/serial")
+if [ -z "$W" ]; then
+  for d in $("$ADB" devices | awk 'NR>1 && $2=="device" {print $1}'); do
+    case "$("$ADB" -s "$d" shell getprop ro.build.characteristics 2>/dev/null | tr -d '\r')" in *watch*) W=$d; break ;; esac
+  done
+fi
+[ -n "$W" ] || die "No watch is connected. In the RBSB-Weather Watch Installer choose 'Check the connection to the watch', then run this again."
+A() { "$ADB" -s "$W" "$@"; }
+sh_() { A shell "$@" 2>/dev/null | tr -d '\r'; }
+
+# ---------------------------------------------------------------- restore (also used by the trap)
+RESTORED=0; PREP_PID=""; STREAM_PID=""
+restore_all() {
+  [ "$RESTORED" = 1 ] && return 0
+  RESTORED=1
+  [ -f "$PRIV/originals" ] || return 0
+  echo; say "Restoring the watch..."
+  # the test run in the background (if any) is stopped first
+  [ -n "${PREP_PID:-}" ] && kill "$PREP_PID" 2>/dev/null
+  [ -n "${STREAM_PID:-}" ] && kill "$STREAM_PID" 2>/dev/null
+  A shell am force-stop "$TESTPKG" > /dev/null 2>&1
+  if [ -f "$PRIV/data-changed" ] && [ -s "$PRIV/devapp-backup.tar" ]; then
+    A shell am force-stop "$DEV" > /dev/null 2>&1
+    A shell run-as "$DEV" sh -c "'rm -rf files shared_prefs databases no_backup'" > /dev/null 2>&1
+    A shell run-as "$DEV" tar -xf - < "$PRIV/devapp-backup.tar" > /dev/null 2>&1
+    A exec-out run-as "$DEV" tar -cf - files shared_prefs databases no_backup 2>/dev/null > "$PRIV/after-restore.tar"
+    if python3 - "$PRIV/devapp-backup.tar" "$PRIV/after-restore.tar" <<'PY'
+import hashlib, sys, tarfile
+def listing(p):
+    out = {}
+    with tarfile.open(p) as t:
+        for m in t.getmembers():
+            if m.isfile(): out[m.name] = hashlib.sha256(t.extractfile(m).read()).hexdigest()
+    return out
+a, b = listing(sys.argv[1]), listing(sys.argv[2])
+sys.exit(0 if a == b else 1)
+PY
+    then say "  the development app's data: restored and verified (every file identical to the backup)"; rm -f "$PRIV/data-changed"
+    else say "  the development app's data: RESTORE NOT VERIFIED. Run: rbsb-watch-tiletest restore \"$OUT\""; RESTORED=0
+    fi
+  fi
+  # shellcheck disable=SC1091
+  . "$PRIV/originals"
+  A shell settings put global stay_on_while_plugged_in "${STAY:-0}" > /dev/null 2>&1
+  [ -n "${TIMEOUT:-}" ] && [ "$TIMEOUT" != null ] && A shell settings put system screen_off_timeout "$TIMEOUT" > /dev/null 2>&1
+  if [ -n "${FONT:-}" ] && [ "$FONT" != null ]; then A shell settings put system font_scale "$FONT" > /dev/null 2>&1
+  else A shell settings delete system font_scale > /dev/null 2>&1; fi
+  say "  screen settings back: stay awake $(sh_ settings get global stay_on_while_plugged_in), timeout $(sh_ settings get system screen_off_timeout) ms, font $(sh_ settings get system font_scale)"
+  if [ -f "$PRIV/tile-added" ]; then
+    A shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation remove-tile --ecn component "$SVC" > /dev/null 2>&1
+    rm -f "$PRIV/tile-added"; say "  the development Tile this script added: removed"
+  fi
+  say "  your production app was not touched."
+  [ "$RESTORED" = 1 ] && date '+restored at %Y-%m-%d %H:%M:%S' > "$PRIV/restored"
+}
+if [ "$MODE" = restore ]; then
+  [ -f "$PRIV/originals" ] || die "Nothing to restore in $OUT (no saved settings)."
+  touch "$PRIV/data-changed"; restore_all; exit 0
+fi
+
+# ---------------------------------------------------------------- preflight (read-only)
+APKS=$(cd "$ARG" 2>/dev/null && pwd) || die "No such folder: $ARG"
+APP_APK=$(ls "$APKS"/*_debug.apk 2>/dev/null | head -1); TEST_APK=$(ls "$APKS"/*_tiletest.apk 2>/dev/null | head -1)
+say "rbsb-watch-tiletest $VERSION · $(date '+%Y-%m-%d %H:%M:%S %Z') · results: $OUT"
+say "== Preflight (read-only)"
+[ -n "$APP_APK" ] && [ -n "$TEST_APK" ] || die "The folder must hold the development APK (*_debug.apk) and the test APK (*_tiletest.apk)."
+( cd "$APKS" && sha256sum -c SHA256SUMS --ignore-missing --quiet ) > /dev/null 2>&1 || die "The APKs don't match SHA256SUMS in $APKS."
+grep -q "$(basename "$APP_APK")" "$APKS/SHA256SUMS" && grep -q "$(basename "$TEST_APK")" "$APKS/SHA256SUMS" || die "SHA256SUMS doesn't list both APKs."
+say "  APKs match SHA256SUMS: $(basename "$APP_APK"), $(basename "$TEST_APK")"
+MODEL=$(sh_ getprop ro.product.model); REL=$(sh_ getprop ro.build.version.release); FP=$(sh_ getprop ro.build.fingerprint)
+say "  watch: $MODEL, Android $REL ($FP)"
+case "$MODEL" in SM-R95*) ;; *) [ "${RBSB_ANY_MODEL:-}" = 1 ] || die "This isn't a Galaxy Watch6 Classic (SM-R95x): $MODEL." ;; esac
+same_as() {  # $1 package, $2 local APK: is the installed APK byte-for-byte this file?
+  local p; p=$(sh_ pm path "$1" | sed -n 's/^package://p' | grep base.apk | head -1)
+  [ -n "$p" ] || return 2
+  A pull "$p" "$PRIV/.installed.apk" > /dev/null 2>&1 || return 3
+  [ "$(sha256sum < "$PRIV/.installed.apk" | cut -d' ' -f1)" = "$(sha256sum < "$2" | cut -d' ' -f1)" ]; local r=$?; rm -f "$PRIV/.installed.apk"; return $r
+}
+same_as "$DEV" "$APP_APK"; r=$?
+case $r in 0) say "  development app installed: exactly the delivered $(basename "$APP_APK") (so its certificate too)";;
+  2) die "The development app isn't installed. Install the delivered APKs first (see the guide), then run this again.";;
+  *) die "The installed development app is not the delivered $(basename "$APP_APK"). Install the delivered APKs (see the guide).";; esac
+same_as "$TESTPKG" "$TEST_APK"; r=$?
+case $r in 0) say "  test package installed: exactly the delivered $(basename "$TEST_APK")";;
+  2) die "The test package isn't installed. Install the delivered APKs first (see the guide).";;
+  *) die "The installed test package is not the delivered $(basename "$TEST_APK").";; esac
+sh_ dumpsys package "$DEV" | grep -q "DEBUGGABLE" || die "The installed development app isn't the debug build (needed for the backup)."
+say "  development app: $(sh_ dumpsys package "$DEV" | grep -m1 versionName | sed 's/^ *//')"
+if sh_ pm path "$PROD" | grep -q package:; then say "  production app: installed ($(sh_ dumpsys package "$PROD" | grep -m1 versionName | sed 's/^ *//')); this test never addresses it"
+else say "  production app: not installed"; fi
+BAT=$(sh_ dumpsys battery)
+echo "$BAT" | grep -E 'AC powered|USB powered|Wireless powered' | grep -q true || die "Put the watch on its charger (the screen is kept on for the whole test), then run this again."
+LEVEL=$(echo "$BAT" | grep -m1 'level:' | grep -oE '[0-9]+'); say "  on the charger, battery ${LEVEL:-?} %"
+[ "${LEVEL:-0}" -ge 30 ] || die "Battery below 30 %; let it charge a little first."
+PC_T=$(date +%s); DEV_T=$(sh_ date +%s)
+say "  clock: watch $(sh_ date '+%Y-%m-%d %H:%M:%S %Z'), PC $(date '+%Y-%m-%d %H:%M:%S %Z'), difference $(( DEV_T - PC_T )) s; automatic time: $(sh_ settings get global auto_time); time zone $(sh_ getprop persist.sys.timezone)"
+A exec-out screencap -p > "$PRIV/.probe.png" 2>/dev/null
+python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).size" "$PRIV/.probe.png" 2>/dev/null || die "A screen capture from the watch didn't work."
+rm -f "$PRIV/.probe.png"; say "  screen capture works"
+echo "$W" > "$PRIV/serial"
+if [ "$MODE" = check ]; then say "PREFLIGHT OK. Nothing was changed on the watch."; exit 0; fi
+[ "$MODE" = run ] || usage
+
+# ---------------------------------------------------------------- backup, then the trap
+say "== Backup (kept in $PRIV, never in the results ZIP)"
+{ echo "STAY='$(sh_ settings get global stay_on_while_plugged_in)'"; echo "TIMEOUT='$(sh_ settings get system screen_off_timeout)'"; echo "FONT='$(sh_ settings get system font_scale)'"; } > "$PRIV/originals.tmp"
+mv "$PRIV/originals.tmp" "$PRIV/originals"
+say "  screen settings: $(tr '\n' ' ' < "$PRIV/originals")"
+A shell am force-stop "$DEV" > /dev/null 2>&1
+A exec-out run-as "$DEV" tar -cf - files shared_prefs databases no_backup 2>/dev/null > "$PRIV/devapp-backup.tar"
+N_FILES=$(python3 -c "import sys,tarfile; print(sum(1 for m in tarfile.open(sys.argv[1]).getmembers() if m.isfile()))" "$PRIV/devapp-backup.tar" 2>/dev/null) || die "The backup of the development app's data failed; nothing has been changed."
+say "  the development app's data: $N_FILES files backed up"
+trap restore_all EXIT
+trap 'echo; say "Stopped by you (or the terminal closed)."; restore_all; exit 130' INT TERM HUP
+A shell svc power stayon true > /dev/null 2>&1
+A shell settings put system screen_off_timeout 1800000 > /dev/null 2>&1
+A shell settings put system font_scale 1.0 > /dev/null 2>&1
+# The app's Tile log lines only, streamed to the PC from now on (the watch's log settings are not changed)
+A logcat -T 1 -v epoch -s RBSBTile:I RBSBTileSync:I > "$PRIV/tile-stream.log" 2>/dev/null &
+STREAM_PID=$!
+
+# ---------------------------------------------------------------- helpers
+wake() { A shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1; }
+requests() { tr -d '\r' < "$PRIV/tile-stream.log" | grep -c "TILE request"; }
+synclines() { tr -d '\r' < "$PRIV/tile-stream.log" | grep "PREPARED linger \|WINDOW NOT CLEAR"; }
+dnow() { sh_ date +%s; }
+measure() {  # "orange amber visible" for one capture
+  python3 - "$1" <<'PY'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB"); w, h = im.size; px = im.load()
+def count(rgb, y0, y1, tol):
+    n = 0
+    for y in range(int(y0 * h), int(y1 * h), 2):
+        for x in range(0, w, 2):
+            p = px[x, y]
+            if abs(p[0] - rgb[0]) <= tol and abs(p[1] - rgb[1]) <= tol and abs(p[2] - rgb[2]) <= tol: n += 1
+    return n
+o = count((0xF3, 0x9A, 0x2B), .60, .82, 40); m = count((0xE7, 0xA9, 0x3B), .84, .92, 40); c = count((0x1B, 0x1F, 0x27), .60, .82, 10)
+print(o, m, 1 if (o >= 20 or c >= 200) else 0)
+PY
+}
+IDX=""
+show() { wake; [ -n "$IDX" ] && A shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "$IDX" > /dev/null 2>&1; }
+tile_on_screen() { show; sleep 3; A exec-out screencap -p > "$PRIV/.check.png"; read -r _ _ V < <(measure "$PRIV/.check.png"); rm -f "$PRIV/.check.png"; [ "$V" = 1 ]; }
+ensure_tile() {
+  tile_on_screen && return 0
+  if [ -z "$IDX" ]; then
+    local R; R=$(A shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component "$SVC" 2>&1 | tr -d '\r')
+    IDX=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
+    if [ -n "$IDX" ]; then touch "$PRIV/tile-added"; say "  added the development Tile (it will be removed at the end)"; sleep 5; tile_on_screen && return 0; fi
+  fi
+  if [ -t 0 ]; then
+    say "  ACTION: on the watch, swipe to the 'RBSB-Weather (dev)' Tile (add it from the Tiles editor if it isn't there) and leave it showing. Then press Enter here."
+    read -r _
+    tile_on_screen && return 0
+  fi
+  return 1
+}
+
+prepare() {  # stores the TEST scenario; the app stays alive 45 s afterwards, as after a phone delivery
+  local gap=$1 before
+  before=$(synclines | wc -l)
+  touch "$PRIV/data-changed"
+  A shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario linger \
+    -e warnEndS "$WARN_END" -e gapS "$gap" -e stayS 45 "$RUNNER" > "$PRIV/prepare-last.txt" 2>&1 &
+  PREP_PID=$!
+  local _i last; for _i in $(seq 1 60); do
+    if [ "$(synclines | wc -l)" -gt "$before" ]; then
+      last=$(synclines | tail -1)
+      case "$last" in *"WINDOW NOT CLEAR"*) wait "$PREP_PID" 2>/dev/null; AT=notclear; return;; esac
+      AT=$(echo "$last" | grep -oE "at=[0-9]+" | cut -d= -f2); return
+    fi
+    sleep 1
+  done
+  AT=failed
+}
+
+: > "$RES/repeats.csv"
+echo "kind,n,gap_s,outcome,reason,warning_gone_s,stale_seen_s,requests,tile_off_screen,captures,cadence_median_s,cadence_max_s,device_start" > "$RES/repeats.csv"
+row() { echo "$*" >> "$RES/repeats.csv"; }
+
+one_rep() {  # $1 kind, $2 gap, $3 number
+  local kind=$1 gap=$2 k=$3 after=$SHORT_AFTER; [ "$kind" = long ] && after=$LONG_AFTER
+  local start; start=$(sh_ date '+%Y-%m-%dT%H:%M:%S')
+  if ! ensure_tile; then row "$kind,$k,$gap,NOT OBSERVED,the Tile could not be put on screen,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (the Tile could not be put on screen)"; return 1; fi
+  local N; N=$(requests)
+  AT=""; PREP_PID=""; prepare "$gap"
+  case "$AT" in
+    notclear) row "$kind,$k,$gap,NOT STARTED,window not clear (another scheduled change),,,,,,,,$start"; say "  $kind $k: not started (another scheduled change in the window); later"; return 2;;
+    failed|"") row "$kind,$k,$gap,NOT OBSERVED,storing the test weather failed,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (storing the test weather failed)"; return 1;;
+  esac
+  show
+  local _i; for _i in $(seq 1 120); do [ "$(requests)" -gt "$N" ] && break; sleep 1; done
+  if [ "$(requests)" -le "$N" ]; then wait "$PREP_PID" 2>/dev/null; row "$kind,$k,$gap,NOT OBSERVED,the Tile did not take the test weather,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (the Tile did not take the test weather)"; return 1; fi
+  sleep 3; A exec-out screencap -p > "$PRIV/.c0.png"
+  read -r O M V < <(measure "$PRIV/.c0.png")
+  if [ "$V" != 1 ] || [ "$O" -lt 20 ]; then
+    rm -f "$PRIV/.c0.png"; wait "$PREP_PID" 2>/dev/null
+    row "$kind,$k,$gap,NOT OBSERVED,the test warning was not visible before timing,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (the test warning was not visible before timing began)"; return 1
+  fi
+  mv "$PRIV/.c0.png" "$RES/captures/$kind-$k-0-warning-showing.png"
+  local R0; R0=$(requests)
+  local W_END=$(( AT / 1000 + WARN_END )) OLD_AT=$(( AT / 1000 + WARN_END + gap ))
+  local GONE="" OLD="" HID=0 CAPS=0 T PREV="" GAPS=""
+  while :; do
+    A exec-out screencap -p > "$PRIV/.poll.png"; T=$(dnow); CAPS=$((CAPS + 1))
+    [ -n "$PREV" ] && GAPS="$GAPS $((T - PREV))"; PREV=$T
+    read -r O M V < <(measure "$PRIV/.poll.png")
+    [ "$V" = 1 ] || HID=$((HID + 1))
+    if [ -z "$GONE" ] && [ "$V" = 1 ] && [ "$O" -lt 20 ]; then GONE=$T; cp "$PRIV/.poll.png" "$RES/captures/$kind-$k-1-warning-gone.png"; fi
+    if [ -n "$GONE" ] && [ -z "$OLD" ] && [ "$V" = 1 ] && [ "$M" -gt 15 ]; then OLD=$T; cp "$PRIV/.poll.png" "$RES/captures/$kind-$k-2-stale.png"; break; fi
+    [ "$T" -gt $(( OLD_AT + after )) ] && break
+    wake; sleep 4
+  done
+  rm -f "$PRIV/.poll.png"; wait "$PREP_PID" 2>/dev/null
+  local REQ=$(( $(requests) - R0 ))
+  local WD=${GONE:+$(( GONE - W_END ))} OD=${OLD:+$(( OLD - OLD_AT ))}
+  local CAD; CAD=$(python3 -c "import sys,statistics; g=[int(x) for x in sys.argv[1:]] or [0]; print(f'{statistics.median(g):.0f},{max(g)}')" $GAPS)
+  local OUTC REASON
+  if [ "$HID" -gt 0 ]; then OUTC="NOT OBSERVED"; REASON="the Tile left the screen in $HID of $CAPS captures"
+  elif [ "$REQ" -gt 0 ]; then OUTC="NOT OBSERVED"; REASON="the app answered $REQ Tile request(s) meanwhile"
+  elif [ -z "$WD" ]; then OUTC=FAIL; REASON="the warning never disappeared"
+  elif [ "$WD" -gt 90 ]; then OUTC=FAIL; REASON="the warning disappeared after more than 90 s"
+  else OUTC=PASS; REASON=""; fi
+  row "$kind,$k,$gap,$OUTC,$REASON,${WD:-never},${OD:-not seen within ${after} s},$REQ,$HID,$CAPS,$CAD,$start"
+  say "  $kind $k: $OUTC${REASON:+ ($REASON)}; warning gone ${WD:-never} s after its end; stale indicator ${OD:+after $OD s}${OD:-not seen within $after s}; captures every ${CAD%%,*} s"
+  [ "$OUTC" = PASS ] || [ "$OUTC" = FAIL ] && return 0 || return 1
+}
+
+# ---------------------------------------------------------------- the session
+mkdir -p "$RES/captures"
+say "== The test: $LONG_WANT valid long and $SHORT_WANT valid short repeats wanted, at most $MAX_MIN minutes"
+say "   Long repeats start just after an hour begins (forecast-hour changes must stay out of their window)."
+ensure_tile || die "The Tile could not be put on screen."
+T_START=$(date +%s); LV=0; SV=0; LN=0; SN=0
+LONG_NEED=$(( WARN_END + LONG_GAP + LONG_AFTER + 150 )); SHORT_NEED=$(( WARN_END + SHORT_GAP + SHORT_AFTER + 150 ))
+while [ $(( ($(date +%s) - T_START) / 60 )) -lt "$MAX_MIN" ]; do
+  [ "$LV" -ge "$LONG_WANT" ] && [ "$SV" -ge "$SHORT_WANT" ] && break
+  INHOUR=$(( $(dnow) % 3600 ))
+  if [ "$LV" -lt "$LONG_WANT" ] && [ $(( INHOUR + LONG_NEED )) -lt 3540 ] && [ "$INHOUR" -ge 30 ]; then
+    LN=$((LN + 1)); one_rep long $LONG_GAP $LN; rc=$?; [ $rc = 0 ] && LV=$((LV + 1)); [ $rc = 2 ] && sleep 60
+  elif [ "$SV" -lt "$SHORT_WANT" ] && [ $(( INHOUR + SHORT_NEED )) -lt 3540 ] && [ "$INHOUR" -ge 30 ]; then
+    SN=$((SN + 1)); one_rep short $SHORT_GAP $SN; rc=$?; [ $rc = 0 ] && SV=$((SV + 1)); [ $rc = 2 ] && sleep 30
+  else sleep 20; fi
+done
+
+# ---------------------------------------------------------------- results
+tr -d '\r' < "$PRIV/tile-stream.log" | grep -E "RBSBTile|RBSBTileSync" > "$RES/app-tile-log.txt"
+{ echo "watch: $MODEL, Android $REL"; echo "fingerprint: $FP"; echo "development app: $(sh_ dumpsys package "$DEV" | grep -m1 versionName | sed 's/^ *//')";
+  echo "clock at the end: watch $(sh_ date '+%Y-%m-%d %H:%M:%S %Z'), PC $(date '+%Y-%m-%d %H:%M:%S %Z')"; } > "$RES/device.txt"
+restore_all
+python3 - "$RES/repeats.csv" "$LONG_WANT" > "$RES/summary.txt" <<'PY'
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1]))); want = int(sys.argv[2])
+def part(kind):
+    r = [x for x in rows if x["kind"] == kind]
+    p = [x for x in r if x["outcome"] == "PASS"]; f = [x for x in r if x["outcome"] == "FAIL"]
+    n = [x for x in r if x["outcome"] in ("NOT OBSERVED", "NOT STARTED")]
+    print(f"{kind}: {len(p)} PASS, {len(f)} FAIL, {len(n)} NOT OBSERVED or not started (of {len(r)})")
+    for x in p + f: print(f"   {x['outcome']}: warning gone {x['warning_gone_s']} s after its end; stale indicator: {x['stale_seen_s']}; captures every {x['cadence_median_s']} s (longest gap {x['cadence_max_s']} s)")
+    reasons = {}
+    for x in n: reasons[x["reason"]] = reasons.get(x["reason"], 0) + 1
+    for k, v in reasons.items(): print(f"   not observed: {k} ({v})")
+    return p, f
+print("RBSB-Weather Tile: physical warning-expiry test. Created By Shane BlackbuRn")
+lp, lf = part("long"); sp, sf = part("short")
+valid_long = len(lp) + len(lf); fails = len(lf) + len(sf)
+met = valid_long >= want and fails == 0
+print()
+print(f"MINIMUM ACCEPTANCE SAMPLE: {'MET' if met else 'NOT MET'} ({valid_long} valid long repeats, {want} needed; {fails} FAIL)")
+print("This is a minimum sample, not a reliability guarantee. Any FAIL, long or short, must be investigated before release.")
+print("NOT OBSERVED is never a pass. This tests the development build; the signed production APK still needs G7/G10b validation.")
+PY
+cat "$RES/summary.txt" | tee -a "$RES/log.txt"
+python3 - "$RES" <<'PY'
+import hashlib, os, re, sys, zipfile
+d = sys.argv[1]; z = os.path.join(os.path.dirname(d), "rbsb-tiletest-results.zip")
+allowed = re.compile(r"^(log\.txt|repeats\.csv|summary\.txt|device\.txt|app-tile-log\.txt|captures/(long|short)-\d+-[0-2]-[a-z-]+\.png)$")
+with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+    for root, _, files in os.walk(d):
+        for f in sorted(files):
+            rel = os.path.relpath(os.path.join(root, f), d)
+            if allowed.match(rel): zf.write(os.path.join(root, f), "rbsb-tiletest-results/" + rel)
+            else: print("left out of the ZIP:", rel)
+with zipfile.ZipFile(z) as zf: assert zf.testzip() is None
+h = hashlib.sha256(open(z, "rb").read()).hexdigest(); open(z + ".sha256", "w").write(f"{h}  {os.path.basename(z)}\n")
+print(f"ZIP: {z}\nSHA-256: {h}")
+PY
+say "Done. Send rbsb-tiletest-results.zip and its .sha256 (in $OUT). The private folder stays on your PC."

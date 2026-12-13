@@ -116,7 +116,7 @@ jobs:
           PY
 
       - name: Build debug, release and perfcheck APKs
-        run: ./gradlew --no-daemon :wear:assembleDebug :wear:assembleRelease :wear:assemblePerfcheck
+        run: ./gradlew --no-daemon :wear:assembleDebug :wear:assembleRelease :wear:assemblePerfcheck :wear:assembleDebugAndroidTest
 
       - name: Sample weather is in debug and perfcheck only, never in release (decision D2)
         run: |
@@ -245,12 +245,14 @@ jobs:
           V=$(grep -m1 'versionName = ' wear/build.gradle.kts | cut -d'"' -f2)
           cp wear/build/outputs/apk/debug/*.apk out/rbsb-weather-watch_${V}_debug.apk
           cp wear/build/outputs/apk/perfcheck/*.apk out/rbsb-weather-watch_${V}_perfcheck.apk
+          # the on-device test package, for the physical Tile test kit (rbsb-watch-tiletest, A50); development only
+          cp wear/build/outputs/apk/androidTest/debug/*.apk out/rbsb-weather-watch_${V}_tiletest.apk
           cd out && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
       - name: The private beta APK in the log (branch claude/stage-3-beta only; artifacts are not readable from the review environment)
         if: github.ref_name == 'claude/stage-3-beta' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'claude/watch-anim' || github.ref_name == 'claude/watch-0.1.6' || github.ref_name == 'claude/watch-0.1.7' || github.ref_name == 'claude/watch-0.1.8' || github.ref_name == 'claude/watch-1.0'))
         run: |
           cd out
-          for A in *_debug.apk *_perfcheck.apk; do
+          for A in *_debug.apk *_perfcheck.apk *_tiletest.apk; do
             echo "BETA-APK-BEGIN $A $(stat -c %s "$A") $(sha256sum "$A" | cut -d' ' -f1)"
             base64 -w 4000 "$A"
             echo "BETA-APK-END"

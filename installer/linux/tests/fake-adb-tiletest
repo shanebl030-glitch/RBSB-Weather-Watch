@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# A simulated adb for rbsb-watch-tiletest's tests. State in $FT: model, plugged (1/0), level, apk-dev and
+# apk-test (the local files "installed"), settings.* files, appdata/ (the development app's private data).
+# Every call is logged in $FT/calls.   Created By Shane BlackbuRn
+echo "$*" >> "$FT/calls"
+[ "$1" = "-s" ] && shift 2
+DEV=io.github.shanebl030glitch.rbsbweather.dev
+case "$1" in
+  devices) printf 'List of devices attached\n192.168.1.50:5555\tdevice\n'; exit 0 ;;
+  pull) case "$2" in *dev.test*) cp "$(cat "$FT/apk-test")" "$3" ;; *) cp "$(cat "$FT/apk-dev")" "$3" ;; esac; exit 0 ;;
+  exec-out)
+    shift
+    case "$*" in
+      "screencap -p") python3 -c "from PIL import Image; import sys; Image.new('RGB',(432,432),(0,0,0)).save(sys.stdout.buffer,'PNG')" ;;
+      "run-as $DEV tar -cf - "*) (cd "$FT/appdata" && tar -cf - . 2>/dev/null | python3 -c "
+import sys, tarfile, io
+src = tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()))
+out = io.BytesIO(); dst = tarfile.open(fileobj=out, mode='w')
+for m in src.getmembers():
+    if m.isfile():
+        m2 = tarfile.TarInfo(m.name[2:] if m.name.startswith('./') else m.name); m2.size = m.size
+        dst.addfile(m2, src.extractfile(m))
+dst.close(); sys.stdout.buffer.write(out.getvalue())") ;;
+    esac; exit 0 ;;
+  logcat) exit 0 ;;
+  shell) shift ;;
+  *) exit 0 ;;
+esac
+c="$*"
+case "$c" in
+  "getprop ro.build.characteristics") echo "nosdcard,watch" ;;
+  "getprop ro.product.model") cat "$FT/model" ;;
+  "getprop ro.build.version.release") echo 16 ;;
+  "getprop ro.build.fingerprint") echo "samsung/fake/fake:16/X/1:user/release-keys" ;;
+  "getprop persist.sys.timezone") echo "Pacific/Auckland" ;;
+  "pm path $DEV") [ -s "$FT/apk-dev" ] && echo "package:/data/app/~~x/$DEV-1/base.apk" ;;
+  "pm path $DEV.test") [ -s "$FT/apk-test" ] && echo "package:/data/app/~~y/$DEV.test-1/base.apk" ;;
+  "pm path io.github.shanebl030glitch.rbsbweather") [ -f "$FT/prod" ] && echo "package:/data/app/~~z/prod/base.apk" ;;
+  "dumpsys package $DEV") echo "    versionName=1.0.0-rc1+debug"; [ -f "$FT/notdebuggable" ] || echo "    flags=[ DEBUGGABLE HAS_CODE ]" ;;
+  "dumpsys package io.github.shanebl030glitch.rbsbweather") echo "    versionName=0.7.3" ;;
+  "dumpsys battery") echo "  AC powered: $( [ "$(cat "$FT/plugged")" = 1 ] && echo true || echo false)"; echo "  USB powered: false"; echo "  Wireless powered: false"; echo "  level: $(cat "$FT/level")" ;;
+  "date +%s") date +%s ;;
+  date*) date "+%Y-%m-%d %H:%M:%S NZDT" ;;
+  "settings get global auto_time") echo 1 ;;
+  "settings get "*) set -- $c; f="$FT/settings.$4"; [ -f "$f" ] && cat "$f" || echo null ;;
+  "settings put "*) set -- $c; echo "$5" > "$FT/settings.$4" ;;
+  "settings delete "*) set -- $c; rm -f "$FT/settings.$4" ;;
+  "svc power stayon true") echo 7 > "$FT/settings.stay_on_while_plugged_in" ;;
+  "run-as $DEV sh -c 'rm -rf "*) rm -rf "$FT/appdata"; mkdir -p "$FT/appdata" ;;
+  "run-as $DEV tar -xf -") (cd "$FT/appdata" && tar -xf -) ;;
+  *) : ;;
+esac
+exit 0

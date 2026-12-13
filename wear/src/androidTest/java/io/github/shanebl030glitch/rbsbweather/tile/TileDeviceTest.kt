@@ -34,9 +34,11 @@ class TileDeviceTest {
             // G2 test A (A49): an orange warning ending warnEndS from now, and the data turning 3 h old gapS
             // after that: the ONLY two scheduled Tile changes in the watched window (checked below), so a
             // change the renderer shows late can only catch up at the next one, gapS later.
+            // Clearly labelled as test data, because the physical test (rbsb-watch-tiletest, A50) shows it on a
+            // real watch: the place reads "TEST DATA" and the warning "TEST - not a real warning".
             "linger" -> TileScenarios.snapshot(now, ageMs = io.github.shanebl030glitch.rbsbweather.data.WeatherView.STALE_MS - (warnEndS + gapS) * 1000,
-                codes = listOf(65, 63, 61, 3), currentCode = 65, sun = TileScenarios.DAY,
-                warnings = listOf(TileScenarios.warning(WarningLevel.ORANGE, "Heavy rain", now - TileScenarios.HOUR, now + warnEndS * 1000)))
+                place = "TEST DATA", codes = listOf(65, 63, 61, 3), currentCode = 65, sun = TileScenarios.DAY,
+                warnings = listOf(TileScenarios.warning(WarningLevel.ORANGE, "TEST - not a real warning", now - TileScenarios.HOUR, now + warnEndS * 1000)))
             "timeline" -> TileScenarios.snapshot(now, ageMs = 3 * TileScenarios.HOUR - TIMELINE_OLD_MS, codes = listOf(65, 63, 61, 3),
                 currentCode = 65, sun = TileScenarios.DAY,
                 warnings = listOf(TileScenarios.warning(WarningLevel.ORANGE, "Heavy rain", now - TileScenarios.HOUR, now + TIMELINE_WARNING_MS)))
