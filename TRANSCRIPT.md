@@ -709,4 +709,24 @@ If A finds a problem: findings and proposals before any change. R1 stays deferre
 
 No problem against the criterion; no change proposed. Report §7.2; plan G7 test B.
 
+## 14 Dec 2026, 07:46 · James's review on issue #5
+
+**Shane:** "please check issue #5 from James response on GitHub".
+
+**James** (comment 7678003363, independent review, not owner approval):
+- the test A evidence supports the warning criterion on Wear OS 4/5 in the measured conditions;
+- keep invalid counts and reasons; the Wear OS 6 partial observations are not passes; the 11 s margin is observed, not guaranteed;
+- he recommends to Shane conditional G2 acceptance, with the Wear OS 6 extended gap open and a release-blocking G7 validation;
+- asked Claude to propose a controlled, repeatable physical warning-expiry test (no fake public alerts, no production app change without approval), with a stale-data check and "no observation" kept distinct from a pass;
+- asked Claude to qualify §7.2 and remove absolute claims;
+- asked for the method and the files Shane needs to provide.
+
+**Done (documentation only):**
+- §7.2 qualified, with a table of every outcome;
+- §7.3 proposal: the development app with a labelled test warning in its own storage, run from Shane's PC over wireless debugging; PASS/FAIL/NOT OBSERVED; proposed criterion ≥ 3 valid long repeats with 0 FAIL, or owner risk acceptance;
+- plan G7 updated;
+- reply posted on issue #5.
+
+Nothing built or started; Shane decides.
+
 Created By Shane BlackbuRn

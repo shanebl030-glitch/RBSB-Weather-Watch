@@ -49,6 +49,7 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **James's review (issue #5, 14 Dec):** the G2 report's test A conclusions are now limited to the valid Wear OS 4/5 long repeats; the Wear OS 6 20-minute case is stated as open. Every outcome is counted with its reason. Absolute wording is removed: "cannot be worse", "the app always shows current warnings". A controlled physical warning-expiry test on Shane's watch is proposed as a release-blocking G7 check (§7.3); not started.
 - **The production release plan, version 2** (`docs/PRODUCTION_RELEASE_PLAN_1.0.0.md`): Shane's G1 safeguards 1–8 and D8 (a), with encrypted delivery of the signed files.
 
 ## 0.1.8-dev (the Weather Tile; branch `claude/watch-0.1.8`; **accepted by Shane 13 Dec 2026 as the final production development baseline**; not merged)
