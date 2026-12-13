@@ -100,7 +100,10 @@ jobs:
           import hashlib, sys, tarfile
           def l(p):
               t = tarfile.open(p); return {m.name: hashlib.sha256(t.extractfile(m).read()).hexdigest() for m in t.getmembers() if m.isfile()}
-          a, b = l(sys.argv[1]), l(sys.argv[2]); print(f"  {len(a)} files before, {len(b)} after, identical: {a == b}"); sys.exit(0 if a == b else 1)
+          a, b = l(sys.argv[1]), l(sys.argv[2]); print(f"  {len(a)} files before, {len(b)} after, identical: {a == b}")
+          for n in sorted(set(a) | set(b)):
+              if a.get(n) != b.get(n): print("   differs:", n, "(only before)" if n not in b else "(only after)" if n not in a else "(changed)")
+          sys.exit(0 if a == b else 1)
           PY
           }
           settings_back() {
@@ -124,6 +127,11 @@ jobs:
           print("SELFTEST", "PASS" if ok else "FAIL", ": the ZIP holds only the allowed files"); raise SystemExit(0 if ok else 1)
           PY
           echo "== 2. a run stopped with Ctrl+C while a repeat is being timed"
+          snap before.tar     # the state this run starts from
+          # as Shane would on the watch: the development Tile added and left showing before he starts
+          R=$(adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component $DEV/io.github.shanebl030glitch.rbsbweather.tile.WeatherTileService | tr -d '\r'); echo "  pre-added Tile: $R"
+          I=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
+          adb shell input keyevent KEYCODE_WAKEUP; adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "${I:-0}" > /dev/null; sleep 30
           true
           python3 - <<'PY' || RC=1
           import os, signal, subprocess, sys, time, glob
@@ -136,6 +144,8 @@ jobs:
           time.sleep(20)
           print("  sending Ctrl+C (SIGINT) while timing"); p.send_signal(signal.SIGINT); p.wait(timeout=300)
           print("  exit", p.returncode); print(open("run2.txt").read())
+          import os.path
+          if os.path.exists("run2/private/tile-add.txt"): print(open("run2/private/tile-add.txt").read())
           sys.exit(0 if p.returncode == 130 else 1)
           PY
           settings_back && echo "SELFTEST PASS: settings restored after Ctrl+C" || { echo "SELFTEST FAIL: settings after Ctrl+C"; RC=1; }

@@ -191,6 +191,9 @@ A shell am force-stop "$DEV" > /dev/null 2>&1
 A exec-out run-as "$DEV" tar -cf - files shared_prefs databases no_backup 2>/dev/null > "$PRIV/devapp-backup.tar"
 N_FILES=$(python3 -c "import sys,tarfile; print(sum(1 for m in tarfile.open(sys.argv[1]).getmembers() if m.isfile()))" "$PRIV/devapp-backup.tar" 2>/dev/null) || die "The backup of the development app's data failed; nothing has been changed."
 say "  the development app's data: $N_FILES files backed up"
+# From here on the data is always restored at the end, whatever happens: the app itself may write files
+# during the session (a Tile request, for example), and the watch should end exactly as it began.
+touch "$PRIV/data-changed"
 trap restore_all EXIT
 trap 'echo; say "Stopped by you (or the terminal closed)."; restore_all; exit 130' INT TERM HUP
 A shell svc power stayon true > /dev/null 2>&1
@@ -229,7 +232,12 @@ ensure_tile() {
   if [ -z "$IDX" ]; then
     local R; R=$(A shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component "$SVC" 2>&1 | tr -d '\r')
     IDX=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
-    if [ -n "$IDX" ]; then touch "$PRIV/tile-added"; say "  added the development Tile (it will be removed at the end)"; sleep 5; tile_on_screen && return 0; fi
+    if [ -n "$IDX" ]; then
+      touch "$PRIV/tile-added"; say "  added the development Tile (it will be removed at the end)"
+      local _t; for _t in 1 2 3 4; do sleep 5; tile_on_screen && return 0; done
+    else
+      echo "add-tile answer: $R" >> "$PRIV/tile-add.txt"
+    fi
   fi
   if [ -t 0 ]; then
     say "  ACTION: on the watch, swipe to the 'RBSB-Weather (dev)' Tile (add it from the Tiles editor if it isn't there) and leave it showing. Then press Enter here."
@@ -305,7 +313,7 @@ one_rep() {  # $1 kind, $2 gap, $3 number
   elif [ "$WD" -gt 90 ]; then OUTC=FAIL; REASON="the warning disappeared after more than 90 s"
   else OUTC=PASS; REASON=""; fi
   row "$kind,$k,$gap,$OUTC,$REASON,${WD:-never},${OD:-not seen within ${after} s},$REQ,$HID,$CAPS,$CAD,$start"
-  say "  $kind $k: $OUTC${REASON:+ ($REASON)}; warning gone ${WD:-never} s after its end; stale indicator ${OD:+after $OD s}${OD:-not seen within $after s}; captures every ${CAD%%,*} s"
+  say "  $kind $k: $OUTC${REASON:+ ($REASON)}; warning gone ${WD:-never} s after its end; stale indicator $( [ -n "$OD" ] && echo "after $OD s" || echo "not seen within $after s"); captures every ${CAD%%,*} s"
   [ "$OUTC" = PASS ] || [ "$OUTC" = FAIL ] && return 0 || return 1
 }
 
