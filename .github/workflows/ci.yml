@@ -248,6 +248,11 @@ jobs:
           # the on-device test package, for the physical Tile test kit (rbsb-watch-tiletest, A50); development only
           cp wear/build/outputs/apk/androidTest/debug/*.apk out/rbsb-weather-watch_${V}_tiletest.apk
           cd out && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
+      - name: Physical Tile test kit - the delivered APKs verified (R8, A52)
+        run: |
+          AS=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          bash installer/linux/kit/verify-kit-apks.sh out "$AS" "$AAPT"
       - name: The private beta APK in the log (branch claude/stage-3-beta only; artifacts are not readable from the review environment)
         if: github.ref_name == 'claude/stage-3-beta' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'claude/watch-anim' || github.ref_name == 'claude/watch-0.1.6' || github.ref_name == 'claude/watch-0.1.7' || github.ref_name == 'claude/watch-0.1.8' || github.ref_name == 'claude/watch-1.0'))
         run: |
