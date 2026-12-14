@@ -21,9 +21,26 @@
 #   tile-visible                 captures show the Tile with the amber test warning, the test weather is
 #                                "prepared" and the Tile "asked for" it, and the watch clock sits 5 minutes
 #                                into an hour: a repeat really starts and is timed (to stop it mid-timing)
+#   (1.0.2) pidof-transport-fail   the "pidof" call loses the connection (no output, adb fails)
+#   force-stop-fails             "am force-stop" fails
+#   settings-get-fail            "settings get" fails (non-zero, no value)
+#   settings-implausible         "settings get" answers a value that isn't plausible
+#   settings-flaky               "settings get" of the screen timeout answers differently each time
+#   settings-put-error           "settings put/delete" fail (non-zero)
+#   list-partial                 one file's stat and checksum fail part-way, the rest of the listing looks plausible
+#   tar-exit-nonzero             the backup tar is complete but adb exits non-zero
+#   tar-no-eof                   the backup tar lacks its end-of-archive blocks (Python's tarfile still reads it)
+#   tile-remove-wakes-app        removing the Tile makes the "app" write a file
+#   fill-pc-disk-on (pattern)    when a call contains the pattern, the PC filesystem holding $RBSB_OUT is filled
+# Commands sent as "shell sh -c '...'" run through small shims (am, pidof, settings, input) that come back here,
+# with real exit statuses (pidof: 0 found, 1 none).
 # Order checks: a change made before its marker is on disk is logged in $FT/violations.
 # Every call is logged in $FT/calls.   Created By Shane BlackbuRn
 echo "$*" >> "$FT/calls"
+SELF=$(readlink -f "$0")
+if [ -f "$FT/fill-pc-disk-on" ] && [ -n "${RBSB_OUT:-}" ] && [[ "$*" == *"$(cat "$FT/fill-pc-disk-on")"* ]] && [ ! -f "$FT/disk-filled" ]; then
+  touch "$FT/disk-filled"; dd if=/dev/zero of="$RBSB_OUT/filler" bs=64k > /dev/null 2>&1; sync
+fi
 [ "$1" = "-s" ] && shift 2
 DEV=io.github.shanebl030glitch.rbsbweather.dev
 CTX="u:object_r:app_data_file:s0:c512,c768"
@@ -51,7 +68,14 @@ asapp() {  # $1 the command, run in the app's data folder
       [ -f "$FT/slow-swap" ] && sleep 2
       [ -f "$FT/evict-staging" ] && { rm -rf "$FT/appdata/rbsb_restore_staging"; rm -f "$FT/evict-staging"; } ;;
   esac
-  (cd "$FT/appdata" && sh -c "$c"); local r=$?
+  local P=$PATH
+  if [ -f "$FT/list-partial" ] && [[ "$c" == *RBSB_LIST_END* ]]; then
+    mkdir -p "$FT/lshims"
+    printf '#!/bin/sh\nr=0; for a in "$@"; do case "$a" in *snapshot*) r=1;; esac; done\nset -- $(for a in "$@"; do case "$a" in *snapshot*) ;; *) printf "%%s\\n" "$a";; esac; done)\n/usr/bin/sha256sum "$@" || r=1; exit $r\n' > "$FT/lshims/sha256sum"
+    printf '#!/bin/sh\nf="$2"; shift 2; r=0; for a in "$@"; do case "$a" in *snapshot*) r=1;; *) /usr/bin/stat -c "$f" "$a" || r=1;; esac; done; exit $r\n' > "$FT/lshims/stat"
+    chmod +x "$FT/lshims/sha256sum" "$FT/lshims/stat"; P="$FT/lshims:$PATH"
+  fi
+  (cd "$FT/appdata" && PATH="$P" sh -c "$c"); local r=$?
   case "$c" in *"mkdir -p rbsb_restore_old"*)
     if [ -f "$FT/offline-after-swaps" ]; then
       n=$(( $(cat "$FT/swaps" 2>/dev/null || echo 0) + 1 )); echo $n > "$FT/swaps"
@@ -73,9 +97,11 @@ case "$1" in
         else python3 -c "from PIL import Image; import sys; Image.new('RGB',(432,432),(0,0,0)).save(sys.stdout.buffer,'PNG')"; fi ;;
       "run-as $DEV sh -c "*) echo "exec-out can't take a quoted command" >> "$FT/violations"; exit 1 ;;
       "run-as $DEV tar -cf - "*)
-        shift 4
+        shift 5
         [ -f "$FT/slow-backup" ] && sleep 3
         [ -f "$FT/tar-drop" ] && { (cd "$FT/appdata" && tar -cf - files); exit 0; }
+        [ -f "$FT/tar-exit-nonzero" ] && { (cd "$FT/appdata" && tar -cf - "$@"); exit 1; }
+        [ -f "$FT/tar-no-eof" ] && { (cd "$FT/appdata" && tar -cf - "$@") | python3 -c "import sys; d=sys.stdin.buffer.read().rstrip(b'\0'); d+=bytes(-len(d)%512); sys.stdout.buffer.write(d)"; exit 0; }
         (cd "$FT/appdata" && tar -cf - "$@"); exit $? ;;
     esac; exit 0 ;;
   logcat) exit 0 ;;
@@ -83,6 +109,13 @@ case "$1" in
   *) exit 0 ;;
 esac
 if [ "$1" = run-as ] && [ "$2" = "$DEV" ] && [ "$3" = sh ] && [ "$4" = -c ]; then shift 4; asapp "$*"; exit $?; fi
+if [ "$1" = sh ] && [ "$2" = -c ]; then  # a watch shell command: am, pidof, settings and input go through shims
+  shift 2; c="$*"; c=${c#\'}; c=${c%\'}
+  [ -f "$FT/pidof-transport-fail" ] && [[ "$c" == *pidof* ]] && { echo "error: closed" >&2; exit 1; }
+  mkdir -p "$FT/shims"
+  for t in am pidof settings input; do printf '#!/bin/sh\nexec "%s" shell %s "$@"\n' "$SELF" "$t" > "$FT/shims/$t"; chmod +x "$FT/shims/$t"; done
+  PATH="$FT/shims:$PATH" sh -c "$c"; exit $?
+fi
 c="$*"
 case "$c" in
   "getprop ro.build.characteristics") echo "nosdcard,watch" ;;
@@ -102,13 +135,19 @@ case "$c" in
     if [ -f "$FT/tile-visible" ]; then n=$(fakenow)
       printf '%s.000 I RBSBTileSync: PREPARED linger at=%s000\n%s.500 I RBSBTile: TILE request\n' "$n" "$n" "$n" >> "$PRIV/tile-stream.log"; fi ;;
   date*) date "+%Y-%m-%d %H:%M:%S NZDT" ;;
-  "pidof $DEV") [ -f "$FT/app-keeps-running" ] && echo 4321 ;;
+  "pidof $DEV") [ -f "$FT/app-keeps-running" ] && { echo 4321; exit 0; }; exit 1 ;;
+  "am force-stop "*) [ -f "$FT/force-stop-fails" ] && { echo "Error: force-stop failed" >&2; exit 1; } ;;
   "run-as $DEV ls -a") ls -a "$FT/appdata" ;;
   "settings get global auto_time") echo 1 ;;
-  "settings get "*) set -- $c; f="$FT/settings.$4"; [ -f "$f" ] && cat "$f" || echo null ;;
+  "settings get "*)
+    [ -f "$FT/settings-get-fail" ] && exit 1
+    [ -f "$FT/settings-implausible" ] && { echo "abc"; exit 0; }
+    if [ -f "$FT/settings-flaky" ] && [[ "$c" == *screen_off_timeout* ]]; then n=$(( $(cat "$FT/flaky" 2>/dev/null || echo 0) + 1 )); echo $n > "$FT/flaky"; echo $(( 15000 + n )); exit 0; fi
+    set -- $c; f="$FT/settings.$4"; [ -f "$f" ] && cat "$f" || echo null ;;
   "settings put "*) [ -f "$PRIV/settings-changed" ] || [ -f "$FT/restoring" ] || echo "settings put before its marker" >> "$FT/violations"
+                    [ -f "$FT/settings-put-error" ] && exit 1
                     [ -f "$FT/fail-settings" ] || { set -- $c; echo "$5" > "$FT/settings.$4"; } ;;
-  "settings delete "*) [ -f "$FT/fail-settings" ] || { set -- $c; rm -f "$FT/settings.$4"; } ;;
+  "settings delete "*) [ -f "$FT/settings-put-error" ] && exit 1; [ -f "$FT/fail-settings" ] || { set -- $c; rm -f "$FT/settings.$4"; } ;;
   "svc power stayon true")
     [ -f "$PRIV/settings-changed" ] || echo "stay-awake changed before its marker" >> "$FT/violations"
     [ -f "$PRIV/data-changed" ] || echo "session started before the data marker" >> "$FT/violations"
@@ -117,7 +156,8 @@ case "$c" in
   *"operation add-tile"*)
     grep -q . "$PRIV/tile-added" 2>/dev/null || echo "add-tile before its marker" >> "$FT/violations"
     if [ -f "$FT/tile-add-ok" ]; then echo 'Broadcast completed: result=1, data="Index=[0]"'; else echo "Broadcast completed: result=0"; fi ;;
-  *"operation remove-tile"*) if [ -f "$FT/tile-remove-fails" ]; then echo "Broadcast completed: result=0"; else echo "Broadcast completed: result=1"; fi ;;
+  *"operation remove-tile"*) [ -f "$FT/tile-remove-wakes-app" ] && { mkdir -p "$FT/appdata/shared_prefs"; echo woke > "$FT/appdata/shared_prefs/woke.xml"; }
+    if [ -f "$FT/tile-remove-fails" ]; then echo "Broadcast completed: result=0"; else echo "Broadcast completed: result=1"; fi ;;
   *) : ;;
 esac
 exit 0

@@ -33,7 +33,9 @@ jobs:
       - name: rbsb-watch-tiletest tests (simulated adb; the full run is tested on an emulator in tiletest-selftest.yml)
         run: |
           python3 -c "import PIL" 2>/dev/null || pip install --quiet --break-system-packages pillow
-          bash installer/linux/tests/tiletest-tests.sh
+          # the real disk-full tests mount a small tmpfs (passwordless sudo on the runner); a SKIP fails the job
+          bash installer/linux/tests/tiletest-tests.sh 2>&1 | tee tiletest.txt; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+          ! grep -q '^SKIP' tiletest.txt || { echo "TILETEST: a test was skipped"; exit 1; }
       - name: Scenario tests (25)
         run: bash installer/linux/tests/run-tests.sh
       - name: Build the .deb and lint it

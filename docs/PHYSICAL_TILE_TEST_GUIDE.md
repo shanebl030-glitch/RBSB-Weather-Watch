@@ -1,6 +1,6 @@
 # Physical Tile warning-expiry test: guide
 
-Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197).
+Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642).
 
 **Nothing in this kit has been installed or run on your watch.** Installing and running it each need your go-ahead.
 
@@ -17,9 +17,14 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
   - the place reads **"TEST DATA"** and the warning **"TEST - not a real warning"**;
   - nothing is sent anywhere, and no public alert system is involved;
   - the watch app has no notifications or vibration, so the test warning shows only on the development app's screens and its Tile.
-- **Backed up first, and the backup is checked against the watch before anything changes:**
-  - your screen settings (stay awake on the charger, screen timeout, font size);
-  - the development app's data (weather cache, settings): every folder and file, with size, content and permissions. If the backup doesn't match what is on the watch, the script stops and nothing is changed.
+- **Before the backup, the script stops the development app.** That changes what is running, not its data or your settings.
+- **Backed up first; every record is checked as it is written and read back before anything changes.** If anything can't be recorded on your PC (a full disk, say), the script stops with nothing changed on the watch.
+  - **Your screen settings** (stay awake on the charger, screen timeout, font size): each is read twice and must make sense.
+  - **The development app's data:**
+    - exactly four folders of its data folder: `files` (its weather and settings), `shared_prefs`, `databases` and `no_backup`;
+    - every folder and file, with size, content, permissions, owner and security label;
+    - if the backup doesn't match what is on the watch, the script stops and nothing is changed.
+  - **This is not a whole-app backup.** The app's `cache` and `code_cache` (which Android manages and may clear itself) and any other storage are not included. The preflight refuses to start if the app's data folder holds anything else.
 - **Restored at the end, also if you stop it with Ctrl+C or close the terminal, and checked:**
   - **the app's data:**
     - the backup is checked again before use;
@@ -28,9 +33,16 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
     - the result is checked file by file: content, size, permissions, owner and security label.
   - **the screen settings:** each one is read back.
   - **Ctrl+C is ignored while restoring,** so it can't be cut off half-way.
-- **Fail-closed:** anything that can't be put back and checked is listed. Its record stays on your PC, and the script ends with **exit code 3** and the command to finish it later. The restore only ever acts on the same watch, system build and development app the backup came from.
+- **Fail-closed:**
+  - anything that can't be put back and checked is listed;
+  - its record stays on your PC, together with an overall "recovery pending" record that goes only when everything has been verified in one go;
+  - the script ends with **exit code 3** and the command to finish it later.
+
+  The restore only ever acts on the same watch, system build and development app the backup came from, and it checks the backup again before doing anything on the watch.
+- **A later `restore` asks before replacing anything.** In a later session, if the app's data or your screen settings differ from the backup, it lists what differs and asks whether to **replace** them with the backup (`r`) or **keep** them (`k`). The difference may be the test's data, or ordinary use since then (a phone sync, say). Without an answer, nothing is replaced.
 - **The development Tile:**
   - if the script adds it, it asks the watch to remove it at the end, then asks you to confirm it is gone;
+  - removing a Tile can wake the app, so the app's data are always checked again after a removal, also in a later `restore`;
   - no command can check this, so the script never claims it has;
   - if you don't confirm, it stays a pending manual step.
   
@@ -55,7 +67,7 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
 |---|---|
 | `rbsb-weather-watch_1.0.0-rc1_debug.apk` | The rc1 development app (`.dev`, test key, debug) |
 | `rbsb-weather-watch_1.0.0-rc1_tiletest.apk` | Its on-device test package (`.dev.test`) |
-| `rbsb-watch-tiletest` | The PC script, 1.0.1 |
+| `rbsb-watch-tiletest` | The PC script, 1.0.2 |
 | `PHYSICAL_TILE_TEST_GUIDE.md` | This guide |
 | `SHA256SUMS` | Checksums of all of the above |
 
@@ -105,7 +117,7 @@ bash rbsb-watch-tiletest run .
 
 ## Manual recovery (only if `restore` can't be used)
 
-No script survives everything. A forced kill (`kill -9`), a power cut, or the PC failing in the middle of a step can leave restoration unfinished. `restore` normally picks it up from its records. **If the results folder on your PC is lost,** or `restore` refuses because the watch, its system or the development app changed, put things back by hand:
+No script survives everything. A forced kill (`kill -9`), a power cut, or the PC failing in the middle of a step can leave restoration unfinished. `restore` normally picks it up from its records. **If your PC's disk is full,** free some space first. **If the results folder on your PC is lost,** or `restore` refuses because the watch, its system or the development app changed, put things back by hand:
 
 1. **Screen settings:** the originals are in `private/originals` in the results folder. Without it:
    - Settings → Display → Screen timeout: your usual value;
@@ -139,7 +151,7 @@ No script survives everything. A forced kill (`kill -9`), a power cut, or the PC
 | 0 | Finished; everything restored and checked |
 | 1 | Stopped by an error (the message says which); anything changed was restored and checked |
 | 130 | Stopped by you; everything restored and checked |
-| **3** | **Restoration incomplete.** The last lines list what is still to put back. Nothing is lost: the backup stays on your PC, and on the watch any replaced data is kept beside the app's data. Finish it with `bash rbsb-watch-tiletest restore ~/rbsb-tiletest-<date>`. That is safe to run as often as needed, and ends with 0 once everything is checked |
+| **3** | **Restoration incomplete** (also if your PC's disk filled up, or you didn't answer a replace/keep question). The last lines list what is still to put back. Nothing is lost: the backup stays on your PC, and on the watch any replaced data is kept beside the app's data. Finish it with `bash rbsb-watch-tiletest restore ~/rbsb-tiletest-<date>`. That is safe to run as often as needed, and ends with 0 once everything is checked |
 
 ## If something goes wrong
 

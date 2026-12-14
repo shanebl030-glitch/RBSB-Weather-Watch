@@ -11,10 +11,14 @@
 #      - the watch is on its charger;
 #      - the device clock against the PC;
 #      - a screen capture works.
-#   2. Backup:
-#      - the screen settings it will change (stay awake, screen timeout, font size);
-#      - the development app's private data (weather cache, settings), kept on the PC only, never in
-#        the results ZIP.
+#   2. Backup (1.0.2: every record checked as written and read back before the first change):
+#      - the development app is stopped first (its running state changes; its data and settings don't);
+#      - the screen settings it will change (stay awake, screen timeout, font size), each read twice,
+#        checked and plausible;
+#      - the development app's data: exactly the folders files, shared_prefs, databases and no_backup of
+#        its data folder. NOT a whole-app backup: cache and code_cache (system-managed), device-protected
+#        and external storage are not included, and the preflight refuses if the data folder holds
+#        anything else. Kept on the PC only, never in the results ZIP.
 #   3. The repeats (as test A on the emulators), each judged from screen captures every ~5 s:
 #      - stores a TEST warning ("TEST - not a real warning", place "TEST DATA") in the development
 #        app's own storage, ending 100 s later, with the data turning 3 h old GAP s after that;
@@ -30,9 +34,12 @@
 #      - the screen settings, each read back;
 #      - the Tile, if this script added it: removal requested, then confirmed by you (no command can
 #        verify it), or left as a pending manual step.
-#      Each item has a marker written to disk before it is changed and removed only once it is verified.
-#      Anything not verified keeps its marker, and the script exits 3: "restore" finishes it later, on
-#      the same watch, system build and app only. Nothing in this script survives SIGKILL, a power cut
+#      Each item has a marker written to disk before it is changed and removed only once it is verified,
+#      and an overall "recovery-pending" record goes only when every item has succeeded in one pass (a
+#      missing marker alone never counts as success). Anything not verified keeps its marker, and the
+#      script exits 3: "restore" finishes it later, on the same watch, system build and app only, after
+#      checking the backup again (before anything on the watch, the Tile removal included). A later
+#      "restore" never replaces data or settings that differ without asking: replace (r) or keep (k). Nothing in this script survives SIGKILL, a power cut
 #      or a PC crash mid-step; the markers and journal let "restore" carry on afterwards, and the guide
 #      lists the manual recovery.
 #   5. Writes the results and one ZIP with only:
@@ -64,9 +71,12 @@
 #   RBSB_OUT                    the results folder
 #   RBSB_ADB_TIMEOUT            seconds allowed per adb call while backing up or restoring (60)
 #   RBSB_TILE_CONFIRMED=1       the emulator self-test only: confirms the added Tile is gone
+#   RBSB_RESTORE_CHOICE=r|k     tests only: answers the replace/keep question of a later "restore"
+#   RBSB_TILE_SETTLE            seconds to wait after a Tile removal before stopping the app (10)
+#   RBSB_TEST_FAULT             tests only: makes named record writes fail (it can't make one succeed)
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.1"
+VERSION="1.0.2"
 DEV=io.github.shanebl030glitch.rbsbweather.dev
 PROD=io.github.shanebl030glitch.rbsbweather
 TESTPKG=$DEV.test
@@ -98,28 +108,47 @@ command -v python3 >/dev/null 2>&1 || die "python3 isn't installed (sudo apt ins
 command -v timeout >/dev/null 2>&1 || die "timeout isn't installed (sudo apt install coreutils)."
 python3 -c "import PIL" 2>/dev/null || die "The Python imaging library isn't installed (sudo apt install python3-pil)."
 
-# A record is written to a temporary name, flushed to disk, renamed, and the folder flushed too, so a
-# marker exists on disk before the change it records is made (power loss included, as far as the disk
-# and file system honour fsync).
-durable_write() {  # $1 path; the content on stdin
-  python3 -c '
+# Every one of these returns non-zero on any failure (write, fsync, rename, folder fsync, a full disk), and every
+# call is checked: a record that can't be made durable stops the script before the change it covers.
+# RBSB_TEST_FAULT (tests only) can make a named write fail; it can never make one succeed.
+read -r -d '' PYW <<'PYEND'
 import os, sys
-p = sys.argv[1]; t = p + ".tmp"; d = sys.stdin.buffer.read()
-with open(t, "wb") as f:
-    f.write(d); f.flush(); os.fsync(f.fileno())
-os.replace(t, p)
-fd = os.open(os.path.dirname(p) or ".", os.O_RDONLY); os.fsync(fd); os.close(fd)' "$1"
-}
+def fault(tag):
+    if tag in os.environ.get("RBSB_TEST_FAULT", "").split(","): raise OSError("injected fault: " + tag)
+def dirsync(d):
+    fd = os.open(d or ".", os.O_RDONLY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+cmd, p = sys.argv[1], sys.argv[2]; name = os.path.basename(p)
+try:
+    if cmd == "write":
+        t = p + ".tmp"; d = sys.stdin.buffer.read()
+        with open(t, "wb") as f:
+            f.write(d); f.flush(); fault("write:" + name); os.fsync(f.fileno())
+        os.replace(t, p); dirsync(os.path.dirname(p))
+    elif cmd == "append":
+        d = sys.stdin.buffer.read()
+        with open(p, "ab") as f:
+            fault("write:" + name); f.write(d); f.flush(); os.fsync(f.fileno())
+    elif cmd == "unlink":
+        if os.path.lexists(p): os.unlink(p)
+        if os.path.lexists(p): raise OSError("still there")
+        fault("fsync-dir-after-unlink:" + name); dirsync(os.path.dirname(p))
+except (OSError, ValueError) as e:
+    if cmd == "write":
+        try: os.unlink(p + ".tmp")
+        except OSError: pass
+    sys.stderr.write(f"durable {cmd} {name} failed: {e}\n"); sys.exit(1)
+PYEND
+durable_write() { python3 -c "$PYW" write "$1"; }                     # $1 path; the content on stdin
 mark() { printf '%s\n' "${2:-$(date '+%Y-%m-%d %H:%M:%S')}" | durable_write "$PRIV/$1"; }
-unmark() { rm -f "$PRIV/$1"; python3 -c 'import os,sys; fd=os.open(sys.argv[1],os.O_RDONLY); os.fsync(fd); os.close(fd)' "$PRIV"; }
-journal() {
-  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | python3 -c '
-import os, sys
-with open(sys.argv[1], "ab") as f:
-    f.write(sys.stdin.buffer.read()); f.flush(); os.fsync(f.fileno())' "$PRIV/journal.log"
-}
+unmark() { python3 -c "$PYW" unlink "$PRIV/$1"; }                    # 0 = gone, and that is on disk
+journal() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | python3 -c "$PYW" append "$PRIV/journal.log"; }
 MARKERS="data-changed settings-changed tile-added"
 any_marker() { local m; for m in $MARKERS; do [ -f "$PRIV/$m" ] && return 0; done; return 1; }
+# "recovery-pending" is written before the first change and removed only once everything has been verified and
+# every marker's removal is on disk: missing markers alone never count as success.
+pending() { any_marker || [ -f "$PRIV/recovery-pending" ]; }
 
 # ---------------------------------------------------------------- the helper for checks done on the PC
 # canon RAW OUT       the app-data listing from the watch -> one sorted line per folder and file
@@ -178,6 +207,9 @@ elif cmd == "tarcheck":
                     got[name] = ["d", format(m.mode & 0o7777, "o"), "-", "-"]
     except (tarfile.TarError, OSError, EOFError) as e:
         sys.exit("the backup can't be read completely: " + str(e))
+    raw = open(sys.argv[2], "rb").read()
+    if len(raw) % 512 or len(raw) < 1024 or raw[-1024:] != bytes(1024):
+        sys.exit("the backup is incomplete (no end-of-archive marker)")
     if set(got) != set(want):
         miss = sorted(set(want) - set(got))[:3]; extra = sorted(set(got) - set(want))[:3]
         sys.exit(f"the backup and the watch's listing differ (missing {miss}, extra {extra})")
@@ -235,29 +267,54 @@ AT() { timeout "$TMO" "$ADB" -s "$W" "$@"; }
 sh_() { A shell "$@" 2>/dev/null | tr -d '\r'; }
 sht() { AT shell "$@" 2>>"$PRIV/restore.log" | tr -d '\r'; }
 
-# Commands run as the development app, in its own data folder (no single quotes inside $1). A command
-# counts as done only if it printed RBSB_OK, so a lost connection can't pass for success.
-asapp() {
-  case "$1" in *"'"*) echo "internal error: quote in a device command" >> "$PRIV/restore.log"; return 99 ;; esac
-  local o; o=$(AT shell run-as "$DEV" sh -c "'$1'" 2>&1 | tr -d '\r'); printf '%s\n' "$o" >> "$PRIV/restore.log"
-  [ "$(printf '%s\n' "$o" | tail -1)" = RBSB_OK ]
+# Device commands with their adb status kept (no pipe in between): DEVOUT holds the output, DEVRC the status.
+# A lost connection, a timeout or a failing command all give DEVRC != 0. No single quotes inside $1.
+devsh() {  # a shell command on the watch
+  case "$1" in *"'"*) DEVOUT=""; DEVRC=99; return 99 ;; esac
+  DEVOUT=$(AT shell sh -c "'$1'" 2>>"$PRIV/restore.log"); DEVRC=$?; DEVOUT=${DEVOUT//$'\r'/}
+  printf '%s\n' "$DEVOUT" >> "$PRIV/restore.log"; return "$DEVRC"
 }
+appsh() {  # a shell command run as the development app, in its own data folder
+  case "$1" in *"'"*) DEVOUT=""; DEVRC=99; return 99 ;; esac
+  DEVOUT=$(AT shell run-as "$DEV" sh -c "'$1'" 2>>"$PRIV/restore.log"); DEVRC=$?; DEVOUT=${DEVOUT//$'\r'/}
+  printf '%s\n' "$DEVOUT" >> "$PRIV/restore.log"; return "$DEVRC"
+}
+# done only if adb succeeded AND the command printed RBSB_OK last, so a lost connection can't pass for success
+asapp() { appsh "$1"; [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ]; }
 # Beside the app's folders, never part of its data. Read-only, with names no other part of the script uses:
 # restoration can run inside any function (Ctrl+C during a repeat), so a local variable must never shadow them.
 readonly RB_STAGING=rbsb_restore_staging RB_SETASIDE=rbsb_restore_old
-LIST_CMD='for d in files shared_prefs databases no_backup; do [ -e $d ] || continue; find $d -type d -exec stat -c "d|%a|%u|%g|%C|-|%n" {} + ; find $d -type f -exec stat -c "f|%a|%u|%g|%C|%s|%n" {} + ; find $d -type f -exec sha256sum {} + ; find $d ! -type f ! -type d | sed "s/^/x|/" ; done; echo RBSB_LIST_END'
+# Backed up: exactly these four folders of the app's (credential-protected) data folder. Not backed up: cache and
+# code_cache (system-managed), device-protected and external storage. The preflight refuses any other folder.
+readonly RB_SCOPE="files shared_prefs databases no_backup"
+# The listing ends with RBSB_LIST_END only if no find, stat or sha256sum failed part-way.
+LIST_CMD='e=0; for d in files shared_prefs databases no_backup; do [ -e $d ] || continue; find $d -type d -exec stat -c "d|%a|%u|%g|%C|-|%n" {} + || e=1; find $d -type f -exec stat -c "f|%a|%u|%g|%C|%s|%n" {} + || e=1; find $d -type f -exec sha256sum {} + || e=1; x=$(find $d ! -type f ! -type d) || e=1; [ -z "$x" ] || echo "$x" | sed "s/^/x|/"; done; [ $e = 0 ] && echo RBSB_LIST_END'
 listing() {  # $1 "." or the staging folder, $2 the listing to write. 0 = done; otherwise the reason is printed
   AT shell run-as "$DEV" sh -c "'cd $1 && $LIST_CMD'" > "$2.raw" 2>>"$PRIV/restore.log"
+  local rc=$?
+  [ "$rc" = 0 ] || { rm -f "$2.raw"; echo "reading the app's data on the watch failed (adb status $rc)"; return 1; }
   pyh canon "$2.raw" "$2" 2>&1; local r=$?; rm -f "$2.raw"; return "$r"
 }
-free_kb() { AT shell run-as "$DEV" sh -c "'df -k .'" 2>>"$PRIV/restore.log" | tr -d '\r' > "$PRIV/df.raw"; pyh df "$PRIV/df.raw" 2>/dev/null; }
-quiesce() {  # the watch face shown, the development app and its tests stopped; 0 = no app process left
+free_kb() { appsh "df -k ." || return 1; printf '%s\n' "$DEVOUT" > "$PRIV/df.raw"; pyh df "$PRIV/df.raw" 2>/dev/null; }
+app_stopped() {  # 0 = confirmed no process; 1 = running; 2 = couldn't tell (treated as not stopped)
+  devsh "pidof $DEV; echo RBSB_PIDOF_RC="'$?'
+  [ "$DEVRC" = 0 ] || return 2
+  case "$(printf '%s\n' "$DEVOUT" | tail -1)" in
+    RBSB_PIDOF_RC=1) [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 1 ] && return 0; return 2 ;;  # pidof: none found
+    RBSB_PIDOF_RC=0) return 1 ;;
+    *) return 2 ;;                                                                          # pidof itself failed
+  esac
+}
+QUIESCE_WHY=""
+quiesce() {  # the watch face shown, the development app and its tests stopped, and that confirmed
   [ -n "${PREP_PID:-}" ] && kill "$PREP_PID" 2>/dev/null
   [ -n "${STREAM_PID:-}" ] && kill "$STREAM_PID" 2>/dev/null
   AT shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1; AT shell input keyevent KEYCODE_HOME > /dev/null 2>&1
-  local _i; for _i in 1 2 3; do
-    AT shell am force-stop "$TESTPKG" > /dev/null 2>&1; AT shell am force-stop "$DEV" > /dev/null 2>&1; sleep 1
-    [ -z "$(sht pidof "$DEV")" ] && return 0
+  local _i r; for _i in 1 2 3; do
+    if ! devsh "am force-stop $TESTPKG && am force-stop $DEV && echo RBSB_OK" || [ "$(printf '%s\n' "$DEVOUT" | tail -1)" != RBSB_OK ]; then
+      QUIESCE_WHY="stopping the development app failed (adb status $DEVRC)"; sleep 1; continue; fi
+    sleep 1; app_stopped; r=$?
+    case $r in 0) return 0 ;; 1) QUIESCE_WHY="the development app kept restarting" ;; *) QUIESCE_WHY="couldn't confirm the development app had stopped" ;; esac
   done
   return 1
 }
@@ -267,9 +324,9 @@ identity_matches() {  # the same watch, system build and development app as when
   . "$PRIV/identity"
   local s m f v; s=$(sht getprop ro.serialno); m=$(sht getprop ro.product.model); f=$(sht getprop ro.build.fingerprint)
   v=$(sht dumpsys package "$DEV" | grep -m1 -oE 'versionCode=[0-9]+')
-  [ "$s" = "$ID_SERIALNO" ] || { say "  not the same watch (serial number $s, expected $ID_SERIALNO)"; return 1; }
-  [ "$m" = "$ID_MODEL" ] && [ "$f" = "$ID_FP" ] || { say "  the watch's system build differs from the backup's ($f)"; return 1; }
-  [ "$v" = "$ID_VERCODE" ] || { say "  the development app's version differs from the backup's ($v, expected $ID_VERCODE)"; return 1; }
+  [ -n "$s" ] && [ "$s" = "$ID_SERIALNO" ] || { say "  not the same watch (serial number ${s:-unreadable}, expected $ID_SERIALNO)"; return 1; }
+  [ "$m" = "$ID_MODEL" ] && [ "$f" = "$ID_FP" ] || { say "  the watch's system build differs from the backup's (${f:-unreadable})"; return 1; }
+  [ "$v" = "$ID_VERCODE" ] || { say "  the development app's version differs from the backup's (${v:-unreadable}, expected $ID_VERCODE)"; return 1; }
   if [ "$MODE" = restore ]; then
     local p; p=$(sht pm path "$DEV" | sed -n 's/^package://p' | grep base.apk | head -1)
     AT pull "$p" "$PRIV/.installed.apk" > /dev/null 2>&1 && [ "$(sha256sum < "$PRIV/.installed.apk" | cut -d' ' -f1)" = "$ID_APKSHA" ]
@@ -278,136 +335,223 @@ identity_matches() {  # the same watch, system build and development app as when
   fi
   return 0
 }
+# Settings: a value counts only if the command succeeded (adb status, its own status) and the value is plausible.
+# "null" means the setting isn't set at all; that is a legitimate original and is restored by deleting it.
+valid_setting() {  # $1 key, $2 value
+  case "$1:$2" in
+    *:null) return 0 ;;
+    stay_on_while_plugged_in:*) [[ "$2" =~ ^([0-9]|1[0-5])$ ]] ;;
+    screen_off_timeout:*) [[ "$2" =~ ^[1-9][0-9]{0,9}$ ]] ;;
+    font_scale:*) [[ "$2" =~ ^[0-9]{1,2}(\.[0-9]{1,6})?$ ]] ;;
+    *) return 1 ;;
+  esac
+}
+read_setting() {  # $1 namespace, $2 key -> SETVAL; 0 = read and plausible
+  SETVAL=""
+  devsh "settings get $1 $2; echo RBSB_RC="'$?' || return 1
+  [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_RC=0 ] || return 1
+  SETVAL=$(printf '%s\n' "$DEVOUT" | head -1)
+  valid_setting "$2" "$SETVAL"
+}
+backup_valid() {  # the backup on this PC, checked again before it is relied on. 0 = good; otherwise the reason
+  [ -s "$PRIV/devapp-backup.tar" ] && [ -s "$PRIV/backup.listing" ] && [ -s "$PRIV/backup.sha256" ] || { echo "parts of the backup are missing"; return 1; }
+  [ "$(sha256sum < "$PRIV/devapp-backup.tar" | cut -d' ' -f1)" = "$(cat "$PRIV/backup.sha256")" ] || { echo "the backup on this PC fails its checksum"; return 1; }
+  local why; why=$(pyh tarcheck "$PRIV/devapp-backup.tar" "$PRIV/backup.listing" 2>&1) || { echo "the backup fails its check ($why)"; return 1; }
+}
 
 # ---------------------------------------------------------------- restoration (fail-closed)
 # Every item has a marker, written to disk before the item is changed and removed only once the item is
-# verified as before. Restoration can't be interrupted part-way (Ctrl+C is ignored while it runs). Anything
-# not verified keeps its marker; the script then exits 3 and "restore" finishes it later, as often as needed.
-STATUS_DATA=""; STATUS_SET=""; STATUS_TILE=""
+# verified; "recovery-pending" covers the whole and goes last. Restoration can't be interrupted part-way (Ctrl+C
+# is ignored while it runs). Anything not verified keeps its marker; the script then exits 3 and "restore"
+# finishes it later, as often as needed.
+# A later "restore" (another session) never replaces data or settings silently: if they differ from the backup
+# it shows what differs and asks whether to replace them or keep them, since the difference may be the test's
+# data or the app's normal use since (a phone sync, say). Without an answer nothing is replaced.
+STATUS_DATA=""; STATUS_SET=""; STATUS_TILE=""; JFAIL=0
+jr() { journal "$@" || JFAIL=1; }
+later_choice() {  # $1 what differs. Prints r or k, or nothing (no answer)
+  if [ -n "${RBSB_RESTORE_CHOICE:-}" ]; then echo "$RBSB_RESTORE_CHOICE"; return; fi
+  [ -t 0 ] || return 0
+  local a=""
+  { echo "  QUESTION: $1"
+    echo "  Replace them with the backup from before the test (r), or keep them as they are now (k)? (5 minutes)"; } >&2
+  read -r -t 300 a || a=""
+  case "$a" in r|R) echo r ;; k|K) echo k ;; esac
+}
 restore_data() {
-  journal "data: restore started"
+  jr "data: restore started"
   [ "$RB_STAGING" = rbsb_restore_staging ] && [ "$RB_SETASIDE" = rbsb_restore_old ] || { STATUS_DATA="NOT RESTORED: internal error (folder names)"; return 1; }
-  if [ ! -s "$PRIV/devapp-backup.tar" ] || [ "$(sha256sum < "$PRIV/devapp-backup.tar" | cut -d' ' -f1)" != "$(cat "$PRIV/backup.sha256" 2>/dev/null)" ]; then
-    STATUS_DATA="NOT RESTORED: the backup on this PC fails its checksum; nothing on the watch was changed"; journal "data: backup checksum failed"; return 1; fi
-  local why; why=$(pyh tarcheck "$PRIV/devapp-backup.tar" "$PRIV/backup.listing" 2>&1) || {
-    STATUS_DATA="NOT RESTORED: the backup fails its check ($why); nothing on the watch was changed"; journal "data: backup check failed: $why"; return 1; }
-  quiesce || { STATUS_DATA="NOT RESTORED: the development app kept restarting; nothing on the watch was changed"; journal "data: quiesce failed"; return 1; }
-  why=$(listing . "$PRIV/live.listing") || { STATUS_DATA="NOT RESTORED: the watch's data couldn't be read ($why)"; journal "data: listing failed: $why"; return 1; }
+  mark data-changed "restore in progress" || { STATUS_DATA="NOT RESTORED: its record couldn't be written on this PC; nothing on the watch was changed"; return 1; }
+  quiesce || { STATUS_DATA="NOT RESTORED: $QUIESCE_WHY; nothing on the watch was changed"; jr "data: quiesce failed: $QUIESCE_WHY"; return 1; }
+  local why
+  why=$(listing . "$PRIV/live.listing") || { STATUS_DATA="NOT RESTORED: the watch's data couldn't be read ($why)"; jr "data: listing failed: $why"; return 1; }
   if cmp -s "$PRIV/live.listing" "$PRIV/backup.listing"; then
-    journal "data: already identical to the backup"
+    jr "data: identical to the backup"
   else
+    if [ "$MODE" = restore ]; then
+      local n; n=$(pyh diff "$PRIV/backup.listing" "$PRIV/live.listing" | sed 's/^ */      /')
+      case "$(later_choice "the development app's data differs from the backup made at $(stat -c %y "$PRIV/devapp-backup.tar" | cut -d. -f1):
+$n")" in
+        k) jr "data: kept as it is by your choice"; unmark data-changed || { STATUS_DATA="KEPT by your choice, but its record couldn't be cleared"; return 1; }
+           STATUS_DATA="KEPT as it is, by your choice (not replaced with the backup)"; return 0 ;;
+        r) jr "data: you chose to replace it with the backup" ;;
+        *) STATUS_DATA="NOT RESTORED: it differs from the backup and you didn't choose to replace or keep it; nothing was changed"; jr "data: no choice"; return 1 ;;
+      esac
+    fi
     local need avail
     need=$(( $(pyh sizekb "$PRIV/backup.listing") + 5120 ))
     avail=$(free_kb)
-    [ -n "$avail" ] && [ "$avail" -ge "$need" ] || { STATUS_DATA="NOT RESTORED: not enough free space on the watch (${avail:-unknown} KB free, $need KB needed); nothing was changed"; journal "data: space $avail < $need"; return 1; }
+    [ -n "$avail" ] && [ "$avail" -ge "$need" ] || { STATUS_DATA="NOT RESTORED: not enough free space on the watch (${avail:-unknown} KB free, $need KB needed); nothing was changed"; jr "data: space $avail < $need"; return 1; }
     # 1. a fresh copy of the backup in the staging folder, checked on the watch before anything is replaced
-    journal "data: staging"
+    jr "data: staging"
     asapp "rm -rf $RB_STAGING && mkdir $RB_STAGING && echo RBSB_OK" || { STATUS_DATA="NOT RESTORED: the staging folder couldn't be prepared"; return 1; }
-    local o; o=$(AT shell run-as "$DEV" sh -c "'cd $RB_STAGING && tar -xf - && echo RBSB_OK'" < "$PRIV/devapp-backup.tar" 2>&1 | tr -d '\r'); printf '%s\n' "$o" >> "$PRIV/restore.log"
-    [ "$(printf '%s\n' "$o" | tail -1)" = RBSB_OK ] || { STATUS_DATA="NOT RESTORED: copying the backup to the watch failed; the app's data wasn't touched"; journal "data: extract failed"; return 1; }
+    local o rc; o=$(AT shell run-as "$DEV" sh -c "'cd $RB_STAGING && tar -xf - && echo RBSB_OK'" < "$PRIV/devapp-backup.tar" 2>&1); rc=$?; o=${o//$'\r'/}; printf '%s\n' "$o" >> "$PRIV/restore.log"
+    [ "$rc" = 0 ] && [ "$(printf '%s\n' "$o" | tail -1)" = RBSB_OK ] || { STATUS_DATA="NOT RESTORED: copying the backup to the watch failed; the app's data wasn't touched"; jr "data: extract failed"; return 1; }
     local c; while IFS= read -r c; do asapp "$c" || { STATUS_DATA="NOT RESTORED: setting permissions in the staging folder failed; the app's data wasn't touched"; return 1; }; done < <(pyh chmods "$PRIV/backup.listing" "$RB_STAGING")
     why=$(listing "$RB_STAGING" "$PRIV/staged.listing") && cmp -s "$PRIV/staged.listing" "$PRIV/backup.listing" || {
       pyh diff "$PRIV/backup.listing" "$PRIV/staged.listing" >> "$PRIV/restore.log" 2>&1
-      STATUS_DATA="NOT RESTORED: the staged copy on the watch doesn't match the backup${why:+ ($why)}; the app's data wasn't touched"; journal "data: staged copy differs"; return 1; }
-    journal "data: staged copy verified"
+      STATUS_DATA="NOT RESTORED: the staged copy on the watch doesn't match the backup${why:+ ($why)}; the app's data wasn't touched"; jr "data: staged copy differs"; return 1; }
+    jr "data: staged copy verified"
     # 2. each folder swapped by renames: the current folder moved aside (never deleted, never overwritten),
     #    the staged one moved in. Journalled; repeating it after a break is safe.
+    quiesce || { STATUS_DATA="NOT RESTORED: $QUIESCE_WHY; the app's data wasn't touched"; return 1; }
     local d inb
-    for d in files shared_prefs databases no_backup; do
+    for d in $RB_SCOPE; do
       inb=0; grep -q "|$d\$" "$PRIV/backup.listing" && inb=1
-      journal "data: swap $d started (in backup: $inb)"
+      jr "data: swap $d started (in backup: $inb)"
       asapp "mkdir -p $RB_SETASIDE || exit 1; if [ $inb = 1 ] && [ ! -e $RB_STAGING/$d ]; then echo staged copy missing; exit 1; fi; if [ -e $d ]; then n=0; t=$RB_SETASIDE/$d; while [ -e \$t ]; do n=\$((n+1)); t=$RB_SETASIDE/$d.\$n; done; mv $d \$t || exit 1; fi; if [ $inb = 1 ]; then mv $RB_STAGING/$d $d || exit 1; fi; echo RBSB_OK" || {
-        STATUS_DATA="NOT RESTORED: the swap stopped at '$d' (the earlier data is kept on the watch in $RB_SETASIDE, and the backup on this PC)"; journal "data: swap $d FAILED"; return 1; }
-      journal "data: swap $d done"
+        STATUS_DATA="NOT RESTORED: the swap stopped at '$d' (the earlier data is kept on the watch in $RB_SETASIDE, and the backup on this PC)"; jr "data: swap $d FAILED"; return 1; }
+      jr "data: swap $d done"
     done
   fi
   # 3. the result verified against the backup: folders, files, sizes, contents, permissions, owner, SELinux label
   why=$(listing . "$PRIV/live.listing") && cmp -s "$PRIV/live.listing" "$PRIV/backup.listing" || {
     pyh diff "$PRIV/backup.listing" "$PRIV/live.listing" >> "$PRIV/restore.log" 2>&1
-    STATUS_DATA="NOT VERIFIED: the app's data doesn't match the backup after the swap${why:+ ($why)}; the earlier data is kept in $RB_SETASIDE"; journal "data: verify FAILED"; return 1; }
-  journal "data: verified identical to the backup"
-  # 4. only now are the set-aside folders removed
-  asapp "rm -rf $RB_SETASIDE $RB_STAGING && echo RBSB_OK" || { STATUS_DATA="RESTORED AND VERIFIED, but the temporary folders on the watch couldn't be removed; run restore again"; journal "data: cleanup failed"; return 1; }
-  unmark data-changed; journal "data: done"
+    STATUS_DATA="NOT VERIFIED: the app's data doesn't match the backup${why:+ ($why)}; any earlier data is kept in $RB_SETASIDE"; jr "data: verify FAILED"; return 1; }
+  jr "data: verified identical to the backup"
+  # 4. only now are any set-aside folders removed
+  asapp "rm -rf $RB_SETASIDE $RB_STAGING && echo RBSB_OK" || { STATUS_DATA="RESTORED AND VERIFIED, but the temporary folders on the watch couldn't be removed; run restore again"; jr "data: cleanup failed"; return 1; }
+  unmark data-changed || { STATUS_DATA="RESTORED AND VERIFIED, but its record couldn't be cleared on this PC; run restore again"; return 1; }
+  jr "data: done"
   STATUS_DATA="restored and verified (every folder and file identical to the backup, including permissions, owner and SELinux label)"
 }
-put_back() {  # $1 namespace, $2 key, $3 original ("null" = it wasn't set). 0 = read back as before
-  if [ -z "$3" ] || [ "$3" = null ]; then sht settings delete "$1" "$2" > /dev/null; else sht settings put "$1" "$2" "$3" > /dev/null; fi
-  [ "$(sht settings get "$1" "$2")" = "${3:-null}" ]
+put_back() {  # $1 namespace, $2 key, $3 original ("null" = it wasn't set). 0 = done and read back as before
+  local v=${3:-null}
+  if [ "$v" = null ]; then devsh "settings delete $1 $2; echo RBSB_RC="'$?'; else devsh "settings put $1 $2 $v; echo RBSB_RC="'$?'; fi
+  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_RC=0 ] || return 1
+  read_setting "$1" "$2" && [ "$SETVAL" = "$v" ]
 }
 restore_settings() {
   # shellcheck disable=SC1091
   . "$PRIV/originals"
-  local bad=""
-  put_back global stay_on_while_plugged_in "$STAY" || bad="$bad stay-awake"
-  put_back system screen_off_timeout "$TIMEOUT" || bad="$bad screen-timeout"
-  put_back system font_scale "$FONT" || bad="$bad font-size"
-  if [ -z "$bad" ]; then unmark settings-changed; journal "settings: verified"
-    STATUS_SET="restored and verified (stay awake $STAY, screen timeout $TIMEOUT, font size $FONT)"
-  else journal "settings: NOT verified:$bad"; STATUS_SET="NOT VERIFIED:$bad (originals: stay awake $STAY, screen timeout $TIMEOUT ms, font size $FONT)"; return 1; fi
+  local cur="" k ns key orig
+  for k in "global stay_on_while_plugged_in $STAY" "system screen_off_timeout $TIMEOUT" "system font_scale $FONT"; do
+    read -r ns key orig <<< "$k"
+    read_setting "$ns" "$key" || { STATUS_SET="NOT RESTORED: $key couldn't be read reliably; nothing was changed"; jr "settings: read failed"; return 1; }
+    [ "$SETVAL" = "$orig" ] || cur="$cur $key now $SETVAL (before the test $orig);"
+  done
+  if [ -n "$cur" ]; then
+    if [ "$MODE" = restore ]; then  # a later session: ask before replacing values that differ
+      case "$(later_choice "screen settings differ from before the test:$cur")" in
+        k) jr "settings: kept as they are by your choice"
+           if [ -f "$PRIV/settings-changed" ]; then unmark settings-changed || { STATUS_SET="KEPT by your choice, but its record couldn't be cleared"; return 1; }; fi
+           STATUS_SET="KEPT as they are, by your choice"; return 0 ;;
+        r) jr "settings: you chose to put back the originals" ;;
+        *) STATUS_SET="NOT RESTORED: they differ and you didn't choose; nothing was changed"; jr "settings: no choice"; return 1 ;;
+      esac
+    fi
+    local bad=""
+    put_back global stay_on_while_plugged_in "$STAY" || bad="$bad stay-awake"
+    put_back system screen_off_timeout "$TIMEOUT" || bad="$bad screen-timeout"
+    put_back system font_scale "$FONT" || bad="$bad font-size"
+    if [ -n "$bad" ]; then jr "settings: NOT verified:$bad"; STATUS_SET="NOT VERIFIED:$bad (originals: stay awake $STAY, screen timeout $TIMEOUT ms, font size $FONT)"; return 1; fi
+  fi
+  if [ -f "$PRIV/settings-changed" ]; then unmark settings-changed || { STATUS_SET="restored and verified, but its record couldn't be cleared on this PC; run restore again"; return 1; }; fi
+  jr "settings: verified"; STATUS_SET="restored and verified (stay awake $STAY, screen timeout $TIMEOUT, font size $FONT)"
 }
 restore_tile() {
+  # Removing a Tile can wake the app, so the data marker is set again first: the data are then checked (and
+  # restored, or offered for restoring) after the removal, in the same pass.
+  mark data-changed "Tile removal: data to be checked again" || { STATUS_TILE="NOT REMOVED: a record couldn't be written on this PC first"; return 1; }
+  jr "tile: data marked for checking before the removal"
   local r; r=$(sht am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation remove-tile --ecn component "$SVC")
   printf 'remove-tile: %s\n' "$r" >> "$PRIV/restore.log"
   local ans req; ans=$(echo "$r" | grep -m1 -oE 'result=[-0-9]+'); req="removal requested (the watch's answer: ${ans:-none})"
-  journal "tile: $req"
+  jr "tile: $req"
+  sleep "${RBSB_TILE_SETTLE:-10}"   # time for anything the removal wakes to start, so it is stopped before the data check
   # No command is known to report whether a Tile is still in Samsung's carousel, so the script never claims
   # "verified absent": it is user-confirmed, or a manual step stays pending.
   if [ "${RBSB_TILE_CONFIRMED:-}" = 1 ]; then
-    unmark tile-added; STATUS_TILE="$req; absence confirmed by RBSB_TILE_CONFIRMED=1 (the emulator self-test only)"; journal "tile: confirmed by environment"; return 0; fi
+    unmark tile-added || { STATUS_TILE="$req; confirmed, but its record couldn't be cleared"; return 1; }
+    STATUS_TILE="$req; absence confirmed by RBSB_TILE_CONFIRMED=1 (the emulator self-test only)"; jr "tile: confirmed by environment"; return 0; fi
   if [ -t 0 ]; then
     local a=""; echo "  QUESTION: is the 'RBSB-Weather (dev)' Tile gone from the watch's Tiles? Answer y or n (2 minutes):"
     read -r -t 120 a || a=""
-    case "$a" in y|Y|yes) unmark tile-added; STATUS_TILE="$req; you confirmed it is gone"; journal "tile: user confirmed"; return 0 ;; esac
+    case "$a" in y|Y|yes)
+      unmark tile-added || { STATUS_TILE="$req; you confirmed it, but its record couldn't be cleared"; return 1; }
+      STATUS_TILE="$req; you confirmed it is gone"; jr "tile: user confirmed"; return 0 ;; esac
   fi
   STATUS_TILE="MANUAL STEP PENDING: $req, not confirmed. On the watch, touch and hold the 'RBSB-Weather (dev)' Tile and remove it, then run restore again to confirm"
-  journal "tile: manual step pending"; return 1
+  jr "tile: manual step pending"; return 1
 }
 RESTORING=0
 restore_all() {
   [ "$RESTORING" = 1 ] && return 0
   RESTORING=1; trap '' INT TERM HUP
-  any_marker || return 0
+  pending || return 0
   echo; say "Restoring the watch... (Ctrl+C is ignored until this has finished)"
-  journal "restore: started (mode $MODE)"
+  JFAIL=0; local ITEMFAIL=0; jr "restore: started (mode $MODE)"
+  local why
   if ! connected; then
-    say "  the watch isn't connected: nothing could be restored now"; journal "restore: not connected"
+    ITEMFAIL=1
+    say "  the watch isn't connected: nothing could be restored now"; jr "restore: not connected"
   elif ! identity_matches; then
-    say "  nothing was changed on this watch"; journal "restore: identity mismatch"
+    ITEMFAIL=1; say "  nothing was changed on this watch"; jr "restore: identity mismatch"
+  elif ! why=$(backup_valid); then
+    # checked before anything at all is done on the watch, the Tile removal included
+    ITEMFAIL=1; say "  the development app's data: NOT RESTORED: $why; nothing on the watch was changed"; jr "restore: backup invalid: $why"
   else
-    # The Tile first (removing it can wake the app), then the settings, and the app's data last, right
-    # after the app is stopped, so nothing done here touches the data once it is verified.
-    [ -f "$PRIV/tile-added" ] && restore_tile
-    [ -f "$PRIV/settings-changed" ] && restore_settings
-    [ -f "$PRIV/data-changed" ] && restore_data
+    # The Tile first (removing it can wake the app), then the settings, and the app's data last, right after
+    # the app is stopped. "recovery-pending" alone (markers gone, completion not confirmed) re-verifies all.
+    # Completion needs every item to have succeeded in this pass: a marker that is gone proves nothing by itself
+    # (its removal may not have reached the disk).
+    if [ -f "$PRIV/tile-added" ]; then restore_tile || ITEMFAIL=1; fi
+    if [ -f "$PRIV/settings-changed" ] || [ -f "$PRIV/recovery-pending" ]; then restore_settings || ITEMFAIL=1; fi
+    if [ -f "$PRIV/data-changed" ] || [ -f "$PRIV/recovery-pending" ]; then restore_data || ITEMFAIL=1; fi
   fi
   [ -n "$STATUS_TILE" ] && say "  the development Tile this script added: $STATUS_TILE"
   [ -n "$STATUS_SET" ] && say "  screen settings: $STATUS_SET"
   [ -n "$STATUS_DATA" ] && say "  the development app's data: $STATUS_DATA"
   say "  your production app was not touched."
-  if any_marker; then
-    { echo "INCOMPLETE $(date '+%Y-%m-%d %H:%M:%S')"; for m in $MARKERS; do [ -f "$PRIV/$m" ] && echo "still to restore: $m"; done; } | durable_write "$PRIV/restore-status.txt"
+  if [ "$ITEMFAIL" = 0 ] && ! any_marker && [ "$JFAIL" = 0 ] && [ -f "$PRIV/recovery-pending" ]; then
+    unmark recovery-pending || { ITEMFAIL=1; say "  the overall record couldn't be cleared on this PC"; }
+  fi
+  if pending || [ "$JFAIL" = 1 ] || [ "$ITEMFAIL" = 1 ]; then
+    [ "$JFAIL" = 1 ] && say "  the restoration journal couldn't be written on this PC (is its disk full?)"
+    { echo "INCOMPLETE $(date '+%Y-%m-%d %H:%M:%S')"; for m in $MARKERS recovery-pending; do [ -f "$PRIV/$m" ] && echo "still to restore: $m"; done; } | durable_write "$PRIV/restore-status.txt" 2>/dev/null
     say "RESTORATION INCOMPLETE. Nothing is lost: the backup stays on this PC. When the watch is connected, run:"
     say "  rbsb-watch-tiletest restore \"$OUT\""
     say "If that can't be done, the guide's 'Manual recovery' section lists what to put back by hand."
-    journal "restore: INCOMPLETE"
+    jr "restore: INCOMPLETE"; RESTORE_OK=0
   else
-    echo "COMPLETE $(date '+%Y-%m-%d %H:%M:%S')" | durable_write "$PRIV/restore-status.txt"; journal "restore: complete"
+    echo "COMPLETE $(date '+%Y-%m-%d %H:%M:%S')" | durable_write "$PRIV/restore-status.txt" 2>/dev/null
+    jr "restore: complete"; RESTORE_OK=1
   fi
 }
+RESTORE_OK=1
 on_exit() {  # exit codes: 0 done; 1 stopped by an error; 130 stopped by you; 3 restoration incomplete (wins)
   local rc=$?
   restore_all
-  any_marker && exit 3
+  { pending || [ "$RESTORE_OK" = 0 ]; } && exit 3
   exit "$rc"
 }
 if [ "$MODE" = restore ]; then
   trap '' INT TERM HUP
   say "rbsb-watch-tiletest $VERSION restore · $(date '+%Y-%m-%d %H:%M:%S %Z') · $OUT"
-  if ! any_marker; then say "Nothing to restore: every item was already restored and verified."; exit 0; fi
+  if ! pending; then say "Nothing to restore: every item was already restored and verified."; exit 0; fi
   restore_all
-  any_marker && exit 3
-  say "RESTORATION COMPLETE: everything verified as before the test."; exit 0
+  { pending || [ "$RESTORE_OK" = 0 ]; } && exit 3
+  say "RESTORATION COMPLETE: everything verified as before the test (or kept as it is, where you chose that)."; exit 0
 fi
 
 # ---------------------------------------------------------------- preflight (read-only)
@@ -452,53 +596,81 @@ say "  clock: watch $(sh_ date '+%Y-%m-%d %H:%M:%S %Z'), PC $(date '+%Y-%m-%d %H
 A exec-out screencap -p > "$PRIV/.probe.png" 2>/dev/null
 python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).size" "$PRIV/.probe.png" 2>/dev/null || die "A screen capture from the watch didn't work."
 rm -f "$PRIV/.probe.png"; say "  screen capture works"
-# the app's data, read-only: no folders left from an unfinished restore, nothing unsafe to back up, room to restore
-LEFT=$(sh_ run-as "$DEV" ls -a | grep -E "^($RB_STAGING|$RB_SETASIDE)\$")
+# the app's data, read-only: only the four backed-up folders (plus the system-managed caches) in the app's data
+# folder, no folders left from an unfinished restore, nothing unsafe to back up, room to restore on the watch and
+# room for the backup on this PC
+appsh "ls -a; echo RBSB_OK"; [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || die "The development app's data folder couldn't be read. Nothing was changed."
+LEFT=$(printf '%s\n' "$DEVOUT" | grep -E "^($RB_STAGING|$RB_SETASIDE)\$" | tr '\n' ' ')
 [ -z "$LEFT" ] || die "The watch still has folders from an unfinished restore ($LEFT). Run 'rbsb-watch-tiletest restore' on that test's results folder first."
+OTHER=$(printf '%s\n' "$DEVOUT" | grep -vxE '\.|\.\.|files|shared_prefs|databases|no_backup|cache|code_cache|RBSB_OK' | grep . | tr '\n' ' ')
+[ -z "$OTHER" ] || die "The development app's data folder holds something this script doesn't back up ($OTHER). Nothing was changed."
 WHY=$(listing . "$PRIV/check.listing") || die "The development app's data can't be backed up safely: $WHY. Nothing was changed."
 DATA_KB=$(pyh sizekb "$PRIV/check.listing"); FREE_KB=$(free_kb)
 NEED_KB=$(( 2 * DATA_KB + 5120 ))
 [ -n "$FREE_KB" ] && [ "$FREE_KB" -ge "$NEED_KB" ] || die "Not enough free space on the watch to restore safely (${FREE_KB:-unknown} KB free, $NEED_KB KB needed). Nothing was changed."
-say "  the development app's data: $(grep -c '^f|' "$PRIV/check.listing") files, $DATA_KB KB, safe to back up; ${FREE_KB} KB free on the watch"
+PC_FREE=$(df -Pk "$PRIV" 2>/dev/null | awk 'NR==2 {print $4}'); PC_NEED=$(( 3 * DATA_KB + 51200 ))
+[ -n "$PC_FREE" ] && [ "$PC_FREE" -ge "$PC_NEED" ] || die "Not enough free space on this PC for the backup and results (${PC_FREE:-unknown} KB free in $PRIV, $PC_NEED KB needed). Nothing was changed."
+say "  the development app's data: $(grep -c '^f|' "$PRIV/check.listing") files, $DATA_KB KB, safe to back up (backed up: $RB_SCOPE; not: cache, code_cache); ${FREE_KB} KB free on the watch, ${PC_FREE} KB on this PC"
 rm -f "$PRIV/check.listing"
 echo "$W" > "$PRIV/serial"
 if [ "$MODE" = check ]; then say "PREFLIGHT OK. Nothing was changed on the watch."; exit 0; fi
 [ "$MODE" = run ] || usage
 
 # ---------------------------------------------------------------- backup, validated before anything changes
+# Before the backup the development app is stopped (its running state changes; its data and your settings don't).
+# Every record below is checked as it is written and read back before the first change; any failure stops the
+# script with nothing changed.
 trap on_exit EXIT
 trap 'echo; say "Stopped by you (or the terminal closed)."; exit 130' INT TERM HUP
 say "== Backup (kept in $PRIV, never in the results ZIP)"
+journal "run: $VERSION started" || die "This PC's results folder can't be written to ($PRIV). Nothing was changed."
 { echo "ID_SERIALNO='${SERIALNO//\'/}'"; echo "ID_MODEL='${MODEL//\'/}'"; echo "ID_FP='${FP//\'/}'"; echo "ID_VERCODE='$VERCODE'"
-  echo "ID_APKSHA='$(sha256sum < "$APP_APK" | cut -d' ' -f1)'"; } | durable_write "$PRIV/identity"
-{ echo "STAY='$(sh_ settings get global stay_on_while_plugged_in)'"; echo "TIMEOUT='$(sh_ settings get system screen_off_timeout)'"; echo "FONT='$(sh_ settings get system font_scale)'"; } | durable_write "$PRIV/originals"
-say "  screen settings: $(tr '\n' ' ' < "$PRIV/originals")"
+  echo "ID_APKSHA='$(sha256sum < "$APP_APK" | cut -d' ' -f1)'"; } | durable_write "$PRIV/identity" || die "The record of the watch couldn't be written on this PC. Nothing was changed."
+# the original settings: each read twice, the command's success checked, and the value plausible
+for KEYDEF in "global stay_on_while_plugged_in STAY" "system screen_off_timeout TIMEOUT" "system font_scale FONT"; do
+  read -r NS KEY VAR <<< "$KEYDEF"
+  read_setting "$NS" "$KEY" || die "The original $KEY couldn't be read reliably from the watch (got '${SETVAL}'). Nothing was changed."
+  V1=$SETVAL; read_setting "$NS" "$KEY" && [ "$SETVAL" = "$V1" ] || die "The original $KEY read differently twice ('$V1', '$SETVAL'). Nothing was changed."
+  printf -v "$VAR" '%s' "$V1"
+done
+{ echo "STAY='$STAY'"; echo "TIMEOUT='$TIMEOUT'"; echo "FONT='$FONT'"; } | durable_write "$PRIV/originals" || die "The original screen settings couldn't be recorded on this PC. Nothing was changed."
+say "  screen settings: stay awake $STAY, screen timeout $TIMEOUT, font size $FONT"
 OK=0
 for TRY in 1 2 3; do
-  quiesce || { say "  the development app kept restarting (attempt $TRY)"; continue; }
+  quiesce || { say "  $QUIESCE_WHY (attempt $TRY)"; continue; }
   WHY=$(listing . "$PRIV/b.listing") || { say "  reading the app's data failed (attempt $TRY): $WHY"; continue; }
   # exec-out (needed for binary data) doesn't parse quotes like "adb shell", so it gets plain words only:
   # the app's top-level folders, as just listed
   TOPS=$(grep -E '^d\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|-\|-\|[a-z_]+$' "$PRIV/b.listing" | cut -d'|' -f8 | tr '\n' ' ')
   [ -n "$TOPS" ] || { say "  the development app has no data to back up (attempt $TRY)"; continue; }
   # shellcheck disable=SC2086
-  AT exec-out run-as "$DEV" tar -cf - $TOPS > "$PRIV/b.tar" 2>>"$PRIV/restore.log"
+  AT exec-out run-as "$DEV" tar -cf - $TOPS > "$PRIV/b.tar" 2>>"$PRIV/restore.log"; RC=$?
+  [ "$RC" = 0 ] || { say "  copying the app's data from the watch failed (adb status $RC, attempt $TRY)"; continue; }
   WHY=$(pyh tarcheck "$PRIV/b.tar" "$PRIV/b.listing" 2>&1) || { say "  the backup didn't match the watch (attempt $TRY): $WHY"; continue; }
   OK=1; break
 done
 [ "$OK" = 1 ] || die "No complete, verified backup of the development app's data could be made. Nothing was changed on the watch."
-durable_write "$PRIV/devapp-backup.tar" < "$PRIV/b.tar"
-durable_write "$PRIV/backup.listing" < "$PRIV/b.listing"
-sha256sum < "$PRIV/devapp-backup.tar" | cut -d' ' -f1 | durable_write "$PRIV/backup.sha256"
+durable_write "$PRIV/devapp-backup.tar" < "$PRIV/b.tar" || die "The backup couldn't be stored on this PC (is its disk full?). Nothing was changed on the watch."
+durable_write "$PRIV/backup.listing" < "$PRIV/b.listing" || die "The backup's listing couldn't be stored on this PC. Nothing was changed on the watch."
+sha256sum < "$PRIV/b.tar" | cut -d' ' -f1 | durable_write "$PRIV/backup.sha256" || die "The backup's checksum couldn't be stored on this PC. Nothing was changed on the watch."
+# everything stored is read back and checked before anything changes
+[ "$(cat "$PRIV/backup.sha256")" = "$(sha256sum < "$PRIV/b.tar" | cut -d' ' -f1)" ] || die "The stored checksum doesn't read back correctly. Nothing was changed on the watch."
+WHY=$(backup_valid) || die "The stored backup doesn't read back correctly ($WHY). Nothing was changed on the watch."
+( # shellcheck disable=SC1091
+  . "$PRIV/identity" && [ "$ID_SERIALNO" = "$SERIALNO" ] && [ -n "$ID_VERCODE" ] && [ -n "$ID_APKSHA" ] && . "$PRIV/originals" &&
+  valid_setting stay_on_while_plugged_in "$STAY" && valid_setting screen_off_timeout "$TIMEOUT" && valid_setting font_scale "$FONT" ) ||
+  die "The stored records don't read back correctly. Nothing was changed on the watch."
 rm -f "$PRIV/b.tar" "$PRIV/b.listing"
-journal "backup: verified, $(grep -c '^f|' "$PRIV/backup.listing") files, sha256 $(cat "$PRIV/backup.sha256")"
-say "  the development app's data: $(grep -c '^f|' "$PRIV/backup.listing") files and $(grep -c '^d|' "$PRIV/backup.listing") folders backed up and checked against the watch"
+journal "backup: verified and stored, $(grep -c '^f|' "$PRIV/backup.listing") files, sha256 $(cat "$PRIV/backup.sha256")" || die "This PC's journal couldn't be written. Nothing was changed on the watch."
+say "  the development app's data: $(grep -c '^f|' "$PRIV/backup.listing") files and $(grep -c '^d|' "$PRIV/backup.listing") folders backed up, stored and checked against the watch"
 
 # ---------------------------------------------------------------- changes, each marked on disk first
 # The data marker is set before the session: the app itself writes files during it (a Tile request, for
 # example), and the watch should end exactly as it began.
-mark data-changed; journal "marker: data-changed"
-mark settings-changed; journal "marker: settings-changed"
+mark recovery-pending "test started" || die "The recovery record couldn't be written on this PC. Nothing was changed on the watch."
+mark data-changed || die "The data record couldn't be written on this PC."
+mark settings-changed || die "The settings record couldn't be written on this PC."
+journal "markers: recovery-pending, data-changed, settings-changed" || die "This PC's journal couldn't be written."
 A shell svc power stayon true > /dev/null 2>&1
 A shell settings put system screen_off_timeout 1800000 > /dev/null 2>&1
 A shell settings put system font_scale 1.0 > /dev/null 2>&1
@@ -534,12 +706,13 @@ ensure_tile() {
   tile_on_screen && return 0
   if [ -z "$IDX" ]; then
     # marked first: if the answer is lost, the Tile may still have been added
-    mark tile-added "add requested"; journal "marker: tile-added (add requested)"
+    mark tile-added "add requested" || die "The Tile record couldn't be written on this PC, so the Tile wasn't added."
+    journal "marker: tile-added (add requested)" || die "This PC's journal couldn't be written, so the Tile wasn't added."
     local R; R=$(A shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component "$SVC" 2>&1 | tr -d '\r')
     echo "add-tile answer: $R" >> "$PRIV/tile-add.txt"
     IDX=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
     if [ -n "$IDX" ]; then
-      mark tile-added "added at index $IDX"; say "  added the development Tile (it will be removed at the end)"
+      mark tile-added "added at index $IDX" || say "  (the Tile's index couldn't be recorded; its marker stays as 'add requested')"; say "  added the development Tile (it will be removed at the end)"
       local _t; for _t in 1 2 3 4; do sleep 5; tile_on_screen && return 0; done
     fi
   fi

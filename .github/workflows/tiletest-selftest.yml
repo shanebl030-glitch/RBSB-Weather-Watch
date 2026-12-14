@@ -3,6 +3,8 @@
 #   1. a short complete run: at least one PASS; the screen settings restored; the development app's
 #      data identical to before; the results ZIP holds only the allowed files;
 #   2. a run stopped with Ctrl+C (SIGINT) while a repeat is being timed: everything restored again;
+#   (1.0.2) a later "restore" is told to replace (RBSB_RESTORE_CHOICE=r), as after a crash; completed runs
+#   must leave no recovery-pending record.
 #   3. (1.0.1) the connection cut right after the first folder swap of the restore: exit 3, the replaced
 #      folder kept on the watch; a corrupted copy of the backup refused by "restore" with nothing changed;
 #      "restore" then finishing on the real watch file system: data, permissions, owner and SELinux label
@@ -125,7 +127,7 @@ jobs:
           RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run1 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run1.txt 2>&1; E1=$?; echo "exit $E1"
           cat run1.txt; echo "-- journal"; cat run1/private/journal.log
           [ "$E1" = 0 ] && echo "SELFTEST PASS: exit 0" || { echo "SELFTEST FAIL: exit $E1"; RC=1; }
-          grep -q '^COMPLETE' run1/private/restore-status.txt && echo "SELFTEST PASS: restoration complete" || { echo "SELFTEST FAIL: restoration status"; RC=1; }
+          grep -q '^COMPLETE' run1/private/restore-status.txt && [ ! -e run1/private/recovery-pending ] && echo "SELFTEST PASS: restoration complete, nothing pending" || { echo "SELFTEST FAIL: restoration status"; RC=1; }
           meta after1.meta; diff before.meta after1.meta && echo "SELFTEST PASS: metadata identical (permissions, owner, label), no folders left" || { echo "SELFTEST FAIL: metadata"; RC=1; }
           grep -q ',PASS,' run1/results/repeats.csv && echo "SELFTEST PASS: at least one PASS" || { echo "SELFTEST FAIL: no PASS"; RC=1; }
           settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings"; RC=1; }
@@ -186,11 +188,11 @@ jobs:
           meta mid.meta; snap mid.tar
           cp -a run3 run3-bad
           python3 -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read()); b[1000]^=1; open(p,'wb').write(b)" run3-bad/private/devapp-backup.tar
-          RBSB_TILE_CONFIRMED=1 bash installer/linux/rbsb-watch-tiletest restore run3-bad < /dev/null > run3bad.txt 2>&1; EB=$?; echo "exit $EB"; cat run3bad.txt
+          RBSB_RESTORE_CHOICE=r RBSB_TILE_CONFIRMED=1 bash installer/linux/rbsb-watch-tiletest restore run3-bad < /dev/null > run3bad.txt 2>&1; EB=$?; echo "exit $EB"; cat run3bad.txt
           meta midb.meta; snap midb.tar
           [ "$EB" = 3 ] && grep -q "fails its checksum" run3bad.txt && diff mid.meta midb.meta && same mid.tar midb.tar && echo "SELFTEST PASS: a corrupted backup is refused, nothing changed" || { echo "SELFTEST FAIL: corrupted backup"; RC=1; }
-          RBSB_TILE_CONFIRMED=1 bash installer/linux/rbsb-watch-tiletest restore run3 < /dev/null > run3r.txt 2>&1; ER=$?; echo "exit $ER"; cat run3r.txt; echo "-- journal"; cat run3/private/journal.log
-          [ "$ER" = 0 ] && grep -q "RESTORATION COMPLETE" run3r.txt && echo "SELFTEST PASS: restore finished, exit 0" || { echo "SELFTEST FAIL: restore exit $ER"; RC=1; }
+          RBSB_RESTORE_CHOICE=r RBSB_TILE_CONFIRMED=1 bash installer/linux/rbsb-watch-tiletest restore run3 < /dev/null > run3r.txt 2>&1; ER=$?; echo "exit $ER"; cat run3r.txt; echo "-- journal"; cat run3/private/journal.log
+          [ "$ER" = 0 ] && grep -q "RESTORATION COMPLETE" run3r.txt && [ ! -e run3/private/recovery-pending ] && echo "SELFTEST PASS: restore finished, exit 0" || { echo "SELFTEST FAIL: restore exit $ER"; RC=1; }
           settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings after restore"; RC=1; }
           snap after3.tar; same before.tar after3.tar && echo "SELFTEST PASS: app data identical after the cut and restore" || { echo "SELFTEST FAIL: app data after restore"; RC=1; }
           meta after3.meta; diff before.meta after3.meta && echo "SELFTEST PASS: metadata identical, no folders left" || { echo "SELFTEST FAIL: metadata after restore"; RC=1; }
