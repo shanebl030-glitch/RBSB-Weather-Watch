@@ -794,4 +794,29 @@ Nothing installed on the watch or run there.
 
 Nothing installed on the watch or run there.
 
+## 14 Dec 2026, 19:50–20:01 · Script 1.0.2 approved (A53)
+
+**Shane (19:50):** "check James response".
+- **James (7690155811), review of 1.0.1:** records and markers unchecked, `unmark` hiding failures, tar and listing status ignored, `pidof` on a lost connection read as stopped, originals not validated, backup scope unclear, a later Tile removal able to wake the app after verification. Installation on hold.
+- **Claude (7690259269):** all confirmed with line references, plus two more (journal unchecked, no PC space check). Proposed F1–F9.
+
+**Shane (20:01):** "James has replied".
+- **James (7690279147):** recommends F1–F9, with refinements:
+  - `pidof`'s "none" status told apart from failure;
+  - force-stop status checked;
+  - the settings commands' success checked;
+  - an overall recovery-pending record, never success from absent markers;
+  - the backup validated before any Tile removal;
+  - no silent overwrite of later user data;
+  - real disk-full tests;
+  - the scope and the force-stop explained.
+- **Owner approval relayed (7690409642):** F1–F9 and that review; utility, CI, tests, docs and kit only.
+
+**Done:** `rbsb-watch-tiletest` 1.0.2 (G2 report §7.3.5).
+- **Tests:** 82/82 simulated, including real disk-full runs before and after the first change on a tmpfs.
+- **Negative control:** 1.0.1 fails 28 of them.
+- **Fixed on the way:** a completion check that still relied on absent markers (caught by the new fsync-after-unlink test), and a latent tar argument bug in the simulated adb.
+
+Nothing installed on the watch or run there.
+
 Created By Shane BlackbuRn

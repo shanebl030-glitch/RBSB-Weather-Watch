@@ -49,6 +49,14 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **`rbsb-watch-tiletest` 1.0.2: every record and command checked** (A53: utility, CI, tests and docs only; not installed or run):
+  - **Records:** every durable record, marker and journal line is checked, and everything stored is read back before the first change. An overall `recovery-pending` record stays until every item succeeds in one pass, so missing markers never count as success; `unmark` is verified.
+  - **Commands:** tar and listing statuses are checked; the tar needs its end-of-archive blocks; the listing fails on any part-way error; `pidof` and force-stop status are told apart from failures.
+  - **Settings:** originals are read twice, checked and plausible.
+  - **Scope:** the backup covers exactly `files`, `shared_prefs`, `databases` and `no_backup`, and the preflight enforces it. PC free space is checked.
+  - **The Tile:** a Tile removal is always followed by a data check, with the backup validated first.
+  - **A later `restore`** asks replace or keep before changing data or settings that differ.
+  - **Tests:** 82 simulated-adb tests, including real disk-full runs on a tmpfs; CI fails on a skipped test.
 - **`rbsb-watch-tiletest` 1.0.1: fail-closed backup and restoration** (A52: script, CI, tests and docs only; not installed or run):
   - **Backup validated before any change:**
     - the app stopped;

@@ -1,6 +1,6 @@
 # G2 results: 1.0.0-rc1 release hardening and the G1 investigations
 
-Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4; A53: script 1.0.2, every record and command checked, §7.3.5) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
 
 **Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
 - **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
@@ -535,6 +535,51 @@ Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: 
 - **Data is verified at the moment of restoration;** the app may write normally afterwards.
 - **The Tile's removal can't be verified by any command;** it is user-confirmed or left as a pending manual step.
 - **Still to be seen on your watch:** Samsung's behaviour for `run-as`, toybox, file labels and Tile commands. Wear OS 6 on the emulator behaved as above.
+
+#### 7.3.5 Script 1.0.2: every record and command checked (A53)
+
+**Why:** James's review of the delivered 1.0.1 (7690155811). I confirmed each point against the code:
+- the durable records and markers were not checked as they were written. A full disk or failed fsync could let changes go ahead without recovery records, and a truncated stored backup would have got a checksum of itself;
+- `unmark` hid an `rm` failure;
+- the tar and listing exit statuses were ignored;
+- the listing printed its end marker even after a part-way failure;
+- `quiesce` read an empty `pidof` answer from a lost connection as "stopped";
+- the original settings weren't validated (an empty read would have been restored as "delete");
+- a pending Tile removal in a later `restore` could wake the app after the data were verified.
+
+**Approved:** F1–F9 plus James's refinements (7690279147), relayed in 7690409642.
+
+| Item | 1.0.2 | Tests (simulated adb unless stated) |
+|---|---|---|
+| F1 Records checked | Every `durable_write`, `mark` and `journal` call is checked. A failure before the first change stops the script with nothing changed. A marker failure blocks its change, and the Tile isn't added without its marker. Everything stored is read back before the first change. PC free space is checked | Injected write failure at each record (journal, identity, originals, backup tar, listing, checksum, recovery-pending, data, settings and Tile markers). **Real disk full on a 64 MB tmpfs, before and after the first change; recovery once space was freed** |
+| F2 Completion and `unmark` | `unmark` succeeds only if the file is gone and the folder fsync succeeded. An overall `recovery-pending` record is written before the first change and removed only after every item succeeded in one pass. **Missing markers alone never count as success:** `recovery-pending` alone triggers a full re-verification | A folder fsync failing after an unlink → exit 3; `restore` then re-verifies everything with no item markers left → exit 0 |
+| F3 Tar | adb status must be 0; the end-of-archive blocks must be present; the content must match the listing | Non-zero status with a complete-looking tar; a tar missing its end-of-archive blocks: both refused |
+| F4 Listing | The end marker is printed only if no `find`/`stat`/`sha256sum` failed; the adb status is checked | A plausible listing with one file failing part-way: refused |
+| F5 Stopping the app | Force-stop needs both its adb and command status. `pidof`'s "none found" status (1) is told apart from a failure; a transport failure is "couldn't confirm", never "stopped" | `pidof` transport failure; force-stop failure: both refused, nothing changed |
+| F6 Original settings | Each is read twice, with the command's status checked and the value plausible; "null" (not set) is a legitimate original, restored by deleting. At restore, settings already matching aren't rewritten, and any that do differ are read back after writing | Unreadable, implausible and inconsistent reads: refused. Settings commands failing at restore → exit 3, then fixed |
+| F7 Scope | Exactly `files`, `shared_prefs`, `databases` and `no_backup`; **not a whole-app backup** (`cache` and `code_cache` excluded; no device-protected or external storage). The app's source keeps its own data in `files/` only. The preflight refuses anything else in the data folder. The guide states that stopping the app before the backup changes its running state | An extra `app_webview` folder: refused |
+| F8 Tile removal | The backup is checked before any action on the watch, the Tile removal included. Before every removal, the data marker is set again; after it, a 10 s settle, the app stopped, and the data checked. **A later `restore` never replaces data or settings that differ without asking** (replace r / keep k; no answer → nothing replaced, exit 3) | Removal wakes the app in a later `restore`: replace → identical; keep → kept and recorded; no answer → nothing replaced, exit 3. A bad backup → refused before any removal |
+| F9 Tests | 82 simulated-adb tests (32 new), including the real disk-full pair. CI fails if any is skipped | **Negative control: the 1.0.1 script fails 28 of the 82,** including both real disk-full tests. Some injected-fault tests fail on 1.0.1 partly because it has no fault hook; the disk-full and behavioural cases are the direct comparison |
+
+**Also found and fixed:**
+- **The completion check:** completion briefly relied on "no markers left", the exact gap James named. The fsync-after-unlink test caught it, and completion now needs every item to have succeeded in the pass.
+- **A latent bug in the simulated adb:** it passed a stray `-` to tar, which exited 2 but produced a usable archive. 1.0.1 had silently accepted that; the new status check exposed it.
+
+**Limits (unchanged, plus):**
+- the device-side exit status of `adb exec-out` isn't reliably passed back, so the tar status check covers transport and timeouts; truncation is covered by the end-of-archive and listing checks;
+- an `rm` failure as root couldn't be simulated in my workspace; the fsync-after-unlink case covers `unmark` failing.
+
+**Results at `ca89200`:**
+- **Simulated adb:** TILETEST **82/82**, both real disk-full tests included (Linux installer CI 49237046833, as a non-root runner via `sudo` tmpfs; no skips). Build and test 49237046831: success.
+- **Emulator self-test 49237046855: FAILED, on a finding.** All three runs stopped at the preflight: "The development app's data folder holds something this script doesn't back up (`app_dxmaker_cache`)". The refusal itself behaved as designed (fail-closed): settings and data identical, nothing changed.
+- **What it is:**
+  - **Where it comes from:** the delivered test APK contains the AndroidX test runner's `specifyDexMakerCacheProperty`, which sets `dexmaker.dexcache` to `getDir("dxmaker_cache")` in the **target** app's data folder. Android names that folder `app_dxmaker_cache`. It is created by our own test tooling on every instrumentation run; it isn't the app's data. This project uses no Mockito or dexmaker, so it stays empty.
+  - **What it breaks:** as approved, F7 refuses to run on any watch where the test package has run. On a fresh watch, the first repeat creates the folder after the backup, so the restore would leave it behind.
+- **Proposed fix (needs approval; it changes F7's approved scope):** add `app_dxmaker_cache` as a fifth folder in the backup scope, restored and verified like the others.
+  - **If it didn't exist before:** the swap sets the test's copy aside and deletes it after verification.
+  - **If it did:** it is restored exactly.
+  - **Also:** the preflight accepts it, and the guide names it.
+- **Kit:** no 1.0.2 kit is issued until this is decided.
 
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 
