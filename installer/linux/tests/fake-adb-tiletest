@@ -10,6 +10,8 @@
 #   fail-extract                 copying the backup to the watch fails
 #   fail-settings                "settings put/delete" have no effect
 #   tar-drop                     the backup tar from the watch leaves out shared_prefs (an incomplete backup)
+# exec-out gets plain words only (as on a real watch, where it doesn't parse quotes); a quoted command there
+# is logged as a violation.
 #   slow-backup / slow-swap      the backup tar / each swap takes 3 s / 2 s (to interrupt them)
 #   space-kb (N)                 the free space "df" reports
 #   app-keeps-running            the development app's process never stops
@@ -32,9 +34,6 @@ asapp() {  # $1 the command, run in the app's data folder
   case "$c" in
     "df -k .") printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-48 30000000 1000 %s 1%% /data/user/0\n' "$(cat "$FT/space-kb" 2>/dev/null || echo 2000000)"; return 0 ;;
     *"tar -xf -"*) [ -f "$FT/fail-extract" ] && { cat > /dev/null; echo "tar: write error" >&2; return 1; } ;;
-    "tar -cf - "*)
-      [ -f "$FT/slow-backup" ] && sleep 3
-      [ -f "$FT/tar-drop" ] && { (cd "$FT/appdata" && tar -cf - files); return 0; } ;;
     *"mkdir -p rbsb_restore_old"*)
       [ -f "$FT/slow-swap" ] && sleep 2
       [ -f "$FT/evict-staging" ] && { rm -rf "$FT/appdata/rbsb_restore_staging"; rm -f "$FT/evict-staging"; } ;;
@@ -56,7 +55,12 @@ case "$1" in
     shift
     case "$*" in
       "screencap -p") python3 -c "from PIL import Image; import sys; Image.new('RGB',(432,432),(0,0,0)).save(sys.stdout.buffer,'PNG')" ;;
-      "run-as $DEV sh -c "*) shift 4; asapp "$*"; exit $? ;;
+      "run-as $DEV sh -c "*) echo "exec-out can't take a quoted command" >> "$FT/violations"; exit 1 ;;
+      "run-as $DEV tar -cf - "*)
+        shift 4
+        [ -f "$FT/slow-backup" ] && sleep 3
+        [ -f "$FT/tar-drop" ] && { (cd "$FT/appdata" && tar -cf - files); exit 0; }
+        (cd "$FT/appdata" && tar -cf - "$@"); exit $? ;;
     esac; exit 0 ;;
   logcat) exit 0 ;;
   shell) shift ;;

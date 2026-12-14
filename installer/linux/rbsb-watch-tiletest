@@ -472,7 +472,12 @@ OK=0
 for TRY in 1 2 3; do
   quiesce || { say "  the development app kept restarting (attempt $TRY)"; continue; }
   WHY=$(listing . "$PRIV/b.listing") || { say "  reading the app's data failed (attempt $TRY): $WHY"; continue; }
-  AT exec-out run-as "$DEV" sh -c "'tar -cf - \$(for d in files shared_prefs databases no_backup; do [ -e \$d ] && echo \$d; done)'" > "$PRIV/b.tar" 2>>"$PRIV/restore.log"
+  # exec-out (needed for binary data) doesn't parse quotes like "adb shell", so it gets plain words only:
+  # the app's top-level folders, as just listed
+  TOPS=$(grep -E '^d\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|-\|-\|[a-z_]+$' "$PRIV/b.listing" | cut -d'|' -f8 | tr '\n' ' ')
+  [ -n "$TOPS" ] || { say "  the development app has no data to back up (attempt $TRY)"; continue; }
+  # shellcheck disable=SC2086
+  AT exec-out run-as "$DEV" tar -cf - $TOPS > "$PRIV/b.tar" 2>>"$PRIV/restore.log"
   WHY=$(pyh tarcheck "$PRIV/b.tar" "$PRIV/b.listing" 2>&1) || { say "  the backup didn't match the watch (attempt $TRY): $WHY"; continue; }
   OK=1; break
 done
