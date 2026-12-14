@@ -25,7 +25,7 @@ setup() {
 snap() { (cd "$FT/appdata" && find . -mindepth 1 | sort | while read -r p; do if [ -d "$p" ]; then echo "d $(stat -c %a "$p") $p"; else echo "f $(stat -c %a "$p") $(sha256sum < "$p" | cut -c1-16) $p"; fi; done); }
 same_as_orig() { [ "$(snap)" = "$(cat "$T/orig")" ]; }
 settings_orig() { [ "$(cat "$FT/settings.stay_on_while_plugged_in")" = 0 ] && [ "$(cat "$FT/settings.screen_off_timeout")" = 15000 ] && [ ! -f "$FT/settings.font_scale" ]; }
-nomarkers() { ! ls "$RBSB_OUT/private" 2>/dev/null | grep -qE '^(data-changed|settings-changed|tile-added)$'; }
+nomarkers() { local m; for m in data-changed settings-changed tile-added; do [ -e "$RBSB_OUT/private/$m" ] && return 1; done; return 0; }
 noviolations() { [ ! -s "$FT/violations" ]; }
 run() { bash "$TT" "$@" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc"; }
 rc() { cat "$T/rc"; }
