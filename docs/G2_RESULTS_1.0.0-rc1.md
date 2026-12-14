@@ -1,6 +1,6 @@
 # G2 results: 1.0.0-rc1 release hardening and the G1 investigations
 
-Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
 
 **Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
 - **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
@@ -450,6 +450,8 @@ App source unchanged since `a496ce2`. The later commits are test workflows and d
 
 #### 7.3.1 The prepared package (A51: preparation only)
 
+**Superseded in part:** the backup and restore rows below describe 1.0.0. James's review found they weren't fail-closed; 1.0.1 replaces them (§7.3.4).
+
 Shane approved preparing the package only ("Yeah mate. I approve", relayed in issue #5, comment 7678212757). The package includes James's safeguards (comment 7678173846). Nothing has been installed on the watch or run there.
 
 | James's safeguard | How the kit meets it |
@@ -480,6 +482,59 @@ Shane approved preparing the package only ("Yeah mate. I approve", relayed in is
 | 49150291985 | Run 1 (complete, short): every check passed. Run 2 (Ctrl+C): the script stopped before timing, because the Tile it had removed at the end of run 1 couldn't be put back on screen. Fixed by retrying the Tile for 20 s, and by always restoring the app's data once it is backed up |
 | 49154264460 | Ctrl+C sent while a repeat was being timed: exit 130, "Stopped by you", settings restored, and the script's own check found every data file identical to its backup. The self-test's own comparison failed on `files/profileInstalled`, which AndroidX writes when the app first starts. It was written between the self-test's snapshot and the script's backup, so the self-test snapshot was in the wrong place, not the script. The snapshot is now taken after the Tile has started the app |
 | [49155473185](https://github.com/shanebl030-glitch/RBSB-Weather-Watch/actions/runs/49155473185) | **SELFTEST RESULT PASS.** Run 1: short repeats PASS; settings restored; app data identical (3 files); the ZIP holds only the allowed files. Run 2: Ctrl+C sent while a repeat was being timed; exit 130; "Stopped by you"; settings restored; app data identical (4 files) |
+
+#### 7.3.4 Script 1.0.1: fail-closed backup and restoration (A52)
+
+**Why:** James's review of the delivered kit (issue #5, 7687528366) found that 1.0.0's restoration:
+- suppressed adb failures;
+- marked itself restored before checking the settings and Tile;
+- deleted the Tile marker whatever happened;
+- exited 0 from `restore` regardless.
+
+I confirmed all four and found two more:
+- a second Ctrl+C abandoned restoration half-way;
+- the backup was never validated, and the restore deleted before checking anything.
+
+Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: the script, CI, tests, documentation and kit only.
+
+| Item | What 1.0.1 does | Evidence |
+|---|---|---|
+| R1 Backup validated before any change | App stopped; listing on the watch (folders, files, size, SHA-256, permissions, owner, SELinux label); the tar compared with it (types, safe relative names, no links or special files); stored with its checksum; 3 attempts, then a stop with nothing changed | Simulated: incomplete tar refused; links, unsafe names, running app refused. Emulator: 3/4 files backed up and checked |
+| R2 Preconditions and identity | Connected; same serial number (the watch is found by it, since wireless addresses change), model, system build, app version, and in `restore` the installed APK's checksum | Simulated: other watch (by discovery and when named), other app build, offline: all refused, nothing changed |
+| R3 Staged, journalled swap (James: a sibling staging folder, not `cache`) | Space checked; the backup re-checked; extracted to `rbsb_restore_staging` beside the app's folders and verified there; then each folder swapped by renames, with the current one moved to `rbsb_restore_old` (never deleted or overwritten) until the result is verified; every step journalled; safe to repeat | Simulated: cut after the first swap, staging lost, extraction failing, too little space; then `restore` completes. **Emulator: connection cut mid-swap → exit 3, replaced folder kept; `restore` → identical; repeated → nothing to do** |
+| R4 Per-item durable markers | `data-changed`, `settings-changed` and `tile-added`, each fsync'd before its change, removed only once verified. Settings read back against their originals. The Tile is never "verified absent" (no command can tell): removal requested, then user-confirmed or a manual step pending; a failed broadcast doesn't block a confirmed absence | Simulated: the simulated adb logs any change made before its marker (none); settings that don't stick → exit 3, then fixed; Tile pending → exit 3, then confirmed |
+| R5 Restoration can't be interrupted | Signals ignored while restoring; order Tile, settings, then data (removing a Tile can wake the app) | Simulated: Ctrl+C twice during restoration; Ctrl+C mid-timing. Emulator: Ctrl+C mid-timing |
+| R6 Exit codes | 0 done; 1 error; 130 stopped; **3 incomplete** (wins); `restore` 0 only when all verified | Every path tested |
+| R7 Errors recorded | Every adb call while backing up or restoring is time-limited (60 s) and logged to `private/restore.log` (never in the ZIP) | |
+| R8 Kit APKs verified in CI | Rebuilt bytes equal the delivered files (the debug and test builds are reproducible: the same two hashes in every CI run since `ac67454`); apksigner verifies both; one signer each, the test certificate, the same signer; package, version and instrumentation target | CI 49221315084: **KIT APK VERIFY OK** |
+
+**Found during development and fixed:**
+1. **`adb exec-out` doesn't parse quotes.** The first backup command was a quoted shell command, which arrived as garbage on the emulator. The backup is now a plain-word `run-as … tar` call, and the simulated adb rejects quoted exec-out commands.
+2. **Found by the emulator self-test:**
+   - **What went wrong:** after Ctrl+C during a timed repeat, restoration ran inside the repeat's function, and the repeat's local variable `OLD` (empty) shadowed the set-aside folder name. The swap tried `mv files /files`; Android refused it, so the swap failed closed.
+   - **Fix:** the folder names are now read-only, with names nothing else uses, and the swap stops if its folder can't be made.
+   - **Why the simulated tests had missed it:** they run as root in my workspace, so the same command succeeded there and moved simulated data out of the test folder, to five folders at my workspace's root (simulated data only).
+   - **Regression test:** the simulated adb now refuses any absolute path, and a new test (Ctrl+C mid-timing) fails on the old script and passes on the fixed one.
+3. **Restoration order.** Removing the Tile after the data were verified let the app create an empty `shared_prefs` afterwards (the emulator's independent metadata check caught it). The Tile now goes first.
+4. **Test harness:** background jobs in a script start with Ctrl+C ignored, so the first Ctrl+C tests weren't exercising anything. The tests now start runs with Ctrl+C at its default, and a mutation check confirmed the "Ctrl+C twice" test fails without the protection.
+
+**Results at `c00d703`:**
+- **Simulated adb:** TILETEST 50/50 (CI Linux installer 49225840454; PERF 40/40; SCENARIOS 25/25).
+- **Emulator self-test (Wear OS 6, 432 px), run 49225840503: PASS.**
+  - **Run 1:** exit 0; restoration complete; data and independent metadata (permissions, owner, label) identical; no folders left; ZIP allowlist.
+  - **Run 2:** Ctrl+C mid-timing; exit 130; the same checks.
+  - **Run 3:**
+    - the connection was cut after the first swap: exit 3, with the replaced folder kept;
+    - `restore` refused a corrupted backup and changed nothing;
+    - `restore` then completed: identical, settings back, no folders left;
+    - `restore` repeated: nothing to do.
+
+**Limits, stated plainly:**
+- **What restoration can't survive:** no script survives SIGKILL, a power cut or a PC crash in the middle of a step. The fsync'd markers and the journal let `restore` carry on afterwards; the guide's "Manual recovery" section covers the rest.
+- **Not verified:** file times (tar restores them, but they aren't compared).
+- **Data is verified at the moment of restoration;** the app may write normally afterwards.
+- **The Tile's removal can't be verified by any command;** it is user-confirmed or left as a pending manual step.
+- **Still to be seen on your watch:** Samsung's behaviour for `run-as`, toybox, file labels and Tile commands. Wear OS 6 on the emulator behaved as above.
 
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 

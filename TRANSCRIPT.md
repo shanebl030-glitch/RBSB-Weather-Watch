@@ -754,4 +754,44 @@ Nothing built or started; Shane decides.
 
 Nothing installed on the watch or run there.
 
+## 14 Dec 2026, 17:27–17:34 · Kit review; script 1.0.1 approved (A52)
+
+**Shane (17:27):** "Please check James comments on GitHub".
+- **James (7687528366):** kit checksums and CRCs pass; the posted guide checksum differs; he asked for a portable sidecar; restoration isn't fail-closed (4 points). Installation on hold.
+- **Claude (7687620160):**
+  - the guide checksum was a stale value I had posted (the delivered file is right);
+  - a portable sidecar line given;
+  - all 4 points confirmed, plus 2 more;
+  - proposed R1–R8.
+- **The APK certificates:** I tried to install a Python APK library to read them; an automatic safety check blocked that, so I didn't.
+
+**Shane (17:34):** "Please check James response and I approve".
+- **James (7687638166):** recommends R1–R8 with refinements:
+  - a sibling staging folder, not `cache`;
+  - journalled swaps that keep the originals;
+  - the app stopped during backup and restore;
+  - folder structure and metadata checked;
+  - unsafe paths and links rejected;
+  - free space checked;
+  - recovery bound to the watch's identity;
+  - markers durable before changes;
+  - SIGKILL and power-loss limits documented;
+  - Tile states distinguished;
+  - apksigner checking the exact delivered APKs;
+  - more tests.
+- **Owner approval relayed (7687680197):** utility v1.0.1, R1–R8 plus those safeguards. Script, CI, tests, docs and kit only; no installation, G2 closure, G3/G4, signing, tags, merges or publication.
+
+**Done:** `rbsb-watch-tiletest` 1.0.1 (G2 report §7.3.4).
+- **Simulated-adb tests:** 50/50.
+- **Emulator self-test PASS (49225840503):** a complete run; Ctrl+C mid-timing; a connection cut mid-swap; a corrupted backup refused; restore completing; repeated restore.
+- **CI kit APK verification:** OK (49221315084).
+- **Found and fixed on the way:**
+  - exec-out quoting;
+  - a variable-shadowing bug that only the emulator showed (it failed closed);
+  - the restoration order;
+  - two test-harness flaws.
+- **One of those harness flaws (tests run as root) left five folders of simulated test data at my workspace's root.** The removal was blocked by a safety check and left for Shane. They are not on his PC or watch.
+
+Nothing installed on the watch or run there.
+
 Created By Shane BlackbuRn

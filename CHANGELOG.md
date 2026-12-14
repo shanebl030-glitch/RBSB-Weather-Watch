@@ -49,6 +49,27 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **`rbsb-watch-tiletest` 1.0.1: fail-closed backup and restoration** (A52: script, CI, tests and docs only; not installed or run):
+  - **Backup validated before any change:**
+    - the app stopped;
+    - every folder and file listed on the watch (size, SHA-256, permissions, owner, SELinux label);
+    - the backup compared with that listing (types, safe relative names only, no links);
+    - stored with its checksum;
+    - refused if it doesn't match.
+  - **Bound to the watch:** recovery acts only on the same watch (found by serial number, since the wireless address changes), system build and development app.
+  - **Staged and journalled restore:**
+    - checked on the watch first, beside the app's data;
+    - swapped in by renames;
+    - the replaced folders kept until the result is verified;
+    - safe to repeat after a break.
+  - **Each item marked on disk before it changes** and unmarked only once verified; settings are read back.
+  - **The Tile:** the script never claims it is verified gone; it is removal requested, then user-confirmed or a pending manual step.
+  - **Restoration can't be interrupted;** order: Tile, settings, then data.
+  - **Exit 3 if incomplete;** adb calls are time-limited and logged.
+  - **The preflight now also checks:** unsafe app data; leftovers from an unfinished restore; free space.
+  - **CI verifies the delivered kit APKs (R8):** exact bytes, apksigner, one shared test-certificate signer, package and instrumentation target.
+  - **Tests:** 50 simulated-adb tests with failure injection. The emulator self-test adds a cut mid-swap, a corrupted backup and repeated restores.
+  - **Guide:** exit codes and manual recovery.
 - **Physical Tile warning-expiry test kit** (A50: preparation only; not installed or run):
   - **`installer/linux/rbsb-watch-tiletest` 1.0.0:**
     - a read-only preflight: one SM-R95x watch; the installed development app and test package byte-for-byte the delivered APKs; on the charger with at least 30 % battery; the device clock against the PC; screen capture works;
