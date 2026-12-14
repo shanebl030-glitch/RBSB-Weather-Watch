@@ -242,7 +242,9 @@ asapp() {
   local o; o=$(AT shell run-as "$DEV" sh -c "'$1'" 2>&1 | tr -d '\r'); printf '%s\n' "$o" >> "$PRIV/restore.log"
   [ "$(printf '%s\n' "$o" | tail -1)" = RBSB_OK ]
 }
-STG=rbsb_restore_staging; OLD=rbsb_restore_old     # beside the app's folders; never part of its data
+# Beside the app's folders, never part of its data. Read-only, with names no other part of the script uses:
+# restoration can run inside any function (Ctrl+C during a repeat), so a local variable must never shadow them.
+readonly RB_STAGING=rbsb_restore_staging RB_SETASIDE=rbsb_restore_old
 LIST_CMD='for d in files shared_prefs databases no_backup; do [ -e $d ] || continue; find $d -type d -exec stat -c "d|%a|%u|%g|%C|-|%n" {} + ; find $d -type f -exec stat -c "f|%a|%u|%g|%C|%s|%n" {} + ; find $d -type f -exec sha256sum {} + ; find $d ! -type f ! -type d | sed "s/^/x|/" ; done; echo RBSB_LIST_END'
 listing() {  # $1 "." or the staging folder, $2 the listing to write. 0 = done; otherwise the reason is printed
   AT shell run-as "$DEV" sh -c "'cd $1 && $LIST_CMD'" > "$2.raw" 2>>"$PRIV/restore.log"
@@ -284,6 +286,7 @@ identity_matches() {  # the same watch, system build and development app as when
 STATUS_DATA=""; STATUS_SET=""; STATUS_TILE=""
 restore_data() {
   journal "data: restore started"
+  [ "$RB_STAGING" = rbsb_restore_staging ] && [ "$RB_SETASIDE" = rbsb_restore_old ] || { STATUS_DATA="NOT RESTORED: internal error (folder names)"; return 1; }
   if [ ! -s "$PRIV/devapp-backup.tar" ] || [ "$(sha256sum < "$PRIV/devapp-backup.tar" | cut -d' ' -f1)" != "$(cat "$PRIV/backup.sha256" 2>/dev/null)" ]; then
     STATUS_DATA="NOT RESTORED: the backup on this PC fails its checksum; nothing on the watch was changed"; journal "data: backup checksum failed"; return 1; fi
   local why; why=$(pyh tarcheck "$PRIV/devapp-backup.tar" "$PRIV/backup.listing" 2>&1) || {
@@ -299,11 +302,11 @@ restore_data() {
     [ -n "$avail" ] && [ "$avail" -ge "$need" ] || { STATUS_DATA="NOT RESTORED: not enough free space on the watch (${avail:-unknown} KB free, $need KB needed); nothing was changed"; journal "data: space $avail < $need"; return 1; }
     # 1. a fresh copy of the backup in the staging folder, checked on the watch before anything is replaced
     journal "data: staging"
-    asapp "rm -rf $STG && mkdir $STG && echo RBSB_OK" || { STATUS_DATA="NOT RESTORED: the staging folder couldn't be prepared"; return 1; }
-    local o; o=$(AT shell run-as "$DEV" sh -c "'cd $STG && tar -xf - && echo RBSB_OK'" < "$PRIV/devapp-backup.tar" 2>&1 | tr -d '\r'); printf '%s\n' "$o" >> "$PRIV/restore.log"
+    asapp "rm -rf $RB_STAGING && mkdir $RB_STAGING && echo RBSB_OK" || { STATUS_DATA="NOT RESTORED: the staging folder couldn't be prepared"; return 1; }
+    local o; o=$(AT shell run-as "$DEV" sh -c "'cd $RB_STAGING && tar -xf - && echo RBSB_OK'" < "$PRIV/devapp-backup.tar" 2>&1 | tr -d '\r'); printf '%s\n' "$o" >> "$PRIV/restore.log"
     [ "$(printf '%s\n' "$o" | tail -1)" = RBSB_OK ] || { STATUS_DATA="NOT RESTORED: copying the backup to the watch failed; the app's data wasn't touched"; journal "data: extract failed"; return 1; }
-    local c; while IFS= read -r c; do asapp "$c" || { STATUS_DATA="NOT RESTORED: setting permissions in the staging folder failed; the app's data wasn't touched"; return 1; }; done < <(pyh chmods "$PRIV/backup.listing" "$STG")
-    why=$(listing "$STG" "$PRIV/staged.listing") && cmp -s "$PRIV/staged.listing" "$PRIV/backup.listing" || {
+    local c; while IFS= read -r c; do asapp "$c" || { STATUS_DATA="NOT RESTORED: setting permissions in the staging folder failed; the app's data wasn't touched"; return 1; }; done < <(pyh chmods "$PRIV/backup.listing" "$RB_STAGING")
+    why=$(listing "$RB_STAGING" "$PRIV/staged.listing") && cmp -s "$PRIV/staged.listing" "$PRIV/backup.listing" || {
       pyh diff "$PRIV/backup.listing" "$PRIV/staged.listing" >> "$PRIV/restore.log" 2>&1
       STATUS_DATA="NOT RESTORED: the staged copy on the watch doesn't match the backup${why:+ ($why)}; the app's data wasn't touched"; journal "data: staged copy differs"; return 1; }
     journal "data: staged copy verified"
@@ -313,18 +316,18 @@ restore_data() {
     for d in files shared_prefs databases no_backup; do
       inb=0; grep -q "|$d\$" "$PRIV/backup.listing" && inb=1
       journal "data: swap $d started (in backup: $inb)"
-      asapp "mkdir -p $OLD && if [ $inb = 1 ] && [ ! -e $STG/$d ]; then echo staged copy missing; exit 1; fi; if [ -e $d ]; then n=0; t=$OLD/$d; while [ -e \$t ]; do n=\$((n+1)); t=$OLD/$d.\$n; done; mv $d \$t || exit 1; fi; if [ $inb = 1 ]; then mv $STG/$d $d || exit 1; fi; echo RBSB_OK" || {
-        STATUS_DATA="NOT RESTORED: the swap stopped at '$d' (the earlier data is kept on the watch in $OLD, and the backup on this PC)"; journal "data: swap $d FAILED"; return 1; }
+      asapp "mkdir -p $RB_SETASIDE || exit 1; if [ $inb = 1 ] && [ ! -e $RB_STAGING/$d ]; then echo staged copy missing; exit 1; fi; if [ -e $d ]; then n=0; t=$RB_SETASIDE/$d; while [ -e \$t ]; do n=\$((n+1)); t=$RB_SETASIDE/$d.\$n; done; mv $d \$t || exit 1; fi; if [ $inb = 1 ]; then mv $RB_STAGING/$d $d || exit 1; fi; echo RBSB_OK" || {
+        STATUS_DATA="NOT RESTORED: the swap stopped at '$d' (the earlier data is kept on the watch in $RB_SETASIDE, and the backup on this PC)"; journal "data: swap $d FAILED"; return 1; }
       journal "data: swap $d done"
     done
   fi
   # 3. the result verified against the backup: folders, files, sizes, contents, permissions, owner, SELinux label
   why=$(listing . "$PRIV/live.listing") && cmp -s "$PRIV/live.listing" "$PRIV/backup.listing" || {
     pyh diff "$PRIV/backup.listing" "$PRIV/live.listing" >> "$PRIV/restore.log" 2>&1
-    STATUS_DATA="NOT VERIFIED: the app's data doesn't match the backup after the swap${why:+ ($why)}; the earlier data is kept in $OLD"; journal "data: verify FAILED"; return 1; }
+    STATUS_DATA="NOT VERIFIED: the app's data doesn't match the backup after the swap${why:+ ($why)}; the earlier data is kept in $RB_SETASIDE"; journal "data: verify FAILED"; return 1; }
   journal "data: verified identical to the backup"
   # 4. only now are the set-aside folders removed
-  asapp "rm -rf $OLD $STG && echo RBSB_OK" || { STATUS_DATA="RESTORED AND VERIFIED, but the temporary folders on the watch couldn't be removed; run restore again"; journal "data: cleanup failed"; return 1; }
+  asapp "rm -rf $RB_SETASIDE $RB_STAGING && echo RBSB_OK" || { STATUS_DATA="RESTORED AND VERIFIED, but the temporary folders on the watch couldn't be removed; run restore again"; journal "data: cleanup failed"; return 1; }
   unmark data-changed; journal "data: done"
   STATUS_DATA="restored and verified (every folder and file identical to the backup, including permissions, owner and SELinux label)"
 }
@@ -372,13 +375,15 @@ restore_all() {
   elif ! identity_matches; then
     say "  nothing was changed on this watch"; journal "restore: identity mismatch"
   else
-    [ -f "$PRIV/data-changed" ] && restore_data
-    [ -f "$PRIV/settings-changed" ] && restore_settings
+    # The Tile first (removing it can wake the app), then the settings, and the app's data last, right
+    # after the app is stopped, so nothing done here touches the data once it is verified.
     [ -f "$PRIV/tile-added" ] && restore_tile
+    [ -f "$PRIV/settings-changed" ] && restore_settings
+    [ -f "$PRIV/data-changed" ] && restore_data
   fi
-  [ -n "$STATUS_DATA" ] && say "  the development app's data: $STATUS_DATA"
-  [ -n "$STATUS_SET" ] && say "  screen settings: $STATUS_SET"
   [ -n "$STATUS_TILE" ] && say "  the development Tile this script added: $STATUS_TILE"
+  [ -n "$STATUS_SET" ] && say "  screen settings: $STATUS_SET"
+  [ -n "$STATUS_DATA" ] && say "  the development app's data: $STATUS_DATA"
   say "  your production app was not touched."
   if any_marker; then
     { echo "INCOMPLETE $(date '+%Y-%m-%d %H:%M:%S')"; for m in $MARKERS; do [ -f "$PRIV/$m" ] && echo "still to restore: $m"; done; } | durable_write "$PRIV/restore-status.txt"
@@ -448,7 +453,7 @@ A exec-out screencap -p > "$PRIV/.probe.png" 2>/dev/null
 python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).size" "$PRIV/.probe.png" 2>/dev/null || die "A screen capture from the watch didn't work."
 rm -f "$PRIV/.probe.png"; say "  screen capture works"
 # the app's data, read-only: no folders left from an unfinished restore, nothing unsafe to back up, room to restore
-LEFT=$(sh_ run-as "$DEV" ls -a | grep -E "^($STG|$OLD)\$")
+LEFT=$(sh_ run-as "$DEV" ls -a | grep -E "^($RB_STAGING|$RB_SETASIDE)\$")
 [ -z "$LEFT" ] || die "The watch still has folders from an unfinished restore ($LEFT). Run 'rbsb-watch-tiletest restore' on that test's results folder first."
 WHY=$(listing . "$PRIV/check.listing") || die "The development app's data can't be backed up safely: $WHY. Nothing was changed."
 DATA_KB=$(pyh sizekb "$PRIV/check.listing"); FREE_KB=$(free_kb)

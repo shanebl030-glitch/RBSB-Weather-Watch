@@ -91,6 +91,11 @@ ok "restore after a complete restoration: nothing to do, exit 0" "[ $(rc) = 0 ] 
 setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"; waitfor "== The test"; kill -INT "$BG"; bgdone
 ok "Ctrl+C during the session: exit 130 with a complete restore" "[ $(rc) = 130 ] && same_as_orig && settings_orig && nomarkers"
 
+setup; touch "$FT/dirty-on-stayon" "$FT/tile-visible"; RBSB_LONG=0 RBSB_SHORT=1 RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"
+for _i in $(seq 1 150); do [ -f "$RBSB_OUT/results/captures/short-1-0-warning-showing.png" ] && break; sleep 0.2; done
+sleep 1; kill -INT "$BG"; bgdone
+ok "Ctrl+C while a repeat is being timed (restoration inside the repeat): exit 130, everything restored" "[ -f '$RBSB_OUT/results/captures/short-1-0-warning-showing.png' ] && [ $(rc) = 130 ] && same_as_orig && settings_orig && nomarkers && noviolations && ! ls -a '$FT/appdata' | grep -q rbsb_restore"
+
 # ------------------------------------------------------------------ the Tile
 setup; touch "$FT/dirty-on-stayon"; run run "$T/apks"
 ok "Tile add requested but not confirmed gone: exit 3, marker kept, data and settings still verified" "[ $(rc) = 3 ] && grep -q 'MANUAL STEP PENDING' '$T/out' && [ -f '$RBSB_OUT/private/tile-added' ] && same_as_orig && settings_orig && grep -q 'RESTORATION INCOMPLETE' '$T/out'"
@@ -99,7 +104,7 @@ ok "a failed removal broadcast doesn't block it once confirmed gone: exit 0" "[ 
 
 # ------------------------------------------------------------------ lost connection mid-swap, then restore
 setup; touch "$FT/dirty-on-stayon"; echo 1 > "$FT/offline-after-swaps"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
-ok "connection lost after the first swap: exit 3, markers kept" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/data-changed' ] && [ -f '$RBSB_OUT/private/settings-changed' ]"
+ok "connection lost after the first swap: exit 3, data marker kept (settings, restored before the data, verified)" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/data-changed' ] && [ ! -f '$RBSB_OUT/private/settings-changed' ] && settings_orig && noviolations"
 ok "  the replaced folder is kept on the watch, never deleted" "[ -d '$FT/appdata/rbsb_restore_old/files' ] && grep -q 'swap files done' '$RBSB_OUT/private/journal.log' && ! grep -q 'swap shared_prefs done' '$RBSB_OUT/private/journal.log'"
 run restore "$RBSB_OUT"
 ok "  restore while still disconnected: exit 3, nothing changed" "[ $(rc) = 3 ] && grep -q \"isn't connected\" '$T/out'"
@@ -143,7 +148,7 @@ rm -f "$FT/fail-settings"; run restore "$RBSB_OUT"
 ok "  fixed, restore: settings verified, exit 0" "[ $(rc) = 0 ] && settings_orig && nomarkers"
 setup; touch "$FT/dirty-on-stayon" "$FT/slow-swap"; RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"; waitfor "Restoring the watch"; sleep 0.5
 kill -INT "$BG"; sleep 0.5; kill -INT "$BG"; bgdone
-ok "Ctrl+C twice during restoration: ignored, the restore completes" "grep -c 'Stopped by you' '$T/out' | grep -qx 0 && [ $(rc) = 1 ] && same_as_orig && settings_orig && nomarkers && grep -q 'restore: complete' '$RBSB_OUT/private/journal.log'"
+ok "Ctrl+C twice during restoration: ignored, the restore completes" "noviolations && grep -c 'Stopped by you' '$T/out' | grep -qx 0 && [ $(rc) = 1 ] && same_as_orig && settings_orig && nomarkers && grep -q 'restore: complete' '$RBSB_OUT/private/journal.log'"
 
 echo; echo "TILETEST TESTS: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

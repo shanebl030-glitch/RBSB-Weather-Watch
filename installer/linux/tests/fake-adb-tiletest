@@ -18,6 +18,9 @@
 #   tile-add-ok                  add-tile answers with an index (else result=0, no index)
 #   tile-remove-fails            remove-tile answers result=0
 #   dirty-on-stayon              the "app" writes a file when the session starts (test data to restore)
+#   tile-visible                 captures show the Tile with the amber test warning, the test weather is
+#                                "prepared" and the Tile "asked for" it, and the watch clock sits 5 minutes
+#                                into an hour: a repeat really starts and is timed (to stop it mid-timing)
 # Order checks: a change made before its marker is on disk is logged in $FT/violations.
 # Every call is logged in $FT/calls.   Created By Shane BlackbuRn
 echo "$*" >> "$FT/calls"
@@ -29,8 +32,18 @@ if [ -f "$FT/offline" ]; then
   [ "$1" = devices ] && { printf 'List of devices attached\n192.168.1.50:5555\toffline\n'; exit 0; }
   echo "error: device offline" >&2; exit 1
 fi
+fakenow() {  # with tile-visible: the real clock shifted to 5 minutes past an hour at the first call
+  local t; t=$(date +%s)
+  [ -f "$FT/tile-visible" ] || { echo "$t"; return; }
+  [ -f "$FT/clock-offset" ] || echo $(( t - t % 3600 + 300 - t )) > "$FT/clock-offset"
+  echo $(( t + $(cat "$FT/clock-offset") ))
+}
 asapp() {  # $1 the command, run in the app's data folder
   local c="$1"; c=${c#\'}; c=${c%\'}; c=${c//%C/$CTX}
+  # On a watch, the app can't touch anything outside its own folder. The script never sends an absolute
+  # path, so one here is a bug (an empty folder name, say): refused and logged, never run, so it can't
+  # escape this test's folder even when the tests run as root.
+  if printf '%s' "$c" | grep -qE '(^|[ =;&|])/[A-Za-z0-9_.]'; then echo "absolute path in a device command: $c" >> "$FT/violations"; echo "Permission denied" >&2; return 1; fi
   case "$c" in
     "df -k .") printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-48 30000000 1000 %s 1%% /data/user/0\n' "$(cat "$FT/space-kb" 2>/dev/null || echo 2000000)"; return 0 ;;
     *"tar -xf -"*) [ -f "$FT/fail-extract" ] && { cat > /dev/null; echo "tar: write error" >&2; return 1; } ;;
@@ -54,7 +67,10 @@ case "$1" in
   exec-out)
     shift
     case "$*" in
-      "screencap -p") python3 -c "from PIL import Image; import sys; Image.new('RGB',(432,432),(0,0,0)).save(sys.stdout.buffer,'PNG')" ;;
+      "screencap -p")
+        if [ -f "$FT/tile-visible" ]; then
+          python3 -c "from PIL import Image, ImageDraw; import sys; im=Image.new('RGB',(432,432),(0x1B,0x1F,0x27)); ImageDraw.Draw(im).rectangle([120,280,310,330], fill=(0xF3,0x9A,0x2B)); im.save(sys.stdout.buffer,'PNG')"
+        else python3 -c "from PIL import Image; import sys; Image.new('RGB',(432,432),(0,0,0)).save(sys.stdout.buffer,'PNG')"; fi ;;
       "run-as $DEV sh -c "*) echo "exec-out can't take a quoted command" >> "$FT/violations"; exit 1 ;;
       "run-as $DEV tar -cf - "*)
         shift 4
@@ -81,7 +97,10 @@ case "$c" in
   "dumpsys package $DEV") echo "    versionCode=1009901 minSdk=33 targetSdk=36"; echo "    versionName=1.0.0-rc1+debug"; [ -f "$FT/notdebuggable" ] || echo "    flags=[ DEBUGGABLE HAS_CODE ]" ;;
   "dumpsys package io.github.shanebl030glitch.rbsbweather") echo "    versionName=0.7.3" ;;
   "dumpsys battery") echo "  AC powered: $( [ "$(cat "$FT/plugged")" = 1 ] && echo true || echo false)"; echo "  USB powered: false"; echo "  Wireless powered: false"; echo "  level: $(cat "$FT/level")" ;;
-  "date +%s") date +%s ;;
+  "date +%s") fakenow ;;
+  *"am instrument"*"TileDeviceTest#prepare"*)
+    if [ -f "$FT/tile-visible" ]; then n=$(fakenow)
+      printf '%s.000 I RBSBTileSync: PREPARED linger at=%s000\n%s.500 I RBSBTile: TILE request\n' "$n" "$n" "$n" >> "$PRIV/tile-stream.log"; fi ;;
   date*) date "+%Y-%m-%d %H:%M:%S NZDT" ;;
   "pidof $DEV") [ -f "$FT/app-keeps-running" ] && echo 4321 ;;
   "run-as $DEV ls -a") ls -a "$FT/appdata" ;;
