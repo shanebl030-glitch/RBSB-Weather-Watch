@@ -1,53 +1,100 @@
 #!/usr/bin/env bash
-# A simulated adb for rbsb-watch-tiletest's tests. State in $FT: model, plugged (1/0), level, apk-dev and
-# apk-test (the local files "installed"), settings.* files, appdata/ (the development app's private data).
+# A simulated adb for rbsb-watch-tiletest's tests. State in $FT:
+#   model, plugged (1/0), level, serialno, apk-dev and apk-test (the local files "installed"), settings.* files,
+#   appdata/ = the development app's data folder: commands run "as the app" really run there (sh, find, stat,
+#   sha256sum, tar, mv), so staging, swaps and checks are exercised for real.
+# Failure injection (files in $FT):
+#   offline                      every call fails as a lost connection ("devices" shows the watch offline)
+#   offline-after-swaps (N)      the connection is lost right after the N-th folder swap
+#   evict-staging                the staging folder disappears just before the next swap (once)
+#   fail-extract                 copying the backup to the watch fails
+#   fail-settings                "settings put/delete" have no effect
+#   tar-drop                     the backup tar from the watch leaves out shared_prefs (an incomplete backup)
+#   slow-backup / slow-swap      the backup tar / each swap takes 3 s / 2 s (to interrupt them)
+#   space-kb (N)                 the free space "df" reports
+#   app-keeps-running            the development app's process never stops
+#   tile-add-ok                  add-tile answers with an index (else result=0, no index)
+#   tile-remove-fails            remove-tile answers result=0
+#   dirty-on-stayon              the "app" writes a file when the session starts (test data to restore)
+# Order checks: a change made before its marker is on disk is logged in $FT/violations.
 # Every call is logged in $FT/calls.   Created By Shane BlackbuRn
 echo "$*" >> "$FT/calls"
 [ "$1" = "-s" ] && shift 2
 DEV=io.github.shanebl030glitch.rbsbweather.dev
+CTX="u:object_r:app_data_file:s0:c512,c768"
+PRIV="${RBSB_OUT:-/nonexistent}/private"
+if [ -f "$FT/offline" ]; then
+  [ "$1" = devices ] && { printf 'List of devices attached\n192.168.1.50:5555\toffline\n'; exit 0; }
+  echo "error: device offline" >&2; exit 1
+fi
+asapp() {  # $1 the command, run in the app's data folder
+  local c="$1"; c=${c#\'}; c=${c%\'}; c=${c//%C/$CTX}
+  case "$c" in
+    "df -k .") printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/block/dm-48 30000000 1000 %s 1%% /data/user/0\n' "$(cat "$FT/space-kb" 2>/dev/null || echo 2000000)"; return 0 ;;
+    *"tar -xf -"*) [ -f "$FT/fail-extract" ] && { cat > /dev/null; echo "tar: write error" >&2; return 1; } ;;
+    "tar -cf - "*)
+      [ -f "$FT/slow-backup" ] && sleep 3
+      [ -f "$FT/tar-drop" ] && { (cd "$FT/appdata" && tar -cf - files); return 0; } ;;
+    *"mkdir -p rbsb_restore_old"*)
+      [ -f "$FT/slow-swap" ] && sleep 2
+      [ -f "$FT/evict-staging" ] && { rm -rf "$FT/appdata/rbsb_restore_staging"; rm -f "$FT/evict-staging"; } ;;
+  esac
+  (cd "$FT/appdata" && sh -c "$c"); local r=$?
+  case "$c" in *"mkdir -p rbsb_restore_old"*)
+    if [ -f "$FT/offline-after-swaps" ]; then
+      n=$(( $(cat "$FT/swaps" 2>/dev/null || echo 0) + 1 )); echo $n > "$FT/swaps"
+      [ "$n" -ge "$(cat "$FT/offline-after-swaps")" ] && touch "$FT/offline"
+    fi ;;
+  esac
+  return $r
+}
 case "$1" in
   devices) printf 'List of devices attached\n192.168.1.50:5555\tdevice\n'; exit 0 ;;
+  get-state) echo device; exit 0 ;;
   pull) case "$2" in *dev.test*) cp "$(cat "$FT/apk-test")" "$3" ;; *) cp "$(cat "$FT/apk-dev")" "$3" ;; esac; exit 0 ;;
   exec-out)
     shift
     case "$*" in
       "screencap -p") python3 -c "from PIL import Image; import sys; Image.new('RGB',(432,432),(0,0,0)).save(sys.stdout.buffer,'PNG')" ;;
-      "run-as $DEV tar -cf - "*) (cd "$FT/appdata" && tar -cf - . 2>/dev/null | python3 -c "
-import sys, tarfile, io
-src = tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()))
-out = io.BytesIO(); dst = tarfile.open(fileobj=out, mode='w')
-for m in src.getmembers():
-    if m.isfile():
-        m2 = tarfile.TarInfo(m.name[2:] if m.name.startswith('./') else m.name); m2.size = m.size
-        dst.addfile(m2, src.extractfile(m))
-dst.close(); sys.stdout.buffer.write(out.getvalue())") ;;
+      "run-as $DEV sh -c "*) shift 4; asapp "$*"; exit $? ;;
     esac; exit 0 ;;
   logcat) exit 0 ;;
   shell) shift ;;
   *) exit 0 ;;
 esac
+if [ "$1" = run-as ] && [ "$2" = "$DEV" ] && [ "$3" = sh ] && [ "$4" = -c ]; then shift 4; asapp "$*"; exit $?; fi
 c="$*"
 case "$c" in
   "getprop ro.build.characteristics") echo "nosdcard,watch" ;;
   "getprop ro.product.model") cat "$FT/model" ;;
+  "getprop ro.serialno") cat "$FT/serialno" 2>/dev/null || echo R95ABC123 ;;
   "getprop ro.build.version.release") echo 16 ;;
   "getprop ro.build.fingerprint") echo "samsung/fake/fake:16/X/1:user/release-keys" ;;
   "getprop persist.sys.timezone") echo "Pacific/Auckland" ;;
   "pm path $DEV") [ -s "$FT/apk-dev" ] && echo "package:/data/app/~~x/$DEV-1/base.apk" ;;
   "pm path $DEV.test") [ -s "$FT/apk-test" ] && echo "package:/data/app/~~y/$DEV.test-1/base.apk" ;;
   "pm path io.github.shanebl030glitch.rbsbweather") [ -f "$FT/prod" ] && echo "package:/data/app/~~z/prod/base.apk" ;;
-  "dumpsys package $DEV") echo "    versionName=1.0.0-rc1+debug"; [ -f "$FT/notdebuggable" ] || echo "    flags=[ DEBUGGABLE HAS_CODE ]" ;;
+  "dumpsys package $DEV") echo "    versionCode=1009901 minSdk=33 targetSdk=36"; echo "    versionName=1.0.0-rc1+debug"; [ -f "$FT/notdebuggable" ] || echo "    flags=[ DEBUGGABLE HAS_CODE ]" ;;
   "dumpsys package io.github.shanebl030glitch.rbsbweather") echo "    versionName=0.7.3" ;;
   "dumpsys battery") echo "  AC powered: $( [ "$(cat "$FT/plugged")" = 1 ] && echo true || echo false)"; echo "  USB powered: false"; echo "  Wireless powered: false"; echo "  level: $(cat "$FT/level")" ;;
   "date +%s") date +%s ;;
   date*) date "+%Y-%m-%d %H:%M:%S NZDT" ;;
+  "pidof $DEV") [ -f "$FT/app-keeps-running" ] && echo 4321 ;;
+  "run-as $DEV ls -a") ls -a "$FT/appdata" ;;
   "settings get global auto_time") echo 1 ;;
   "settings get "*) set -- $c; f="$FT/settings.$4"; [ -f "$f" ] && cat "$f" || echo null ;;
-  "settings put "*) set -- $c; echo "$5" > "$FT/settings.$4" ;;
-  "settings delete "*) set -- $c; rm -f "$FT/settings.$4" ;;
-  "svc power stayon true") echo 7 > "$FT/settings.stay_on_while_plugged_in" ;;
-  "run-as $DEV sh -c 'rm -rf "*) rm -rf "$FT/appdata"; mkdir -p "$FT/appdata" ;;
-  "run-as $DEV tar -xf -") (cd "$FT/appdata" && tar -xf -) ;;
+  "settings put "*) [ -f "$PRIV/settings-changed" ] || [ -f "$FT/restoring" ] || echo "settings put before its marker" >> "$FT/violations"
+                    [ -f "$FT/fail-settings" ] || { set -- $c; echo "$5" > "$FT/settings.$4"; } ;;
+  "settings delete "*) [ -f "$FT/fail-settings" ] || { set -- $c; rm -f "$FT/settings.$4"; } ;;
+  "svc power stayon true")
+    [ -f "$PRIV/settings-changed" ] || echo "stay-awake changed before its marker" >> "$FT/violations"
+    [ -f "$PRIV/data-changed" ] || echo "session started before the data marker" >> "$FT/violations"
+    echo 7 > "$FT/settings.stay_on_while_plugged_in"
+    [ -f "$FT/dirty-on-stayon" ] && { mkdir -p "$FT/appdata/files/tile-check"; echo "TEST DATA" > "$FT/appdata/files/tile-check/prepared.txt"; echo changed > "$FT/appdata/files/weather/snapshot.bin"; } ;;
+  *"operation add-tile"*)
+    grep -q . "$PRIV/tile-added" 2>/dev/null || echo "add-tile before its marker" >> "$FT/violations"
+    if [ -f "$FT/tile-add-ok" ]; then echo 'Broadcast completed: result=1, data="Index=[0]"'; else echo "Broadcast completed: result=0"; fi ;;
+  *"operation remove-tile"*) if [ -f "$FT/tile-remove-fails" ]; then echo "Broadcast completed: result=0"; else echo "Broadcast completed: result=1"; fi ;;
   *) : ;;
 esac
 exit 0

@@ -1,32 +1,48 @@
 #!/usr/bin/env bash
-# Tests for rbsb-watch-tiletest with a simulated adb (tests/fake-adb-tiletest): preflight refusals,
-# "check" changes nothing, "restore" puts back the screen settings and the development app's data
-# (verified file by file), and nothing is done to the production app.
+# Tests for rbsb-watch-tiletest with a simulated adb (tests/fake-adb-tiletest). Commands "as the app" run for
+# real in a local folder, so the backup checks, staging, swaps and verification are exercised, with failures
+# injected: lost connection (before and mid-swap), staging lost, extraction failing, a corrupted or truncated
+# backup, a different watch or app, too little space, settings that don't stick, a Tile removal that fails,
+# Ctrl+C during the backup and twice during restoration. Also the read-only preflight and its refusals.
 # The full run is tested on a Wear OS 6 emulator (.github/workflows/tiletest-selftest.yml).
 # Run: bash tests/tiletest-tests.sh       Created By Shane BlackbuRn
 HERE=$(cd "$(dirname "$0")" && pwd); TT="$HERE/../rbsb-watch-tiletest"
 export RBSB_ADB="$HERE/fake-adb-tiletest"
 PASS=0; FAIL=0
-ok() { if eval "$2"; then PASS=$((PASS + 1)); echo "PASS  $1"; else FAIL=$((FAIL + 1)); echo "FAIL  $1"; tail -5 "$T/out" 2>/dev/null; fi; }
+ok() { if eval "$2"; then PASS=$((PASS + 1)); echo "PASS  $1"; else FAIL=$((FAIL + 1)); echo "FAIL  $1"; tail -8 "$T/out" 2>/dev/null; fi; }
 setup() {
-  T=$(mktemp -d); export FT="$T/ft" RBSB_OUT="$T/res"; mkdir -p "$FT/appdata/files/weather" "$FT/appdata/shared_prefs" "$T/apks"
+  T=$(mktemp -d); export FT="$T/ft" RBSB_OUT="$T/res"; mkdir -p "$FT/appdata/files/weather" "$FT/appdata/shared_prefs" "$FT/appdata/no_backup" "$T/apks"
   echo "cached weather" > "$FT/appdata/files/weather/snapshot.bin"; echo "<map/>" > "$FT/appdata/shared_prefs/prefs.xml"
+  chmod 600 "$FT/appdata/shared_prefs/prefs.xml"; chmod 771 "$FT/appdata/files"
   printf 'devapk' > "$T/apks/rbsb-weather-watch_1.0.0-rc1_debug.apk"; printf 'testapk' > "$T/apks/rbsb-weather-watch_1.0.0-rc1_tiletest.apk"
   (cd "$T/apks" && sha256sum *.apk > SHA256SUMS)
   echo "$T/apks/rbsb-weather-watch_1.0.0-rc1_debug.apk" > "$FT/apk-dev"; echo "$T/apks/rbsb-weather-watch_1.0.0-rc1_tiletest.apk" > "$FT/apk-test"
   echo SM-R950 > "$FT/model"; echo 1 > "$FT/plugged"; echo 80 > "$FT/level"
   echo 0 > "$FT/settings.stay_on_while_plugged_in"; echo 15000 > "$FT/settings.screen_off_timeout"
+  snap > "$T/orig"
 }
+# the app's data folder as a listing: every folder and file with its permissions and content (leftovers included)
+snap() { (cd "$FT/appdata" && find . -mindepth 1 | sort | while read -r p; do if [ -d "$p" ]; then echo "d $(stat -c %a "$p") $p"; else echo "f $(stat -c %a "$p") $(sha256sum < "$p" | cut -c1-16) $p"; fi; done); }
+same_as_orig() { [ "$(snap)" = "$(cat "$T/orig")" ]; }
+settings_orig() { [ "$(cat "$FT/settings.stay_on_while_plugged_in")" = 0 ] && [ "$(cat "$FT/settings.screen_off_timeout")" = 15000 ] && [ ! -f "$FT/settings.font_scale" ]; }
+nomarkers() { ! ls "$RBSB_OUT/private" 2>/dev/null | grep -qE '^(data-changed|settings-changed|tile-added)$'; }
+noviolations() { [ ! -s "$FT/violations" ]; }
 run() { bash "$TT" "$@" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc"; }
 rc() { cat "$T/rc"; }
+# A background job in a script starts with Ctrl+C (SIGINT) ignored, and bash can't trap a signal ignored on
+# entry, so the run is started with SIGINT back at its default, as it is in a terminal.
+bgrun() { python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp("bash", ["bash"] + sys.argv[1:])' "$TT" "$@" < /dev/null > "$T/out" 2>&1 & BG=$!; }
+waitfor() { local _i; for _i in $(seq 1 150); do grep -q "$1" "$T/out" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
+bgdone() { wait "$BG"; echo $? > "$T/rc"; }
 
+# ------------------------------------------------------------------ preflight
 setup; run check "$T/apks"
 ok "check: preflight OK on a good setup" "[ $(rc) = 0 ] && grep -q 'PREFLIGHT OK. Nothing was changed' '$T/out'"
 ok "check: reports the installed APKs are exactly the delivered ones" "grep -q 'exactly the delivered rbsb-weather-watch_1.0.0-rc1_debug.apk' '$T/out' && grep -q 'exactly the delivered rbsb-weather-watch_1.0.0-rc1_tiletest.apk' '$T/out'"
-ok "check: no setting written, no app data touched, no instrumentation, no install" "! grep -qE 'settings put|svc power|run-as .* tar -xf|rm -rf|am instrument|(^| )(install|uninstall|install-multiple)( |$)' '$FT/calls'"
+ok "check: reports the app data is safe to back up and the free space" "grep -q 'files, .* KB, safe to back up; .* KB free on the watch' '$T/out'"
+ok "check: no setting written, no app data changed, no instrumentation, no install" "! grep -qE 'settings put|svc power|tar -xf|rm -rf|mv |mkdir|am instrument|(^| )(install|uninstall|install-multiple)( |$)' '$FT/calls' && same_as_orig"
 ok "check: the production package is only looked up, never addressed" "! grep -E 'io.github.shanebl030glitch.rbsbweather( |\$)' '$FT/calls' | grep -vE 'pm path|dumpsys package' | grep -q ."
 ok "check: records the clock and the watch" "grep -q 'clock: watch' '$T/out' && grep -q 'watch: SM-R950, Android 16' '$T/out'"
-
 setup; echo SM-R910 > "$FT/model"; run check "$T/apks"
 ok "refuses another watch model" "[ $(rc) = 1 ] && grep -q \"isn't a Galaxy Watch6 Classic\" '$T/out'"
 setup; echo SM-R910 > "$FT/model"; RBSB_ANY_MODEL=1 run check "$T/apks"
@@ -45,17 +61,89 @@ setup; echo 20 > "$FT/level"; run check "$T/apks"
 ok "refuses below 30 % battery" "[ $(rc) = 1 ] && grep -q 'Battery below 30' '$T/out'"
 setup; touch "$FT/prod"; run check "$T/apks"
 ok "notes an installed production app and says it isn't addressed" "[ $(rc) = 0 ] && grep -q 'production app: installed (versionName=0.7.3); this test never addresses it' '$T/out'"
+setup; ln -s weather/snapshot.bin "$FT/appdata/files/link"; run check "$T/apks"
+ok "refuses app data holding a symbolic link" "[ $(rc) = 1 ] && grep -q 'link or special file' '$T/out'"
+setup; echo x > "$FT/appdata/files/bad|name"; run check "$T/apks"
+ok "refuses a file name it can't handle safely" "[ $(rc) = 1 ] && grep -q \"can't handle safely\" '$T/out'"
+setup; mkdir "$FT/appdata/rbsb_restore_old"; run check "$T/apks"
+ok "refuses while folders from an unfinished restore are on the watch" "[ $(rc) = 1 ] && grep -q 'unfinished restore' '$T/out'"
+setup; echo 3000 > "$FT/space-kb"; run check "$T/apks"
+ok "refuses when the watch hasn't room to restore safely" "[ $(rc) = 1 ] && grep -q 'Not enough free space' '$T/out'"
 
-# restore: a run stopped hard leaves its saved state; "restore" puts everything back and verifies the data
-setup; R="$T/res"; mkdir -p "$R/private" "$R/results"
-(cd "$FT/appdata" && tar -cf "$R/private/devapp-backup.tar" files shared_prefs)
-printf "STAY='0'\nTIMEOUT='15000'\nFONT='null'\n" > "$R/private/originals"; touch "$R/private/data-changed"
-echo 7 > "$FT/settings.stay_on_while_plugged_in"; echo 1800000 > "$FT/settings.screen_off_timeout"; echo 1.0 > "$FT/settings.font_scale"
-rm -rf "$FT/appdata"; mkdir -p "$FT/appdata/files/tile-check"; echo "TEST DATA" > "$FT/appdata/files/tile-check/prepared.txt"
-run restore "$R"
-ok "restore: screen settings back (stay awake 0, timeout 15000, font setting removed)" "[ $(rc) = 0 ] && [ \$(cat '$FT/settings.stay_on_while_plugged_in') = 0 ] && [ \$(cat '$FT/settings.screen_off_timeout') = 15000 ] && [ ! -f '$FT/settings.font_scale' ]"
-ok "restore: the app's data is exactly the backup again (test data gone)" "[ \"\$(cat '$FT/appdata/files/weather/snapshot.bin')\" = 'cached weather' ] && [ ! -e '$FT/appdata/files/tile-check' ] && grep -q 'restored and verified' '$T/out'"
-ok "restore: says the production app was not touched" "grep -q 'production app was not touched' '$T/out'"
+# ------------------------------------------------------------------ backup refusals: nothing changed
+setup; touch "$FT/tar-drop"; run run "$T/apks"
+ok "an incomplete backup from the watch is refused, nothing changed" "[ $(rc) = 1 ] && grep -q 'No complete, verified backup' '$T/out' && grep -q 'backup didn.t match the watch' '$T/out' && nomarkers && settings_orig && same_as_orig"
+setup; touch "$FT/app-keeps-running"; run run "$T/apks"
+ok "an app that keeps running isn't backed up, nothing changed" "[ $(rc) = 1 ] && grep -q 'kept restarting' '$T/out' && nomarkers && settings_orig"
+setup; touch "$FT/slow-backup"; bgrun run "$T/apks"; waitfor "== Backup"; sleep 0.5; kill -INT "$BG"; bgdone
+ok "Ctrl+C during the backup: exit 130, no markers, nothing changed, nothing to restore" "[ $(rc) = 130 ] && grep -q 'Stopped by you' '$T/out' && nomarkers && settings_orig && same_as_orig && ! grep -q 'Restoring the watch' '$T/out'"
+
+# ------------------------------------------------------------------ complete restoration
+setup; touch "$FT/dirty-on-stayon" "$FT/tile-add-ok"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "stopped by an error: everything restored and verified, exit 1" "[ $(rc) = 1 ] && grep -q 'restored and verified (every folder and file' '$T/out' && same_as_orig && settings_orig && nomarkers"
+ok "markers were on disk before every change (data, settings, Tile)" "noviolations"
+ok "the swap was journalled folder by folder" "grep -q 'swap files done' '$RBSB_OUT/private/journal.log' && grep -q 'swap no_backup done' '$RBSB_OUT/private/journal.log' && grep -q 'restore: complete' '$RBSB_OUT/private/journal.log'"
+ok "no staging or set-aside folders left on the watch" "! ls -a '$FT/appdata' | grep -q rbsb_restore"
+ok "the Tile: removal requested and confirmed, reported as such (never 'verified')" "grep -q 'removal requested (the watch.s answer: result=1); absence confirmed by RBSB_TILE_CONFIRMED' '$T/out'"
+run restore "$RBSB_OUT"
+ok "restore after a complete restoration: nothing to do, exit 0" "[ $(rc) = 0 ] && grep -q 'Nothing to restore' '$T/out'"
+
+setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"; waitfor "== The test"; kill -INT "$BG"; bgdone
+ok "Ctrl+C during the session: exit 130 with a complete restore" "[ $(rc) = 130 ] && same_as_orig && settings_orig && nomarkers"
+
+# ------------------------------------------------------------------ the Tile
+setup; touch "$FT/dirty-on-stayon"; run run "$T/apks"
+ok "Tile add requested but not confirmed gone: exit 3, marker kept, data and settings still verified" "[ $(rc) = 3 ] && grep -q 'MANUAL STEP PENDING' '$T/out' && [ -f '$RBSB_OUT/private/tile-added' ] && same_as_orig && settings_orig && grep -q 'RESTORATION INCOMPLETE' '$T/out'"
+touch "$FT/tile-remove-fails"; RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
+ok "a failed removal broadcast doesn't block it once confirmed gone: exit 0" "[ $(rc) = 0 ] && grep -q 'result=0); absence confirmed' '$T/out' && nomarkers"
+
+# ------------------------------------------------------------------ lost connection mid-swap, then restore
+setup; touch "$FT/dirty-on-stayon"; echo 1 > "$FT/offline-after-swaps"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "connection lost after the first swap: exit 3, markers kept" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/data-changed' ] && [ -f '$RBSB_OUT/private/settings-changed' ]"
+ok "  the replaced folder is kept on the watch, never deleted" "[ -d '$FT/appdata/rbsb_restore_old/files' ] && grep -q 'swap files done' '$RBSB_OUT/private/journal.log' && ! grep -q 'swap shared_prefs done' '$RBSB_OUT/private/journal.log'"
+run restore "$RBSB_OUT"
+ok "  restore while still disconnected: exit 3, nothing changed" "[ $(rc) = 3 ] && grep -q \"isn't connected\" '$T/out'"
+rm -f "$FT/offline" "$FT/offline-after-swaps"; RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
+ok "  reconnected, restore: exit 0, data identical, settings back, no leftovers" "[ $(rc) = 0 ] && same_as_orig && settings_orig && nomarkers && grep -q 'RESTORATION COMPLETE' '$T/out'"
+run restore "$RBSB_OUT"
+ok "  restore repeated: nothing to do, exit 0" "[ $(rc) = 0 ] && grep -q 'Nothing to restore' '$T/out'"
+
+# ------------------------------------------------------------------ staging lost, extraction failing
+setup; touch "$FT/dirty-on-stayon" "$FT/evict-staging"; snap > "$T/expect-dirty"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "staging lost before the swap: exit 3, the app's live data not moved" "[ $(rc) = 3 ] && grep -q 'swap stopped at .files.' '$T/out' && [ -f '$FT/appdata/files/tile-check/prepared.txt' ]"
+RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
+ok "  restore re-stages from the PC backup: exit 0, identical" "[ $(rc) = 0 ] && same_as_orig && nomarkers"
+setup; touch "$FT/dirty-on-stayon" "$FT/fail-extract"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "copying the backup to the watch fails: exit 3, the app's data not touched" "[ $(rc) = 3 ] && grep -q 'copying the backup to the watch failed' '$T/out' && [ -f '$FT/appdata/files/tile-check/prepared.txt' ] && ! ls '$FT/appdata/rbsb_restore_old' >/dev/null 2>&1"
+
+# ------------------------------------------------------------------ the backup itself checked before use
+D="$T/res"; cp -a "$D" "$T/bad1"; cp -a "$D" "$T/bad2"
+python3 -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read()); b[700]^=1; open(p,'wb').write(b)" "$T/bad1/private/devapp-backup.tar"
+snap > "$T/before"; RBSB_OUT="$T/bad1" RBSB_TILE_CONFIRMED=1 run restore "$T/bad1"
+ok "a corrupted backup is refused: exit 3, nothing on the watch changed" "[ $(rc) = 3 ] && grep -q 'fails its checksum' '$T/out' && [ \"\$(snap)\" = \"\$(cat '$T/before')\" ]"
+head -c 1536 "$T/bad2/private/devapp-backup.tar" > "$T/t" && mv "$T/t" "$T/bad2/private/devapp-backup.tar" && sha256sum < "$T/bad2/private/devapp-backup.tar" | cut -d' ' -f1 > "$T/bad2/private/backup.sha256"
+RBSB_OUT="$T/bad2" RBSB_TILE_CONFIRMED=1 run restore "$T/bad2"
+ok "a truncated backup with a matching checksum is still refused (content check)" "[ $(rc) = 3 ] && grep -q 'the backup fails its check' '$T/out' && [ \"\$(snap)\" = \"\$(cat '$T/before')\" ]"
+echo 3000 > "$FT/space-kb"; rm -f "$FT/fail-extract"; RBSB_TILE_CONFIRMED=1 run restore "$D"
+ok "too little space at restore: exit 3, nothing changed" "[ $(rc) = 3 ] && grep -q 'not enough free space' '$T/out' && [ \"\$(snap)\" = \"\$(cat '$T/before')\" ]"
+rm -f "$FT/space-kb"
+echo OTHERWATCH > "$FT/serialno"; RBSB_TILE_CONFIRMED=1 run restore "$D"
+ok "another watch: not found by its serial number, exit 3, nothing changed" "[ $(rc) = 3 ] && grep -q \"isn't connected (serial number R95ABC123)\" '$T/out' && [ \"\$(snap)\" = \"\$(cat '$T/before')\" ]"
+RBSB_SERIAL=192.168.1.50:5555 RBSB_TILE_CONFIRMED=1 run restore "$D"
+ok "another watch named explicitly: identity refused, exit 3, nothing changed" "[ $(rc) = 3 ] && grep -q 'not the same watch' '$T/out' && [ \"\$(snap)\" = \"\$(cat '$T/before')\" ]"
+rm -f "$FT/serialno"; printf 'otherbuild' > "$T/ob.apk"; echo "$T/ob.apk" > "$FT/apk-dev"; RBSB_TILE_CONFIRMED=1 run restore "$D"
+ok "a different development app build installed: refused, exit 3, nothing changed" "[ $(rc) = 3 ] && grep -q \"isn't the one the backup was made with\" '$T/out' && [ \"\$(snap)\" = \"\$(cat '$T/before')\" ]"
+echo "$T/apks/rbsb-weather-watch_1.0.0-rc1_debug.apk" > "$FT/apk-dev"; RBSB_TILE_CONFIRMED=1 run restore "$D"
+ok "  the right watch and app again: restore completes, exit 0" "[ $(rc) = 0 ] && same_as_orig && settings_orig"
+
+# ------------------------------------------------------------------ settings, and Ctrl+C during restoration
+setup; touch "$FT/dirty-on-stayon" "$FT/fail-settings"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "settings that don't read back as before: exit 3, settings marker kept, data still verified" "[ $(rc) = 3 ] && grep -q 'screen settings: NOT VERIFIED' '$T/out' && [ -f '$RBSB_OUT/private/settings-changed' ] && same_as_orig"
+rm -f "$FT/fail-settings"; run restore "$RBSB_OUT"
+ok "  fixed, restore: settings verified, exit 0" "[ $(rc) = 0 ] && settings_orig && nomarkers"
+setup; touch "$FT/dirty-on-stayon" "$FT/slow-swap"; RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"; waitfor "Restoring the watch"; sleep 0.5
+kill -INT "$BG"; sleep 0.5; kill -INT "$BG"; bgdone
+ok "Ctrl+C twice during restoration: ignored, the restore completes" "grep -c 'Stopped by you' '$T/out' | grep -qx 0 && [ $(rc) = 1 ] && same_as_orig && settings_orig && nomarkers && grep -q 'restore: complete' '$RBSB_OUT/private/journal.log'"
 
 echo; echo "TILETEST TESTS: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

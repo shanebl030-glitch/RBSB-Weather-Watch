@@ -2,7 +2,12 @@
 # like the Watch6 Classic, before it goes anywhere near Shane's watch:
 #   1. a short complete run: at least one PASS; the screen settings restored; the development app's
 #      data identical to before; the results ZIP holds only the allowed files;
-#   2. a run stopped with Ctrl+C (SIGINT) while a repeat is being timed: everything restored again.
+#   2. a run stopped with Ctrl+C (SIGINT) while a repeat is being timed: everything restored again;
+#   3. (1.0.1) the connection cut right after the first folder swap of the restore: exit 3, the replaced
+#      folder kept on the watch; a corrupted copy of the backup refused by "restore" with nothing changed;
+#      "restore" then finishing on the real watch file system: data, permissions, owner and SELinux label
+#      identical, no folders left; "restore" repeated does nothing.
+# Every run must leave no restore folders on the watch, and exit 0 / 130 / 3 as expected.
 # Test code only. Created By Shane BlackbuRn
 name: Tile test kit self-test
 
@@ -110,10 +115,17 @@ jobs:
             S=$(adb shell settings get global stay_on_while_plugged_in | tr -d '\r'); O=$(adb shell settings get system screen_off_timeout | tr -d '\r'); F=$(adb shell settings get system font_scale | tr -d '\r')
             echo "  settings after: stay $S, timeout $O, font $F"; [ "$S" = 0 ] && [ "$O" = 15000 ] && [ "$F" = 1.1 ]
           }
-          RC=0; snap before.tar
+          # an independent look at the metadata (not the script's own check): every folder and file with
+          # permissions, owner, group, SELinux label and size, plus the folders beside the app's data
+          meta() { adb shell run-as $DEV sh -c "'for d in files shared_prefs databases no_backup; do [ -e \$d ] || continue; find \$d -type d -exec stat -c \"%n %a %u %g %C folder\" {} +; find \$d ! -type d -exec stat -c \"%n %a %u %g %C %s %F\" {} +; done; ls -a'" | tr -d '\r' | grep -v -E '^(\.|\.\.)$' | sort > "$1"; }
+          noleft() { ! adb shell run-as $DEV ls -a | tr -d '\r' | grep -q rbsb_restore; }
+          RC=0; snap before.tar; meta before.meta
           echo "== 1. a short complete run"
-          RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run1 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run1.txt 2>&1; echo "exit $?"
-          cat run1.txt
+          RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run1 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run1.txt 2>&1; E1=$?; echo "exit $E1"
+          cat run1.txt; echo "-- journal"; cat run1/private/journal.log
+          [ "$E1" = 0 ] && echo "SELFTEST PASS: exit 0" || { echo "SELFTEST FAIL: exit $E1"; RC=1; }
+          grep -q '^COMPLETE' run1/private/restore-status.txt && echo "SELFTEST PASS: restoration complete" || { echo "SELFTEST FAIL: restoration status"; RC=1; }
+          meta after1.meta; diff before.meta after1.meta && echo "SELFTEST PASS: metadata identical (permissions, owner, label), no folders left" || { echo "SELFTEST FAIL: metadata"; RC=1; }
           grep -q ',PASS,' run1/results/repeats.csv && echo "SELFTEST PASS: at least one PASS" || { echo "SELFTEST FAIL: no PASS"; RC=1; }
           settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings"; RC=1; }
           snap after1.tar; same before.tar after1.tar && echo "SELFTEST PASS: app data identical" || { echo "SELFTEST FAIL: app data"; RC=1; }
@@ -133,11 +145,10 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP; adb shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "${I:-0}" > /dev/null; sleep 30
           # the state this run starts from: taken after the Tile has started the app once (AndroidX writes
           # files/profileInstalled on an app's first start), exactly as the watch would be when Shane begins
-          snap before.tar
-          true
+          snap before.tar; meta before.meta
           python3 - <<'PY' || RC=1
           import os, signal, subprocess, sys, time, glob
-          env = dict(os.environ, RBSB_ANY_MODEL="1", RBSB_LONG="0", RBSB_SHORT="2", RBSB_MAX_MIN="30", RBSB_OUT=os.getcwd() + "/run2")
+          env = dict(os.environ, RBSB_TILE_CONFIRMED="1", RBSB_ANY_MODEL="1", RBSB_LONG="0", RBSB_SHORT="2", RBSB_MAX_MIN="30", RBSB_OUT=os.getcwd() + "/run2")
           p = subprocess.Popen(["bash", "installer/linux/rbsb-watch-tiletest", "run", "kit"], env=env, stdin=subprocess.DEVNULL,
                                stdout=open("run2.txt", "w"), stderr=subprocess.STDOUT,
                                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
@@ -153,4 +164,35 @@ jobs:
           settings_back && echo "SELFTEST PASS: settings restored after Ctrl+C" || { echo "SELFTEST FAIL: settings after Ctrl+C"; RC=1; }
           snap after2.tar; same before.tar after2.tar && echo "SELFTEST PASS: app data identical after Ctrl+C" || { echo "SELFTEST FAIL: app data after Ctrl+C"; RC=1; }
           grep -q "Stopped by you" run2.txt && echo "SELFTEST PASS: said it was stopped" || { echo "SELFTEST FAIL: no stop message"; RC=1; }
+          meta after2.meta; diff before.meta after2.meta && echo "SELFTEST PASS: metadata identical after Ctrl+C, no folders left" || { echo "SELFTEST FAIL: metadata after Ctrl+C"; RC=1; }
+
+          echo "== 3. the connection cut right after the first folder swap of the restore"
+          snap before.tar; meta before.meta
+          # adb through a wrapper that loses the connection once the first swap has been done on the watch
+          cat > adb-cut <<'SH'
+          #!/bin/bash
+          [ -f "$CUTDIR/cut" ] && { echo "error: device offline" >&2; exit 1; }
+          adb "$@"; r=$?
+          case "$*" in *"mkdir -p rbsb_restore_old"*) [ -f "$CUTDIR/armed" ] && touch "$CUTDIR/cut" ;; esac
+          exit $r
+          SH
+          chmod +x adb-cut; export CUTDIR=$PWD; touch armed; rm -f cut
+          RBSB_ADB=$PWD/adb-cut RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run3 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run3.txt 2>&1; E3=$?
+          echo "exit $E3"; cat run3.txt; echo "-- journal"; cat run3/private/journal.log
+          [ "$E3" = 3 ] && grep -q "RESTORATION INCOMPLETE" run3.txt && [ -f run3/private/data-changed ] && echo "SELFTEST PASS: cut mid-swap -> exit 3, marker kept" || { echo "SELFTEST FAIL: cut mid-swap"; RC=1; }
+          grep -q "swap files done" run3/private/journal.log && adb shell run-as $DEV ls rbsb_restore_old | tr -d '\r' | grep -qx files && echo "SELFTEST PASS: the replaced folder is kept on the watch" || { echo "SELFTEST FAIL: replaced folder"; RC=1; }
+          rm -f armed cut
+          meta mid.meta; snap mid.tar
+          cp -a run3 run3-bad
+          python3 -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read()); b[1000]^=1; open(p,'wb').write(b)" run3-bad/private/devapp-backup.tar
+          RBSB_TILE_CONFIRMED=1 bash installer/linux/rbsb-watch-tiletest restore run3-bad < /dev/null > run3bad.txt 2>&1; EB=$?; echo "exit $EB"; cat run3bad.txt
+          meta midb.meta; snap midb.tar
+          [ "$EB" = 3 ] && grep -q "fails its checksum" run3bad.txt && diff mid.meta midb.meta && same mid.tar midb.tar && echo "SELFTEST PASS: a corrupted backup is refused, nothing changed" || { echo "SELFTEST FAIL: corrupted backup"; RC=1; }
+          RBSB_TILE_CONFIRMED=1 bash installer/linux/rbsb-watch-tiletest restore run3 < /dev/null > run3r.txt 2>&1; ER=$?; echo "exit $ER"; cat run3r.txt; echo "-- journal"; cat run3/private/journal.log
+          [ "$ER" = 0 ] && grep -q "RESTORATION COMPLETE" run3r.txt && echo "SELFTEST PASS: restore finished, exit 0" || { echo "SELFTEST FAIL: restore exit $ER"; RC=1; }
+          settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings after restore"; RC=1; }
+          snap after3.tar; same before.tar after3.tar && echo "SELFTEST PASS: app data identical after the cut and restore" || { echo "SELFTEST FAIL: app data after restore"; RC=1; }
+          meta after3.meta; diff before.meta after3.meta && echo "SELFTEST PASS: metadata identical, no folders left" || { echo "SELFTEST FAIL: metadata after restore"; RC=1; }
+          bash installer/linux/rbsb-watch-tiletest restore run3 < /dev/null > run3r2.txt 2>&1; E4=$?
+          [ "$E4" = 0 ] && grep -q "Nothing to restore" run3r2.txt && echo "SELFTEST PASS: restore repeated does nothing" || { echo "SELFTEST FAIL: repeated restore exit $E4"; RC=1; }
           echo "SELFTEST RESULT $([ $RC = 0 ] && echo PASS || echo FAIL)"; exit $RC
