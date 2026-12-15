@@ -34,6 +34,9 @@
 #   create-unexpected-on-stayon  an unexpected folder (app_webview) appears in the app's data folder mid-test
 #   Every "am instrument" creates app_dxmaker_cache (empty, 700) in the app's data folder, as the AndroidX test
 #   runner does on a watch.
+#   (1.0.3) restore-put-error   "settings put/delete" fail only when putting values back (not the test values)
+#   no-shell-v2         "features" lacks shell_v2
+#   ls-fail-from (N)             from the N-th "ls -a" in the app's folder on, ls fails (no listing)
 #   fill-pc-disk-on (pattern)    when a call contains the pattern, the PC filesystem holding $RBSB_OUT is filled
 # Commands sent as "shell sh -c '...'" run through small shims (am, pidof, settings, input) that come back here,
 # with real exit statuses (pidof: 0 found, 1 none).
@@ -71,6 +74,10 @@ asapp() {  # $1 the command, run in the app's data folder
       [ -f "$FT/slow-swap" ] && sleep 2
       [ -f "$FT/evict-staging" ] && { rm -rf "$FT/appdata/rbsb_restore_staging"; rm -f "$FT/evict-staging"; } ;;
   esac
+  if [ -f "$FT/ls-fail-from" ] && [[ "$c" == "ls -a"* ]]; then
+    n=$(( $(cat "$FT/ls-count" 2>/dev/null || echo 0) + 1 )); echo $n > "$FT/ls-count"
+    [ "$n" -ge "$(cat "$FT/ls-fail-from")" ] && { echo "ls: .: I/O error" >&2; return 1; }
+  fi
   local P=$PATH
   if [ -f "$FT/list-partial" ] && [[ "$c" == *RBSB_LIST_END* ]]; then
     mkdir -p "$FT/lshims"
@@ -99,16 +106,22 @@ case "$1" in
           python3 -c "from PIL import Image, ImageDraw; import sys; im=Image.new('RGB',(432,432),(0x1B,0x1F,0x27)); ImageDraw.Draw(im).rectangle([120,280,310,330], fill=(0xF3,0x9A,0x2B)); im.save(sys.stdout.buffer,'PNG')"
         else python3 -c "from PIL import Image; import sys; Image.new('RGB',(432,432),(0,0,0)).save(sys.stdout.buffer,'PNG')"; fi ;;
       "run-as $DEV sh -c "*) echo "exec-out can't take a quoted command" >> "$FT/violations"; exit 1 ;;
-      "run-as $DEV tar -cf - "*)
+      "run-as $DEV tar "*) echo "a tar over exec-out (no remote status; 1.0.3 must use shell -T)" >> "$FT/violations"; exit 1 ;;
+    esac; exit 0 ;;
+  features) [ -f "$FT/no-shell-v2" ] && { echo "cmd,stat_v2"; exit 0; }; echo "shell_v2,cmd,stat_v2,ls_v2,fixed_push_mkdir,apex,abb,fixed_push_symlink_timestamp,abb_exec,remount_shell,track_app,sendrecv_v2"; exit 0 ;;
+  logcat) exit 0 ;;
+  shell) shift
+    if [ "${1:-}" = -T ]; then  # no PTY, shell v2: binary stdout, the remote exit status passed back
+      shift
+      if [ "$1 $2 $3 $4 $5" = "run-as $DEV tar -cf -" ]; then
         shift 5
         [ -f "$FT/slow-backup" ] && sleep 3
         [ -f "$FT/tar-drop" ] && { (cd "$FT/appdata" && tar -cf - files); exit 0; }
         [ -f "$FT/tar-exit-nonzero" ] && { (cd "$FT/appdata" && tar -cf - "$@"); exit 1; }
         [ -f "$FT/tar-no-eof" ] && { (cd "$FT/appdata" && tar -cf - "$@") | python3 -c "import sys; d=sys.stdin.buffer.read().rstrip(b'\0'); d+=bytes(-len(d)%512); sys.stdout.buffer.write(d)"; exit 0; }
-        (cd "$FT/appdata" && tar -cf - "$@"); exit $? ;;
-    esac; exit 0 ;;
-  logcat) exit 0 ;;
-  shell) shift ;;
+        (cd "$FT/appdata" && tar -cf - "$@"); exit $?
+      fi
+    fi ;;
   *) exit 0 ;;
 esac
 if [ "$1" = run-as ] && [ "$2" = "$DEV" ] && [ "$3" = sh ] && [ "$4" = -c ]; then shift 4; asapp "$*"; exit $?; fi
@@ -148,17 +161,20 @@ case "$c" in
     [ -f "$FT/settings-implausible" ] && { echo "abc"; exit 0; }
     if [ -f "$FT/settings-flaky" ] && [[ "$c" == *screen_off_timeout* ]]; then n=$(( $(cat "$FT/flaky" 2>/dev/null || echo 0) + 1 )); echo $n > "$FT/flaky"; echo $(( 15000 + n )); exit 0; fi
     set -- $c; f="$FT/settings.$4"; [ -f "$f" ] && cat "$f" || echo null ;;
-  "settings put "*) [ -f "$PRIV/settings-changed" ] || [ -f "$FT/restoring" ] || echo "settings put before its marker" >> "$FT/violations"
-                    [ -f "$FT/settings-put-error" ] && exit 1
-                    [ -f "$FT/fail-settings" ] || { set -- $c; echo "$5" > "$FT/settings.$4"; } ;;
-  "settings delete "*) [ -f "$FT/settings-put-error" ] && exit 1; [ -f "$FT/fail-settings" ] || { set -- $c; rm -f "$FT/settings.$4"; } ;;
-  "svc power stayon true")
+  "settings put global stay_on_while_plugged_in 7")  # the test's stay-awake setting: the session starts
     [ -f "$PRIV/settings-changed" ] || echo "stay-awake changed before its marker" >> "$FT/violations"
     [ -f "$PRIV/data-changed" ] || echo "session started before the data marker" >> "$FT/violations"
-    echo 7 > "$FT/settings.stay_on_while_plugged_in"
+    [ -f "$FT/settings-put-error" ] && exit 1
+    [ -f "$FT/fail-settings" ] || echo 7 > "$FT/settings.stay_on_while_plugged_in"
     [ -f "$FT/create-unexpected-on-stayon" ] && mkdir -p "$FT/appdata/app_webview"
     [ -f "$FT/dirty-on-stayon" ] && [ -d "$FT/appdata/app_dxmaker_cache" ] && echo "runner state" > "$FT/appdata/app_dxmaker_cache/added-during-test.dex"
     [ -f "$FT/dirty-on-stayon" ] && { mkdir -p "$FT/appdata/files/tile-check"; echo "TEST DATA" > "$FT/appdata/files/tile-check/prepared.txt"; echo changed > "$FT/appdata/files/weather/snapshot.bin"; } ;;
+  "settings put "*) [ -f "$PRIV/settings-changed" ] || echo "settings put before its marker" >> "$FT/violations"
+                    [ -f "$FT/settings-put-error" ] && exit 1
+                    [ -f "$FT/restore-put-error" ] && { set -- $c; case "$5" in 1800000|1.0) ;; *) exit 1 ;; esac; }
+                    [ -f "$FT/fail-settings" ] || { set -- $c; echo "$5" > "$FT/settings.$4"; } ;;
+  "settings delete "*) [ -f "$FT/settings-put-error" ] && exit 1; [ -f "$FT/restore-put-error" ] && exit 1; [ -f "$FT/fail-settings" ] || { set -- $c; rm -f "$FT/settings.$4"; } ;;
+  "svc power stayon true") echo "svc power used (1.0.3 sets stay-awake 7 and reads it back)" >> "$FT/violations" ;;
   *"operation add-tile"*)
     grep -q . "$PRIV/tile-added" 2>/dev/null || echo "add-tile before its marker" >> "$FT/violations"
     if [ -f "$FT/tile-add-ok" ]; then echo 'Broadcast completed: result=1, data="Index=[0]"'; else echo "Broadcast completed: result=0"; fi ;;

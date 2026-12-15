@@ -38,7 +38,11 @@
 #        verify it), or left as a pending manual step.
 #      Each item has a marker written to disk before it is changed and removed only once it is verified,
 #      and an overall "recovery-pending" record goes only when every item has succeeded in one pass (a
-#      missing marker alone never counts as success). Anything not verified keeps its marker, and the
+#      missing marker alone never counts as success). The outcome (EXACT, or KEPT = not exact, by your
+#      choice) is committed in two phases; a later "restore" trusts only a committed outcome and otherwise
+#      checks the watch read-only (no app stopped, nothing written on the watch, no claim about the Tile).
+#      The test settings are read back exactly before any timing. Every copy from the watch comes over
+#      "adb shell -T" (shell protocol v2: the watch's own exit status); there is no exec-out fallback. Anything not verified keeps its marker, and the
 #      script exits 3: "restore" finishes it later, on the same watch, system build and app only, after
 #      checking the backup again (before anything on the watch, the Tile removal included). A later
 #      "restore" never replaces data or settings that differ without asking: replace (r) or keep (k). Nothing in this script survives SIGKILL, a power cut
@@ -62,9 +66,17 @@
 #   rbsb-watch-tiletest check   APK_FOLDER     preflight only; changes nothing
 #   rbsb-watch-tiletest run     APK_FOLDER     the test (about 3-4 hours; the watch on its charger)
 #   rbsb-watch-tiletest restore RESULTS_FOLDER finishes restoring the watch after a run whose own
-#                                              restore didn't complete; safe to repeat
-# Exit codes: 0 done; 1 stopped by an error (anything changed was restored); 130 stopped by you
-#   (likewise); 3 restoration incomplete: run "restore" (this one wins over the others); 2 usage.
+#                                              restore didn't complete; safe to repeat. With nothing
+#                                              pending it reports the committed outcome, or checks the
+#                                              watch read-only if no outcome was committed
+#   rbsb-watch-tiletest save-extra RESULTS_FOLDER NAME
+#                                              saves a verified copy of a folder that appeared in the
+#                                              app's data folder during the test (outside the backup's
+#                                              scope) to this PC; changes nothing on the watch
+# Exit codes: 0 done, restored EXACTLY; 4 restoration complete but NOT exact: you chose to keep data or
+#   settings as they were (named in the output); 1 stopped by an error (anything changed was restored);
+#   130 stopped by you (likewise); 3 restoration incomplete: run "restore" (3 wins over the others);
+#   2 usage.
 # Environment (optional):
 #   RBSB_SERIAL                 the watch's adb serial
 #   RBSB_LONG / RBSB_SHORT      valid repeats wanted (3 / 6)
@@ -78,7 +90,7 @@
 #   RBSB_TEST_FAULT             tests only: makes named record writes fail (it can't make one succeed)
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.2"
+VERSION="1.0.3"
 DEV=io.github.shanebl030glitch.rbsbweather.dev
 PROD=io.github.shanebl030glitch.rbsbweather
 TESTPKG=$DEV.test
@@ -89,7 +101,7 @@ WARN_END=100
 LONG_GAP=1200; SHORT_GAP=60
 LONG_AFTER=900; SHORT_AFTER=300          # how long the stale indicator is watched after its time
 LONG_WANT=${RBSB_LONG:-3}; SHORT_WANT=${RBSB_SHORT:-6}; MAX_MIN=${RBSB_MAX_MIN:-240}
-MODE=${1:-}; ARG=${2:-}
+MODE=${1:-}; ARG=${2:-}; ARG3=${3:-}
 
 usage() { sed -n '/^# Usage:/,/^# Created/p' "$0" | sed 's/^# \{0,1\}//' | grep -v '^Created'; exit 2; }
 [ -n "$MODE" ] && [ -n "$ARG" ] || usage
@@ -97,7 +109,7 @@ usage() { sed -n '/^# Usage:/,/^# Created/p' "$0" | sed 's/^# \{0,1\}//' | grep 
 
 # ---------------------------------------------------------------- output, durable records
 case "$MODE" in
-  restore) OUT=$(cd "$ARG" 2>/dev/null && pwd) || { echo "No such folder: $ARG"; exit 1; } ;;
+  restore|save-extra) OUT=$(cd "$ARG" 2>/dev/null && pwd) || { echo "No such folder: $ARG"; exit 1; } ;;
   check|run) OUT=${RBSB_OUT:-$HOME/rbsb-tiletest-$(date +%Y%m%d-%H%M%S)}; mkdir -p "$OUT/results" "$OUT/private" ;;
   *) usage ;;
 esac
@@ -160,8 +172,8 @@ pending() { any_marker || [ -f "$PRIV/recovery-pending" ]; }
 # sizekb CANON        the data's size in KB
 # diff A B            the first few differences between two listings
 read -r -d '' PYH <<'PY'
-import hashlib, re, sys, tarfile
-TOP = ("files", "shared_prefs", "databases", "no_backup", "app_dxmaker_cache")
+import hashlib, os, re, sys, tarfile
+TOP = tuple(os.environ["RB_TOP"].split(",")) if os.environ.get("RB_TOP") else ("files", "shared_prefs", "databases", "no_backup", "app_dxmaker_cache")
 SAFE = re.compile(r"^[A-Za-z0-9._@+=,:-]+( [A-Za-z0-9._@+=,:-]+)*$")
 def safe(path):
     parts = path.split("/")
@@ -245,7 +257,7 @@ pyh() { python3 -c "$PYH" "$@"; }
 # ---------------------------------------------------------------- the watch
 TMO=${RBSB_ADB_TIMEOUT:-60}            # every adb call made while backing up or restoring is bounded
 W=${RBSB_SERIAL:-}
-if [ "$MODE" = restore ]; then
+if [ "$MODE" = restore ] || [ "$MODE" = save-extra ]; then
   [ -f "$PRIV/identity" ] || die "Nothing to restore in $OUT (no record of the watch)."
   # shellcheck disable=SC1091
   . "$PRIV/identity"
@@ -295,13 +307,22 @@ readonly RB_STAGING=rbsb_restore_staging RB_SETASIDE=rbsb_restore_old
 readonly RB_SCOPE="files shared_prefs databases no_backup app_dxmaker_cache"
 readonly RB_ALLOWED_TOP='\.|\.\.|files|shared_prefs|databases|no_backup|app_dxmaker_cache|cache|code_cache'
 # The listing ends with RBSB_LIST_END only if no find, stat or sha256sum failed part-way.
-LIST_CMD='e=0; for d in files shared_prefs databases no_backup app_dxmaker_cache; do [ -e $d ] || continue; find $d -type d -exec stat -c "d|%a|%u|%g|%C|-|%n" {} + || e=1; find $d -type f -exec stat -c "f|%a|%u|%g|%C|%s|%n" {} + || e=1; find $d -type f -exec sha256sum {} + || e=1; x=$(find $d ! -type f ! -type d) || e=1; [ -z "$x" ] || echo "$x" | sed "s/^/x|/"; done; [ $e = 0 ] && echo RBSB_LIST_END'
-listing() {  # $1 "." or the staging folder, $2 the listing to write. 0 = done; otherwise the reason is printed
-  AT shell run-as "$DEV" sh -c "'cd $1 && $LIST_CMD'" > "$2.raw" 2>>"$PRIV/restore.log"
+LIST_PRE='e=0; for d in '; LIST_CMD=' ; do [ -e $d ] || continue; find $d -type d -exec stat -c "d|%a|%u|%g|%C|-|%n" {} + || e=1; find $d -type f -exec stat -c "f|%a|%u|%g|%C|%s|%n" {} + || e=1; find $d -type f -exec sha256sum {} + || e=1; x=$(find $d ! -type f ! -type d) || e=1; [ -z "$x" ] || echo "$x" | sed "s/^/x|/"; done; [ $e = 0 ] && echo RBSB_LIST_END'
+listing() {  # $1 "." or the staging folder, $2 the listing to write, $3 the folders (the scope). 0 = done
+  AT shell run-as "$DEV" sh -c "'cd $1 && $LIST_PRE${3:-$RB_SCOPE}$LIST_CMD'" > "$2.raw" 2>>"$PRIV/restore.log"
   local rc=$?
   [ "$rc" = 0 ] || { rm -f "$2.raw"; echo "reading the app's data on the watch failed (adb status $rc)"; return 1; }
   pyh canon "$2.raw" "$2" 2>&1; local r=$?; rm -f "$2.raw"; return "$r"
 }
+# Binary data from the watch comes over "adb shell -T" (no PTY: binary-safe; shell protocol v2: stdout kept apart
+# from stderr, and the remote exit status passed back). The preflight refuses a connection without shell v2;
+# there is no fallback to "exec-out", which can't pass the remote status back.
+fetch_tar() {  # $1 the file to write, the rest the folders. 0 = adb and the remote tar both succeeded
+  local out=$1; shift
+  # shellcheck disable=SC2068
+  AT shell -T run-as "$DEV" tar -cf - $@ > "$out" 2>>"$PRIV/restore.log"
+}
+shell_v2() { timeout "$TMO" "$ADB" -s "$W" features 2>/dev/null | tr ',\r' '\n\n' | grep -qx shell_v2; }
 free_kb() { appsh "df -k ." || return 1; printf '%s\n' "$DEVOUT" > "$PRIV/df.raw"; pyh df "$PRIV/df.raw" 2>/dev/null; }
 app_stopped() {  # 0 = confirmed no process; 1 = running; 2 = couldn't tell (treated as not stopped)
   devsh "pidof $DEV; echo RBSB_PIDOF_RC="'$?'
@@ -334,7 +355,7 @@ identity_matches() {  # the same watch, system build and development app as when
   [ -n "$s" ] && [ "$s" = "$ID_SERIALNO" ] || { say "  not the same watch (serial number ${s:-unreadable}, expected $ID_SERIALNO)"; return 1; }
   [ "$m" = "$ID_MODEL" ] && [ "$f" = "$ID_FP" ] || { say "  the watch's system build differs from the backup's (${f:-unreadable})"; return 1; }
   [ "$v" = "$ID_VERCODE" ] || { say "  the development app's version differs from the backup's (${v:-unreadable}, expected $ID_VERCODE)"; return 1; }
-  if [ "$MODE" = restore ]; then
+  if [ "$MODE" != run ]; then
     local p; p=$(sht pm path "$DEV" | sed -n 's/^package://p' | grep base.apk | head -1)
     AT pull "$p" "$PRIV/.installed.apk" > /dev/null 2>&1 && [ "$(sha256sum < "$PRIV/.installed.apk" | cut -d' ' -f1)" = "$ID_APKSHA" ]
     local r=$?; rm -f "$PRIV/.installed.apk"
@@ -359,6 +380,10 @@ read_setting() {  # $1 namespace, $2 key -> SETVAL; 0 = read and plausible
   [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_RC=0 ] || return 1
   SETVAL=$(printf '%s\n' "$DEVOUT" | head -1)
   valid_setting "$2" "$SETVAL"
+}
+top_listing() {  # DEVOUT = the app's data folder's top level; 0 only if ls itself succeeded and listed "."
+  appsh "ls -a && echo RBSB_OK"
+  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] && printf '%s\n' "$DEVOUT" | grep -qx '\.'
 }
 backup_valid() {  # the backup on this PC, checked again before it is relied on. 0 = good; otherwise the reason
   [ -s "$PRIV/devapp-backup.tar" ] && [ -s "$PRIV/backup.listing" ] && [ -s "$PRIV/backup.sha256" ] || { echo "parts of the backup are missing"; return 1; }
@@ -387,6 +412,10 @@ later_choice() {  # $1 what differs. Prints r or k, or nothing (no answer)
 }
 restore_data() {
   jr "data: restore started"
+  if [ -f "$PRIV/kept-data" ]; then  # an earlier choice to keep it stands, also after an interrupted recovery
+    if [ -f "$PRIV/data-changed" ]; then unmark data-changed || { STATUS_DATA="KEPT earlier by your choice, but its record couldn't be cleared"; return 1; }; fi
+    STATUS_DATA="KEPT as it is, by your earlier choice (not an exact restoration)"; jr "data: kept earlier, left as it is"; return 0
+  fi
   [ "$RB_STAGING" = rbsb_restore_staging ] && [ "$RB_SETASIDE" = rbsb_restore_old ] || { STATUS_DATA="NOT RESTORED: internal error (folder names)"; return 1; }
   mark data-changed "restore in progress" || { STATUS_DATA="NOT RESTORED: its record couldn't be written on this PC; nothing on the watch was changed"; return 1; }
   quiesce || { STATUS_DATA="NOT RESTORED: $QUIESCE_WHY; nothing on the watch was changed"; jr "data: quiesce failed: $QUIESCE_WHY"; return 1; }
@@ -399,8 +428,9 @@ restore_data() {
       local n; n=$(pyh diff "$PRIV/backup.listing" "$PRIV/live.listing" | sed 's/^ */      /')
       case "$(later_choice "the development app's data differs from the backup made at $(stat -c %y "$PRIV/devapp-backup.tar" | cut -d. -f1):
 $n")" in
-        k) jr "data: kept as it is by your choice"; unmark data-changed || { STATUS_DATA="KEPT by your choice, but its record couldn't be cleared"; return 1; }
-           STATUS_DATA="KEPT as it is, by your choice (not replaced with the backup)"; return 0 ;;
+        k) mark kept-data "kept by your choice" || { STATUS_DATA="NOT RESTORED: your choice to keep it couldn't be recorded on this PC; nothing was changed"; return 1; }
+           jr "data: kept as it is by your choice"; unmark data-changed || { STATUS_DATA="KEPT by your choice, but its record couldn't be cleared"; return 1; }
+           STATUS_DATA="KEPT as it is, by your choice (NOT replaced with the backup, so not an exact restoration)"; return 0 ;;
         r) jr "data: you chose to replace it with the backup" ;;
         *) STATUS_DATA="NOT RESTORED: it differs from the backup and you didn't choose to replace or keep it; nothing was changed"; jr "data: no choice"; return 1 ;;
       esac
@@ -440,8 +470,7 @@ $n")" in
   asapp "rm -rf $RB_SETASIDE $RB_STAGING && echo RBSB_OK" || { STATUS_DATA="RESTORED AND VERIFIED, but the temporary folders on the watch couldn't be removed; run restore again"; jr "data: cleanup failed"; return 1; }
   # 5. nothing outside the five folders (and the system caches) may have appeared in the app's data folder during
   #    the test: such a folder is never removed by this script, and restoration stays incomplete
-  appsh "ls -a; echo RBSB_OK"
-  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || { STATUS_DATA="NOT VERIFIED: the app's data folder couldn't be listed"; jr "data: top-level listing failed"; return 1; }
+  top_listing || { STATUS_DATA="NOT VERIFIED: the app's data folder couldn't be listed reliably"; jr "data: top-level listing failed"; return 1; }
   local extra; extra=$(printf '%s\n' "$DEVOUT" | grep -vxE "$RB_ALLOWED_TOP|RBSB_OK" | grep . | tr '\n' ' ')
   if [ -n "$extra" ]; then
     STATUS_DATA="NOT VERIFIED: the five folders are restored and verified, but the app's data folder now also holds $extra, which appeared during the test and is outside what this script restores. It was left untouched; see the guide's 'Manual recovery'"
@@ -460,6 +489,10 @@ put_back() {  # $1 namespace, $2 key, $3 original ("null" = it wasn't set). 0 = 
 restore_settings() {
   # shellcheck disable=SC1091
   . "$PRIV/originals"
+  if [ -f "$PRIV/kept-settings" ]; then
+    if [ -f "$PRIV/settings-changed" ]; then unmark settings-changed || { STATUS_SET="KEPT earlier by your choice, but its record couldn't be cleared"; return 1; }; fi
+    STATUS_SET="KEPT as they are, by your earlier choice (not an exact restoration)"; jr "settings: kept earlier, left as they are"; return 0
+  fi
   local cur="" k ns key orig
   for k in "global stay_on_while_plugged_in $STAY" "system screen_off_timeout $TIMEOUT" "system font_scale $FONT"; do
     read -r ns key orig <<< "$k"
@@ -469,9 +502,10 @@ restore_settings() {
   if [ -n "$cur" ]; then
     if [ "$MODE" = restore ]; then  # a later session: ask before replacing values that differ
       case "$(later_choice "screen settings differ from before the test:$cur")" in
-        k) jr "settings: kept as they are by your choice"
+        k) mark kept-settings "kept by your choice:$cur" || { STATUS_SET="NOT RESTORED: your choice to keep them couldn't be recorded on this PC; nothing was changed"; return 1; }
+           jr "settings: kept as they are by your choice"
            if [ -f "$PRIV/settings-changed" ]; then unmark settings-changed || { STATUS_SET="KEPT by your choice, but its record couldn't be cleared"; return 1; }; fi
-           STATUS_SET="KEPT as they are, by your choice"; return 0 ;;
+           STATUS_SET="KEPT as they are, by your choice (not an exact restoration)"; return 0 ;;
         r) jr "settings: you chose to put back the originals" ;;
         *) STATUS_SET="NOT RESTORED: they differ and you didn't choose; nothing was changed"; jr "settings: no choice"; return 1 ;;
       esac
@@ -539,35 +573,144 @@ restore_all() {
   [ -n "$STATUS_SET" ] && say "  screen settings: $STATUS_SET"
   [ -n "$STATUS_DATA" ] && say "  the development app's data: $STATUS_DATA"
   say "  your production app was not touched."
-  if [ "$ITEMFAIL" = 0 ] && ! any_marker && [ "$JFAIL" = 0 ] && [ -f "$PRIV/recovery-pending" ]; then
-    unmark recovery-pending || { ITEMFAIL=1; say "  the overall record couldn't be cleared on this PC"; }
+  OUTCOME=INCOMPLETE
+  if [ "$ITEMFAIL" = 0 ] && ! any_marker && [ "$JFAIL" = 0 ]; then
+    if kept_items > /dev/null; then commit_outcome KEPT && OUTCOME=KEPT; else commit_outcome EXACT && OUTCOME=EXACT; fi
   fi
-  if pending || [ "$JFAIL" = 1 ] || [ "$ITEMFAIL" = 1 ]; then
-    [ "$JFAIL" = 1 ] && say "  the restoration journal couldn't be written on this PC (is its disk full?)"
-    { echo "INCOMPLETE $(date '+%Y-%m-%d %H:%M:%S')"; for m in $MARKERS recovery-pending; do [ -f "$PRIV/$m" ] && echo "still to restore: $m"; done; } | durable_write "$PRIV/restore-status.txt" 2>/dev/null
-    say "RESTORATION INCOMPLETE. Nothing is lost: the backup stays on this PC. When the watch is connected, run:"
-    say "  rbsb-watch-tiletest restore \"$OUT\""
-    say "If that can't be done, the guide's 'Manual recovery' section lists what to put back by hand."
-    jr "restore: INCOMPLETE"; RESTORE_OK=0
-  else
-    echo "COMPLETE $(date '+%Y-%m-%d %H:%M:%S')" | durable_write "$PRIV/restore-status.txt" 2>/dev/null
-    jr "restore: complete"; RESTORE_OK=1
-  fi
+  report_outcome
 }
-RESTORE_OK=1
-on_exit() {  # exit codes: 0 done; 1 stopped by an error; 130 stopped by you; 3 restoration incomplete (wins)
+# The outcome of a pass is committed in two phases, so a recorded outcome can't be taken for a committed one:
+#   1. restore-status.txt = the outcome with STATE=PRE-COMMIT (checked), a journal line (checked), then
+#      recovery-pending removed (unlink and folder fsync, checked; on failure it is written again);
+#   2. restore-committed = the outcome (checked) - the last step. Nothing after it can fail the outcome.
+# A later "restore" trusts an outcome only from restore-committed with nothing pending; otherwise it checks the
+# watch read-only (or runs a full pass if recovery-pending is there).
+OUTCOME=""
+kept_items() {  # prints what was kept by your choice; 0 if anything was
+  local k=""
+  [ -f "$PRIV/kept-data" ] && k="$k the development app's data;"
+  [ -f "$PRIV/kept-settings" ] && k="$k the screen settings;"
+  [ -n "$k" ] && echo "${k# }"
+}
+commit_outcome() {  # $1 EXACT or KEPT. 0 = committed
+  local kept; kept=$(kept_items)
+  if [ -e "$PRIV/restore-committed" ]; then unmark restore-committed || return 1; fi
+  printf 'OUTCOME=%s\nSTATE=PRE-COMMIT\nTIME=%s\nKEPT=%s\n' "$1" "$(date '+%Y-%m-%d %H:%M:%S')" "$kept" | durable_write "$PRIV/restore-status.txt" || return 1
+  journal "commit: $1, phase 1 recorded" || return 1
+  [[ ",${RBSB_TEST_FAULT:-}," == *",journal-commit,"* ]] && return 1     # tests only: the commit journal failing
+  if [ -f "$PRIV/recovery-pending" ]; then
+    unmark recovery-pending || {
+      [[ ",${RBSB_TEST_FAULT:-}," == *",remark-pending,"* ]] || mark recovery-pending "written again: its removal didn't reach the disk" 2>/dev/null
+      return 1; }
+  fi
+  journal "commit: $1, recovery-pending removed" || return 1
+  printf 'OUTCOME=%s\nTIME=%s\nKEPT=%s\n' "$1" "$(date '+%Y-%m-%d %H:%M:%S')" "$kept" | durable_write "$PRIV/restore-committed"
+}
+committed_outcome() {  # prints EXACT or KEPT from a committed record with nothing pending; 1 otherwise
+  pending && return 1
+  [ -f "$PRIV/restore-committed" ] || return 1
+  local o; o=$(sed -n 's/^OUTCOME=//p' "$PRIV/restore-committed")
+  case "$o" in EXACT|KEPT) echo "$o" ;; *) return 1 ;; esac
+}
+report_outcome() {
+  case "$OUTCOME" in
+    EXACT) say "RESTORATION COMPLETE AND EXACT: everything verified as it was before the test." ;;
+    KEPT) say "RESTORATION COMPLETE, BUT NOT EXACT: by your choice, kept as they are: $(kept_items)"
+          say "  everything else verified as before the test. (exit code 4)" ;;
+    *) [ "$JFAIL" = 1 ] && say "  the restoration journal couldn't be written on this PC (is its disk full?)"
+       say "RESTORATION INCOMPLETE. The backup of the five folders and the three screen settings stays on this PC; on the watch,"
+       say "  data replaced by the restore is kept in $RB_SETASIDE until verified. Anything outside those folders was not backed up."
+       say "  When the watch is connected, run:  rbsb-watch-tiletest restore \"$OUT\""
+       say "  If that can't be done, the guide's 'Manual recovery' section lists what to do."
+       journal "restore: INCOMPLETE" 2>/dev/null ;;
+  esac
+}
+verify_readonly() {  # nothing pending, no committed outcome: check the watch WITHOUT changing anything on it
+  say "No committed outcome is recorded for the last restoration, so the watch is checked read-only:"
+  say "  (nothing is stopped, written or removed on the watch)"
+  JFAIL=0; local why bad=0
+  connected || { say "  the watch isn't connected: it couldn't be checked"; return 3; }
+  identity_matches || { say "  so it wasn't checked"; return 3; }
+  why=$(backup_valid) || { say "  the backup on this PC: $why"; return 3; }
+  if [ -f "$PRIV/kept-data" ]; then say "  the development app's data: kept earlier by your choice (not compared)"
+  else
+    why=$(listing . "$PRIV/live.listing") || { say "  the development app's data couldn't be read reliably ($why)"; return 3; }
+    if cmp -s "$PRIV/live.listing" "$PRIV/backup.listing"; then say "  the development app's data: identical to the backup"
+    else say "  the development app's data DIFFERS from the backup:"; pyh diff "$PRIV/backup.listing" "$PRIV/live.listing" | tee -a "$RES/log.txt"; bad=1; fi
+    top_listing || { say "  the app's data folder couldn't be listed reliably"; return 3; }
+    local extra; extra=$(printf '%s\n' "$DEVOUT" | grep -vxE "$RB_ALLOWED_TOP|RBSB_OK" | grep . | tr '\n' ' ')
+    [ -z "$extra" ] || { say "  the app's data folder also holds $extra (outside what the backup covers)"; bad=1; }
+  fi
+  if [ -f "$PRIV/kept-settings" ]; then say "  screen settings: kept earlier by your choice (not compared)"
+  else
+    # shellcheck disable=SC1091
+    . "$PRIV/originals"
+    local k ns key orig; for k in "global stay_on_while_plugged_in $STAY" "system screen_off_timeout $TIMEOUT" "system font_scale $FONT"; do
+      read -r ns key orig <<< "$k"
+      read_setting "$ns" "$key" || { say "  $key couldn't be read reliably"; return 3; }
+      [ "$SETVAL" = "$orig" ] && say "  $key: $SETVAL, as before the test" || { say "  $key: $SETVAL, but $orig before the test"; bad=1; }
+    done
+  fi
+  say "  the development Tile: no command can check it; the journal's last entry about it: $(grep -E ' tile: ' "$PRIV/journal.log" 2>/dev/null | tail -1 | cut -d' ' -f3- || true)"
+  if [ "$bad" = 1 ]; then
+    # recorded on this PC only, so that "restore" puts it back (it asks first)
+    if [ -e "$PRIV/restore-committed" ]; then unmark restore-committed || true; fi
+    mark recovery-pending "read-only check found differences" && { [ -f "$PRIV/kept-data" ] || mark data-changed "read-only check"; } && { [ -f "$PRIV/kept-settings" ] || mark settings-changed "read-only check"; }
+    say "NOT AS BEFORE THE TEST. Nothing was changed on the watch. To put it back, run restore again (it asks before replacing anything)."
+    return 3
+  fi
+  if kept_items > /dev/null; then OUTCOME=KEPT; else OUTCOME=EXACT; fi
+  commit_outcome "$OUTCOME" || { say "  verified, but the outcome couldn't be committed on this PC"; OUTCOME=INCOMPLETE; return 3; }
+  report_outcome; [ "$OUTCOME" = KEPT ] && return 4; return 0
+}
+on_exit() {  # exit codes: 0 exact; 4 complete but kept (not exact); 1 error; 130 stopped by you; 3 incomplete (wins)
   local rc=$?
   restore_all
-  { pending || [ "$RESTORE_OK" = 0 ]; } && exit 3
+  if pending || [ "$OUTCOME" = INCOMPLETE ]; then exit 3; fi
+  [ "$OUTCOME" = KEPT ] && exit 4
   exit "$rc"
 }
 if [ "$MODE" = restore ]; then
   trap '' INT TERM HUP
   say "rbsb-watch-tiletest $VERSION restore · $(date '+%Y-%m-%d %H:%M:%S %Z') · $OUT"
-  if ! pending; then say "Nothing to restore: every item was already restored and verified."; exit 0; fi
+  if ! pending; then
+    case "$(committed_outcome)" in
+      EXACT) say "Nothing to restore: the last restoration was committed as verified EXACT ($(sed -n 's/^TIME=//p' "$PRIV/restore-committed"))."; exit 0 ;;
+      KEPT) say "Nothing to restore. The last restoration was committed as NOT EXACT ($(sed -n 's/^TIME=//p' "$PRIV/restore-committed")): by your choice, kept as they are: $(sed -n 's/^KEPT=//p' "$PRIV/restore-committed")"; exit 4 ;;
+      *) verify_readonly; exit $? ;;
+    esac
+  fi
   restore_all
-  { pending || [ "$RESTORE_OK" = 0 ]; } && exit 3
-  say "RESTORATION COMPLETE: everything verified as before the test (or kept as it is, where you chose that)."; exit 0
+  if pending || [ "$OUTCOME" = INCOMPLETE ]; then exit 3; fi
+  [ "$OUTCOME" = KEPT ] && exit 4
+  exit 0
+fi
+
+# ---------------------------------------------------------------- save-extra: a verified copy of an unexpected folder
+if [ "$MODE" = save-extra ]; then
+  trap '' INT TERM HUP
+  NAME=$ARG3
+  say "rbsb-watch-tiletest $VERSION save-extra · $(date '+%Y-%m-%d %H:%M:%S %Z') · $OUT · $NAME"
+  [[ "$NAME" =~ ^[A-Za-z0-9._@+=,:-]+$ ]] && [ "$NAME" != . ] && [ "$NAME" != .. ] || die "Not a folder name this script can handle safely: '$NAME'."
+  printf '%s\n' "$NAME" | grep -qxE "$RB_ALLOWED_TOP|$RB_STAGING|$RB_SETASIDE" && die "'$NAME' is part of what the backup or the restore handles; save-extra is only for folders outside it."
+  shell_v2 || die "This adb connection doesn't support shell protocol v2 (needed to check the copy). Nothing was saved or changed."
+  connected && identity_matches || die "Not the watch, system build or development app this test ran with. Nothing was saved or changed."
+  top_listing || die "The app's data folder couldn't be listed reliably. Nothing was saved or changed."
+  printf '%s\n' "$DEVOUT" | grep -qx -- "$NAME" || die "'$NAME' isn't in the development app's data folder."
+  WHY=$(RB_TOP=$NAME listing . "$PRIV/extra.listing" "$NAME") || die "'$NAME' can't be copied safely: $WHY. Nothing was saved or changed."
+  fetch_tar "$PRIV/extra.tar" "$NAME"; RC=$?
+  [ "$RC" = 0 ] || die "Copying '$NAME' from the watch failed (remote status $RC). Nothing was saved or changed."
+  WHY=$(RB_TOP=$NAME pyh tarcheck "$PRIV/extra.tar" "$PRIV/extra.listing" 2>&1) || die "The copy of '$NAME' doesn't match the watch: $WHY. Nothing was saved or changed."
+  durable_write "$PRIV/extra-$NAME.tar" < "$PRIV/extra.tar" && durable_write "$PRIV/extra-$NAME.listing" < "$PRIV/extra.listing" &&
+    sha256sum < "$PRIV/extra.tar" | cut -d' ' -f1 | durable_write "$PRIV/extra-$NAME.sha256" || die "The copy couldn't be stored on this PC."
+  WHY=$(RB_TOP=$NAME pyh tarcheck "$PRIV/extra-$NAME.tar" "$PRIV/extra-$NAME.listing" 2>&1) && [ "$(sha256sum < "$PRIV/extra-$NAME.tar" | cut -d' ' -f1)" = "$(cat "$PRIV/extra-$NAME.sha256")" ] ||
+    die "The stored copy doesn't read back correctly: $WHY"
+  rm -f "$PRIV/extra.tar" "$PRIV/extra.listing"
+  journal "save-extra: $NAME saved, $(grep -c '^f|' "$PRIV/extra-$NAME.listing") files, sha256 $(cat "$PRIV/extra-$NAME.sha256")" || die "This PC's journal couldn't be written."
+  say "SAVED: a verified copy of '$NAME' ($(grep -c '^f|' "$PRIV/extra-$NAME.listing") files, $(grep -c '^d|' "$PRIV/extra-$NAME.listing") folders) is in"
+  say "  $PRIV/extra-$NAME.tar (SHA-256 $(cat "$PRIV/extra-$NAME.sha256")). Nothing on the watch was changed."
+  say "If you decide to remove it from the watch (only that folder), the guide's 'Manual recovery' gives the command; then run restore."
+  exit 0
 fi
 
 # ---------------------------------------------------------------- preflight (read-only)
@@ -579,6 +722,8 @@ say "== Preflight (read-only)"
 ( cd "$APKS" && sha256sum -c SHA256SUMS --ignore-missing --quiet ) > /dev/null 2>&1 || die "The APKs don't match SHA256SUMS in $APKS."
 grep -q "$(basename "$APP_APK")" "$APKS/SHA256SUMS" && grep -q "$(basename "$TEST_APK")" "$APKS/SHA256SUMS" || die "SHA256SUMS doesn't list both APKs."
 say "  APKs match SHA256SUMS: $(basename "$APP_APK"), $(basename "$TEST_APK")"
+shell_v2 || die "This adb connection doesn't support shell protocol v2, which the backup needs (binary data with the watch's own exit status). Update adb (the installer's platform tools). Nothing was changed."
+say "  adb connection: shell protocol v2 (the watch's exit status is passed back)"
 MODEL=$(sh_ getprop ro.product.model); REL=$(sh_ getprop ro.build.version.release); FP=$(sh_ getprop ro.build.fingerprint)
 SERIALNO=$(sh_ getprop ro.serialno)
 say "  watch: $MODEL, Android $REL ($FP)"
@@ -615,7 +760,7 @@ rm -f "$PRIV/.probe.png"; say "  screen capture works"
 # the app's data, read-only: only the four backed-up folders (plus the system-managed caches) in the app's data
 # folder, no folders left from an unfinished restore, nothing unsafe to back up, room to restore on the watch and
 # room for the backup on this PC
-appsh "ls -a; echo RBSB_OK"; [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || die "The development app's data folder couldn't be read. Nothing was changed."
+top_listing || die "The development app's data folder couldn't be read reliably. Nothing was changed."
 LEFT=$(printf '%s\n' "$DEVOUT" | grep -E "^($RB_STAGING|$RB_SETASIDE)\$" | tr '\n' ' ')
 [ -z "$LEFT" ] || die "The watch still has folders from an unfinished restore ($LEFT). Run 'rbsb-watch-tiletest restore' on that test's results folder first."
 OTHER=$(printf '%s\n' "$DEVOUT" | grep -vxE "$RB_ALLOWED_TOP|RBSB_OK" | grep . | tr '\n' ' ')
@@ -655,13 +800,12 @@ OK=0
 for TRY in 1 2 3; do
   quiesce || { say "  $QUIESCE_WHY (attempt $TRY)"; continue; }
   WHY=$(listing . "$PRIV/b.listing") || { say "  reading the app's data failed (attempt $TRY): $WHY"; continue; }
-  # exec-out (needed for binary data) doesn't parse quotes like "adb shell", so it gets plain words only:
-  # the app's top-level folders, as just listed
+  # plain words only: the app's top-level folders, as just listed
   TOPS=$(grep -E '^d\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|-\|-\|[a-z_]+$' "$PRIV/b.listing" | cut -d'|' -f8 | tr '\n' ' ')
   [ -n "$TOPS" ] || { say "  the development app has no data to back up (attempt $TRY)"; continue; }
   # shellcheck disable=SC2086
-  AT exec-out run-as "$DEV" tar -cf - $TOPS > "$PRIV/b.tar" 2>>"$PRIV/restore.log"; RC=$?
-  [ "$RC" = 0 ] || { say "  copying the app's data from the watch failed (adb status $RC, attempt $TRY)"; continue; }
+  fetch_tar "$PRIV/b.tar" $TOPS; RC=$?
+  [ "$RC" = 0 ] || { say "  copying the app's data from the watch failed (remote status $RC, attempt $TRY)"; continue; }
   WHY=$(pyh tarcheck "$PRIV/b.tar" "$PRIV/b.listing" 2>&1) || { say "  the backup didn't match the watch (attempt $TRY): $WHY"; continue; }
   OK=1; break
 done
@@ -687,9 +831,12 @@ mark recovery-pending "test started" || die "The recovery record couldn't be wri
 mark data-changed || die "The data record couldn't be written on this PC."
 mark settings-changed || die "The settings record couldn't be written on this PC."
 journal "markers: recovery-pending, data-changed, settings-changed" || die "This PC's journal couldn't be written."
-A shell svc power stayon true > /dev/null 2>&1
-A shell settings put system screen_off_timeout 1800000 > /dev/null 2>&1
-A shell settings put system font_scale 1.0 > /dev/null 2>&1
+# The test settings, each applied with its status checked and read back exactly (stay awake on AC, USB and
+# wireless charging = mask 7), before any timing: otherwise the evidence would be invalid.
+apply_test() { devsh "settings put $1 $2 $3; echo RBSB_RC="'$?'; [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_RC=0 ] && read_setting "$1" "$2" && [ "$SETVAL" = "$3" ]; }
+apply_test global stay_on_while_plugged_in 7 && apply_test system screen_off_timeout 1800000 && apply_test system font_scale 1.0 ||
+  die "The test settings couldn't be applied on the watch (each is read back exactly); no timing was done."
+journal "test settings applied and read back: stay awake 7, screen timeout 1800000, font size 1.0" || die "This PC's journal couldn't be written."
 # The app's Tile log lines only, streamed to the PC from now on (the watch's log settings are not changed)
 A logcat -T 1 -v epoch -s RBSBTile:I RBSBTileSync:I > "$PRIV/tile-stream.log" 2>/dev/null &
 STREAM_PID=$!

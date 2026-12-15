@@ -133,15 +133,35 @@ jobs:
           # permissions, owner, group, SELinux label and size, plus the folders beside the app's data
           meta() { adb shell run-as $DEV sh -c "'for d in files shared_prefs databases no_backup app_dxmaker_cache; do [ -e \$d ] || continue; find \$d -type d -exec stat -c \"%n %a %u %g %C folder\" {} +; find \$d ! -type d -exec stat -c \"%n %a %u %g %C %s %F\" {} +; done; ls -a'" | tr -d '\r' | grep -v -E '^(\.|\.\.)$' | sort > "$1"; }
           noleft() { ! adb shell run-as $DEV ls -a | tr -d '\r' | grep -q rbsb_restore; }
+          RC=0
+          echo "== 0. (1.0.3, H7) binary data with the watch's own exit status over adb shell -T"
+          adb features | tr ',' '\n' | grep -qx shell_v2 && echo "SELFTEST PASS: the connection supports shell protocol v2" || { echo "SELFTEST FAIL: no shell_v2"; RC=1; }
+          adb shell -T run-as $DEV tar -cf - files > t-shell.tar 2>t-shell.err; R1=$?
+          adb exec-out run-as $DEV tar -cf - files > t-exec.tar 2>/dev/null
+          [ "$R1" = 0 ] && cmp t-shell.tar t-exec.tar && echo "SELFTEST PASS: shell -T is binary-safe (identical bytes to exec-out), status 0" || { echo "SELFTEST FAIL: shell -T bytes or status ($R1)"; RC=1; }
+          adb shell -T run-as $DEV tar -cf - files rbsb_no_such_path > t-bad.tar 2>t-bad.err; R2=$?
+          python3 -c "import sys, tarfile; n=[m.name for m in tarfile.open(sys.argv[1]).getmembers()]; print('  archive members:', len(n)); sys.exit(0 if any(x.startswith('files') for x in n) else 1)" t-bad.tar; R3=$?
+          [ "$R2" != 0 ] && [ "$R3" = 0 ] && echo "SELFTEST PASS: a remote tar that fails (status $R2) can still produce a complete-looking archive, and its status is passed back" || { echo "SELFTEST FAIL: remote status not seen ($R2, $R3)"; RC=1; }
+          # the script refuses a backup whose remote tar failed, although the archive looks complete
+          cat > adb-badtar <<'SH'
+          #!/bin/bash
+          if [[ " $* " == *" tar -cf - "* ]]; then exec adb "$@" rbsb_no_such_path; fi
+          exec adb "$@"
+          SH
+          chmod +x adb-badtar; snap b0.tar; meta b0.meta
+          RBSB_ADB=$PWD/adb-badtar RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_OUT=$PWD/run0 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run0.txt 2>&1; E0=$?; tail -4 run0.txt
+          meta b0after.meta; snap b0after.tar
+          [ "$E0" = 1 ] && grep -q "remote status" run0.txt && grep -q "No complete, verified backup" run0.txt && diff b0.meta b0after.meta && same b0.tar b0after.tar && settings_back && echo "SELFTEST PASS: the script refuses it, nothing changed on the watch" || { echo "SELFTEST FAIL: bad remote tar not refused ($E0)"; RC=1; }
+
           # run 1 starts with app_dxmaker_cache absent: its own instrumentation creates it, and restoring must remove it
           adb shell run-as $DEV rm -rf app_dxmaker_cache
-          RC=0; snap before.tar; meta before.meta
+          snap before.tar; meta before.meta
           grep -q app_dxmaker_cache before.meta && { echo "SELFTEST FAIL: app_dxmaker_cache not absent before run 1"; RC=1; }
           echo "== 1. a short complete run (app_dxmaker_cache absent before)"
           RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run1 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run1.txt 2>&1; E1=$?; echo "exit $E1"
           cat run1.txt; echo "-- journal"; cat run1/private/journal.log
           [ "$E1" = 0 ] && echo "SELFTEST PASS: exit 0" || { echo "SELFTEST FAIL: exit $E1"; RC=1; }
-          grep -q '^COMPLETE' run1/private/restore-status.txt && [ ! -e run1/private/recovery-pending ] && echo "SELFTEST PASS: restoration complete, nothing pending" || { echo "SELFTEST FAIL: restoration status"; RC=1; }
+          grep -qx 'OUTCOME=EXACT' run1/private/restore-committed && [ ! -e run1/private/recovery-pending ] && echo "SELFTEST PASS: outcome committed EXACT, nothing pending" || { echo "SELFTEST FAIL: restoration status"; RC=1; }
           meta after1.meta; diff before.meta after1.meta && echo "SELFTEST PASS: metadata identical (permissions, owner, label), no folders left" || { echo "SELFTEST FAIL: metadata"; RC=1; }
           grep -q "data: swap app_dxmaker_cache done" run1/private/journal.log && ! adb shell run-as $DEV ls -a | tr -d '\r' | grep -qx app_dxmaker_cache && echo "SELFTEST PASS: app_dxmaker_cache created by the run, removed on restore" || { echo "SELFTEST FAIL: app_dxmaker_cache after run 1"; RC=1; }
           grep -q ',PASS,' run1/results/repeats.csv && echo "SELFTEST PASS: at least one PASS" || { echo "SELFTEST FAIL: no PASS"; RC=1; }

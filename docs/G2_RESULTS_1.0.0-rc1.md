@@ -1,6 +1,6 @@
 # G2 results: 1.0.0-rc1 release hardening and the G1 investigations
 
-Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4; A53: script 1.0.2, every record and command checked, §7.3.5; A54: fifth folder `app_dxmaker_cache`, §7.3.6) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4; A53: script 1.0.2, every record and command checked, §7.3.5; A54: fifth folder `app_dxmaker_cache`, §7.3.6; A55: script 1.0.3, §7.3.7) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
 
 **Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
 - **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
@@ -643,6 +643,41 @@ Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: 
    - the Tile's absence user-confirmed only;
    - the device-side status of `exec-out` not reliably passed back;
    - Samsung's behaviour still to be seen on the watch.
+
+#### 7.3.7 Script 1.0.3: committed outcomes, honest status, checked settings and copies (A55)
+
+**Why:** James reviewed the delivered 1.0.2 files (7724808723, 7724918453). Confirmed in the script:
+- **Final status:** unchecked (L547, L553), and a journal failure after the completion decision changed nothing.
+- **Wording:** the no-pending message claimed exact restoration even after a keep (L571); "Nothing is lost" overclaimed.
+- **`ls -a; echo RBSB_OK`** (L443, L618): it could mask a failed listing.
+- **The test settings:** applied without status or read-back (L690–692).
+- **The guide:** clear-data was the default recovery.
+- **His question:** how completeness is shown without the remote tar status.
+
+**Approved:** H1–H7 plus James's refinements (7725038285), relayed in 7725110994. Script, CI, tests, docs and kit only.
+
+| Item | 1.0.3 | Tests (simulated unless stated) |
+|---|---|---|
+| H1 Outcome, two-phase | Each pass decides **EXACT**, **KEPT** (verified except items you chose to keep, named; **not exact**) or **INCOMPLETE**.<ul><li>**Phase 1:** `restore-status.txt` with `STATE=PRE-COMMIT` (checked), a journal line (checked), then `recovery-pending` removed (checked). If that removal's folder fsync fails, it is written again.</li><li>**Phase 2, the last step:** `restore-committed` (checked).</li></ul>A recorded outcome is trusted later **only** from `restore-committed` with nothing pending | Status write failing; commit journal failing; the removal not reaching the disk (written again → full pass later); removal not on disk **and** not re-writable (later: PRE-COMMIT not trusted → read-only check); final commit write failing (later read-only check, clean and with a difference) |
+| H2 Honest reporting and read-only check | No-pending: **EXACT** committed → exit 0; **KEPT** committed → "NOT EXACT … kept: …", **exit 4**. Otherwise a **read-only check**:<ul><li>no app stopped, nothing written, stopped or removed on the watch;</li><li>identity and the backup checked first;</li><li>data listing and top-level checked; settings read; the Tile *not* claimed (it reports the journal's last Tile entry);</li><li>unreliable or unreachable → incomplete (exit 3);</li><li>a difference → nothing changed on the watch, `restore` re-armed on the PC, exit 3.</li></ul>Keep choices are durable (`kept-data`, `kept-settings`), persist across interrupted recovery, and are never asked again | The read-only calls asserted (no force-stop, put, delete, mv, rm, tar -xf, mkdir or Tile broadcast); keep then an interrupted commit → the next restore honours the keep without asking, KEPT, exit 4; later "NOT EXACT" wording |
+| H3 Listings | `ls -a && echo RBSB_OK`, and `.` must be listed (L443, L618) | `ls` failing at the preflight; `ls` failing at the final check → NOT VERIFIED, exit 3, then fixed |
+| H4 Test settings | Applied with status checked, then read back **exactly**: stay-awake **mask 7** (AC, USB, wireless), timeout 1800000, font 1.0. Otherwise a stop **before any timing**, and everything restored. `svc power` is no longer used | Values that don't read back; the command failing: both stopped before timing, nothing changed. Restore-time put failures tested separately |
+| H5 Recovery | The guide's recovery for an unexpected folder:<ol><li>inspect it;</li><li>**`save-extra RESULTS NAME`**: a verified copy with the watch's own status, compared file by file with a watch listing, safe names only, stored with its SHA-256, nothing changed on the watch;</li><li>the owner's own decision to remove **only that folder**;</li><li>`restore`.</li></ol>Clear-data is a last resort, with an explicit warning | `save-extra`: the copy verified and the watch unchanged; scope names, unsafe names and missing folders refused; non-zero remote status refused with nothing saved; after removal of only that folder → EXACT |
+| H6 Wording | "Nothing is lost" replaced: the backup of the five folders and three settings stays on the PC, replaced data is kept on the watch until verified, and **anything outside the five folders was not backed up** | |
+| H7 Remote status | Every copy from the watch comes over **`adb shell -T`**: no PTY (binary-safe), and shell protocol v2 (stdout apart from stderr, the remote exit status passed back). **The preflight refuses a connection without `shell_v2`; there is no `exec-out` fallback** (the simulated adb logs any `exec-out` tar as a violation). The end-of-archive and listing checks are kept | No `shell_v2` → refused before any change; a complete-looking tar with remote status 1 → refused. **Emulator:** EMU_H7 |
+
+**Remaining limits:**
+1. **No claim of crash-proof recovery:** SIGKILL, power loss or a host crash mid-step can leave a pass unfinished. The two-phase records and the read-only check make a later `restore` either finish or check, never trust an uncommitted outcome.
+2. **If both the removal of `recovery-pending` and its re-write fail:** that run is exit 3, and a later `restore` does a read-only check, not a full pass. A difference it finds re-arms `restore`.
+3. **A keep is final for that item:** the script won't offer a replace again, though the backup stays on the PC.
+4. **An unexpected folder needs the owner's manual removal** (after `save-extra`).
+5. **Unchanged:**
+   - mtimes not compared;
+   - data verified at the moment of restoration;
+   - the Tile's absence user-confirmed only;
+   - Samsung's behaviour still to be seen on the watch.
+
+**Results:** RESULTS_103
 
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 

@@ -832,4 +832,23 @@ Nothing installed on the watch or run there.
 
 Nothing installed on the watch or run there.
 
+## 15 Dec 2026, 18:46–18:53 · Script 1.0.3 approved (A55)
+
+**Shane (18:46):** "James has replied".
+- **James (7724808723, 7724918453):** the delivered kit's bytes all pass. Found: unchecked final status, the no-pending wording after a keep, `ls; echo` masking failures, unchecked test settings, clear-data recovery and "Nothing is lost" overclaims; asked about the `exec-out` status.
+- **Claude (7725021615):** all confirmed with line references; the `exec-out` answer (completeness by content equivalence); H1–H7 proposed.
+
+**Shane (18:53):** "Approved. Check James reply".
+- **James (7725038285):** H1–H7 with refinements:
+  - the overall unlink/fsync case made explicit;
+  - EXACT never mistaken for committed;
+  - a read-only check that changes nothing and makes no Tile claim;
+  - KEPT persistent and distinct;
+  - the exact stay-awake mask;
+  - the saved copy verified;
+  - shell v2 required, with no `exec-out` fallback, tested on the emulator.
+- **Owner approval relayed (7725110994).**
+
+**Done:** `rbsb-watch-tiletest` 1.0.3 (G2 report §7.3.7). Nothing installed on the watch or run there.
+
 Created By Shane BlackbuRn

@@ -1,6 +1,6 @@
 # Physical Tile warning-expiry test: guide
 
-Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952).
+Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994).
 
 **Nothing in this kit has been installed or run on your watch.** Installing and running it each need your go-ahead.
 
@@ -69,7 +69,7 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
 |---|---|
 | `rbsb-weather-watch_1.0.0-rc1_debug.apk` | The rc1 development app (`.dev`, test key, debug) |
 | `rbsb-weather-watch_1.0.0-rc1_tiletest.apk` | Its on-device test package (`.dev.test`) |
-| `rbsb-watch-tiletest` | The PC script, 1.0.2 |
+| `rbsb-watch-tiletest` | The PC script, 1.0.3 |
 | `PHYSICAL_TILE_TEST_GUIDE.md` | This guide |
 | `SHA256SUMS` | Checksums of all of the above |
 
@@ -126,13 +126,16 @@ No script survives everything. A forced kill (`kill -9`), a power cut, or the PC
    - turn "stay awake while charging" off in Developer options;
    - Settings → Display → Font size.
 2. **The development Tile:** touch and hold it, then remove it.
-3. **The development app's data:**
-   - **if `restore` refused:** connect the watch the backup came from, with the same system and development app, then run `restore` again;
-   - **otherwise:** clear the development app's data (Settings → Apps → RBSB-Weather (dev) → Storage → Clear data). The next phone sync refills its weather; its own settings go back to defaults.
-4. **Folders left from an interrupted restore:** clearing the data in step 3 removes them (`rbsb_restore_staging`, `rbsb_restore_old`, beside the app's data). The preflight refuses to start a new test while they exist.
-5. **A folder that appeared during the test** (the script names it, and `restore` keeps ending with exit 3):
-   - the script never removes a folder outside what it backed up;
-   - clearing the development app's data (step 3) removes it; then run `restore` again. Its check of the five folders then finds them changed (empty) and asks whether to replace them with the backup: answer `r`.
+3. **The development app's data, if `restore` refused:** connect the watch the backup came from, with the same system and development app, then run `restore` again. It only acts on that watch.
+4. **Folders left from an interrupted restore** (`rbsb_restore_staging`, `rbsb_restore_old`, beside the app's data): `restore` removes them once the data are verified. The preflight refuses to start a new test while they exist.
+5. **A folder that appeared during the test,** outside the backup (the script names it, and `restore` keeps ending with exit 3). The script never removes it. Deal with only that folder:
+   1. **Look at it:** `adb shell run-as io.github.shanebl030glitch.rbsbweather.dev ls -laR <folder>`.
+   2. **Save a verified copy to your PC first:** `bash rbsb-watch-tiletest save-extra ~/rbsb-tiletest-<date> <folder>`. It refuses unsafe names and anything the backup handles. It copies with the watch's own exit status checked, compares every file with a listing taken on the watch, and stores the copy with its SHA-256 in the results folder's `private` folder. Nothing on the watch is changed.
+   3. **Decide yourself** whether it should go. If so, remove **only that folder:** `adb shell run-as io.github.shanebl030glitch.rbsbweather.dev rm -r <folder>`.
+   4. Run `restore` again.
+6. **Last resort only,** if none of the above can be done: clear the development app's data (Settings → Apps → RBSB-Weather (dev) → Storage → Clear data).
+   - **Warning:** this deletes everything in the app's data, including its caches and anything outside the five backed-up folders, unexpected data included. Save first (step 5.2).
+   - Afterwards `restore` puts the five folders back if you answer `r`.
 
 **Your production app is never involved,** in a test or in a recovery.
 
@@ -153,10 +156,11 @@ No script survives everything. A forced kill (`kill -9`), a power cut, or the PC
 
 | Code | Meaning |
 |---|---|
-| 0 | Finished; everything restored and checked |
+| 0 | Finished; everything restored **exactly** and checked |
+| **4** | Finished, but **not an exact restoration:** in a later `restore` you chose to keep the app's data or your screen settings as they were. The output names what was kept, and a later `restore` keeps saying so |
 | 1 | Stopped by an error (the message says which); anything changed was restored and checked |
 | 130 | Stopped by you; everything restored and checked |
-| **3** | **Restoration incomplete** (also if your PC's disk filled up, or you didn't answer a replace/keep question). The last lines list what is still to put back. Nothing is lost: the backup stays on your PC, and on the watch any replaced data is kept beside the app's data. Finish it with `bash rbsb-watch-tiletest restore ~/rbsb-tiletest-<date>`. That is safe to run as often as needed, and ends with 0 once everything is checked |
+| **3** | **Restoration incomplete** (also if your PC's disk filled up, or you didn't answer a replace/keep question). The last lines list what is still to put back. **The backup of the five folders and the three screen settings stays on your PC; on the watch, data replaced by the restore is kept in `rbsb_restore_old` until verified. Anything outside those five folders was not backed up.** Finish it with `bash rbsb-watch-tiletest restore ~/rbsb-tiletest-<date>`. That is safe to run as often as needed, and ends with 0 (or 4, if you kept something) once everything is checked |
 
 ## If something goes wrong
 

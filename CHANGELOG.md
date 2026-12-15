@@ -49,6 +49,12 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **`rbsb-watch-tiletest` 1.0.3** (A55: utility, CI, tests and docs only; not installed or run):
+  - **The outcome:** each restoration ends EXACT, KEPT (not exact; exit 4) or INCOMPLETE, committed in two phases. A later `restore` trusts only a committed outcome; otherwise it checks the watch read-only (nothing stopped or written on the watch, no Tile claim). Keep choices are durable and reported as not exact.
+  - **Settings and listings:** the test settings are read back exactly (stay-awake mask 7) before any timing, and `ls` failures are caught.
+  - **New `save-extra` mode:** a verified copy of an unexpected folder before any owner-decided removal; the guide's recovery is now targeted, with clear-data a last resort.
+  - **Copies:** every copy from the watch goes over `adb shell -T` with shell v2 required (the watch's own exit status), with no `exec-out` fallback.
+  - **Wording:** accurate (no "Nothing is lost").
 - **`rbsb-watch-tiletest` 1.0.2, fifth folder** (A54):
   - `app_dxmaker_cache` (the AndroidX test runner's folder, which a test run creates) is backed up, restored and verified like the other four: removed if the test created it, restored exactly if it was there before;
   - a top-level folder that appears during a test outside the scope is reported, never removed, and restoration stays incomplete;
