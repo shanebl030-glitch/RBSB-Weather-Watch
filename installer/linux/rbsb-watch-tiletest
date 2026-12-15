@@ -15,10 +15,12 @@
 #      - the development app is stopped first (its running state changes; its data and settings don't);
 #      - the screen settings it will change (stay awake, screen timeout, font size), each read twice,
 #        checked and plausible;
-#      - the development app's data: exactly the folders files, shared_prefs, databases and no_backup of
-#        its data folder. NOT a whole-app backup: cache and code_cache (system-managed), device-protected
-#        and external storage are not included, and the preflight refuses if the data folder holds
-#        anything else. Kept on the PC only, never in the results ZIP.
+#      - the development app's data: exactly the folders files, shared_prefs, databases, no_backup and
+#        app_dxmaker_cache (the AndroidX test runner's own folder, which a test run creates) of its data
+#        folder. NOT a whole-app backup: cache and code_cache (system-managed), device-protected and
+#        external storage are not included; the preflight refuses if the data folder holds anything
+#        else, and a folder that appears there during the test is reported, never removed. Kept on the
+#        PC only, never in the results ZIP.
 #   3. The repeats (as test A on the emulators), each judged from screen captures every ~5 s:
 #      - stores a TEST warning ("TEST - not a real warning", place "TEST DATA") in the development
 #        app's own storage, ending 100 s later, with the data turning 3 h old GAP s after that;

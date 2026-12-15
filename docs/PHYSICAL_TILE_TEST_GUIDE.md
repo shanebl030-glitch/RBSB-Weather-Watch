@@ -1,6 +1,6 @@
 # Physical Tile warning-expiry test: guide
 
-Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642).
+Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952).
 
 **Nothing in this kit has been installed or run on your watch.** Installing and running it each need your go-ahead.
 
@@ -21,10 +21,12 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
 - **Backed up first; every record is checked as it is written and read back before anything changes.** If anything can't be recorded on your PC (a full disk, say), the script stops with nothing changed on the watch.
   - **Your screen settings** (stay awake on the charger, screen timeout, font size): each is read twice and must make sense.
   - **The development app's data:**
-    - exactly four folders of its data folder: `files` (its weather and settings), `shared_prefs`, `databases` and `no_backup`;
+    - exactly five folders of its data folder: `files` (its weather and settings), `shared_prefs`, `databases`, `no_backup`, and `app_dxmaker_cache`;
+    - `app_dxmaker_cache` isn't the app's data. Android's test runner, inside the test APK, creates it whenever the test package runs. Backing it up means the restore removes it again if the test created it, or puts it back exactly if it was already there;
     - every folder and file, with size, content, permissions, owner and security label;
     - if the backup doesn't match what is on the watch, the script stops and nothing is changed.
   - **This is not a whole-app backup.** The app's `cache` and `code_cache` (which Android manages and may clear itself) and any other storage are not included. The preflight refuses to start if the app's data folder holds anything else.
+  - **If a new folder appears in the app's data folder during the test,** outside those five and the caches, the script leaves it alone and doesn't count restoration as complete (exit 3). This isn't expected; the folder would come from the app or Android, not from the test. See "Manual recovery".
 - **Restored at the end, also if you stop it with Ctrl+C or close the terminal, and checked:**
   - **the app's data:**
     - the backup is checked again before use;
@@ -128,6 +130,9 @@ No script survives everything. A forced kill (`kill -9`), a power cut, or the PC
    - **if `restore` refused:** connect the watch the backup came from, with the same system and development app, then run `restore` again;
    - **otherwise:** clear the development app's data (Settings → Apps → RBSB-Weather (dev) → Storage → Clear data). The next phone sync refills its weather; its own settings go back to defaults.
 4. **Folders left from an interrupted restore:** clearing the data in step 3 removes them (`rbsb_restore_staging`, `rbsb_restore_old`, beside the app's data). The preflight refuses to start a new test while they exist.
+5. **A folder that appeared during the test** (the script names it, and `restore` keeps ending with exit 3):
+   - the script never removes a folder outside what it backed up;
+   - clearing the development app's data (step 3) removes it; then run `restore` again. Its check of the five folders then finds them changed (empty) and asks whether to replace them with the backup: answer `r`.
 
 **Your production app is never involved,** in a test or in a recovery.
 

@@ -253,6 +253,9 @@ run restore "$RBSB_OUT"
 ok "  restore while it is still there: still exit 3, still untouched" "[ $(rc) = 3 ] && [ -d '$FT/appdata/app_webview' ]"
 rmdir "$FT/appdata/app_webview"; run restore "$RBSB_OUT"
 ok "  removed by hand (the guide's manual step), restore: verified, exit 0" "[ $(rc) = 0 ] && same_as_orig && nomarkers && [ ! -e '$RBSB_OUT/private/recovery-pending' ]"
+setup; touch "$FT/dirty-on-stayon" "$FT/create-unexpected-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+find "$FT/appdata" -mindepth 1 -delete; run restore "$RBSB_OUT"
+ok "  the guide's other route: app data cleared, restore (answer r): the five folders restored, exit 0" "[ $(rc) = 0 ] && same_as_orig && nomarkers && grep -q 'you chose to replace' '$RBSB_OUT/private/journal.log'"
 
 echo; echo "TILETEST TESTS: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
