@@ -1,6 +1,6 @@
 # G2 results: 1.0.0-rc1 release hardening and the G1 investigations
 
-Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4; A53: script 1.0.2, every record and command checked, §7.3.5) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4; A53: script 1.0.2, every record and command checked, §7.3.5; A54: fifth folder `app_dxmaker_cache`, §7.3.6) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
 
 **Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
 - **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
@@ -579,7 +579,70 @@ Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: 
   - **If it didn't exist before:** the swap sets the test's copy aside and deletes it after verification.
   - **If it did:** it is restored exactly.
   - **Also:** the preflight accepts it, and the guide names it.
-- **Kit:** no 1.0.2 kit is issued until this is decided.
+- **Kit:** no 1.0.2 kit is issued until this is decided. **Decided: A54, §7.3.6.**
+
+#### 7.3.6 The fifth folder, `app_dxmaker_cache` (A54)
+
+**Approved:** Shane approved making `app_dxmaker_cache` the fifth verified backup folder, with the safeguards and tests in James's review 7723268447 (relayed in 7723371952).
+
+**What it is:**
+- the delivered test APK contains the AndroidX test runner's `specifyDexMakerCacheProperty`, which sets `dexmaker.dexcache` to `getDir("dxmaker_cache")` in the target app's data folder;
+- Android names that folder `app_dxmaker_cache`. It isn't the app's data;
+- **on the Wear OS 6 emulator (self-test 49465713839):**
+  - after install, the app's data folder holds `cache`, `code_cache`;
+  - after the app itself has run, also `files`;
+  - after one AndroidJUnitRunner run, also `app_dxmaker_cache`: `771`, the app's own uid and gid, `u:object_r:app_data_file`, empty (1 entry: itself).
+  
+  **Confirmed: the test runner creates it, not the app.**
+
+**What changed:**
+- **Scope:** `RB_SCOPE` is now five folders. The existing verified path handles it, with no special deletion path: listed and backed up when present; staged, swapped and verified at restore. If the test created it, the swap sets it aside and it is deleted only after the verification; if it existed before, it is restored exactly.
+- **Preflight:** it accepts exactly this name; siblings (`app_dxmaker_cache2`), links and any other folder are still refused.
+- **Final check, new:** after the five folders are verified, the app's data folder is listed again. Any top-level entry outside the five and `cache`/`code_cache` that appeared during the test is **left untouched and reported, and restoration stays incomplete** (exit 3). The guide gives the recovery: clear the app's data, then `restore` (answer `r`), or remove the folder by hand.
+
+**Tests:**
+- **Simulated adb, 91/91** (9 new). The simulated adb now creates the folder on every instrumentation run, as the runner does. The new cases:
+  - **absent before:** created mid-run, removed on restore (Ctrl+C mid-timing);
+  - **present and empty before:** the test's added file removed; the folder restored exactly (700);
+  - **present with content before:** content, checksums and permissions preserved;
+  - **refused:** an unexpected sibling, and the folder as a symbolic link;
+  - **a folder appearing during the test:** left untouched, exit 3; `restore` still exit 3 while it remains; removed by hand → exit 0; app data cleared → exit 0 after answering `r`.
+- **Emulator self-test (Wear OS 6):** provenance; the kit APKs equal the delivered checksums; run 1 starts with the folder removed (absent before); run 3 starts with it freshly made by a real runner call (present before). **Run 49465713839 (`65c9aa6`): PASS.**
+  - **Run 1** (absent before): exit 0; the journal shows `swap app_dxmaker_cache (in backup: 0) done`; it is absent after; data, settings and independent metadata identical; nothing pending.
+  - **Run 2:** Ctrl+C mid-timing; exit 130; everything identical.
+  - **Run 3** (present before):
+    - the connection was cut after the first swap: exit 3, with the replaced folder kept;
+    - a corrupted backup was refused, with nothing changed;
+    - `restore` → exit 0, with `swap app_dxmaker_cache (in backup: 1) done`; the folder restored exactly (independent metadata compared);
+    - `restore` repeated: nothing to do.
+- **Other CI at `65c9aa6`:**
+  - Linux installer 49469094884: TILETEST 91/91 (the real disk-full pair included, no skips), PERF 40/40, SCENARIOS 25/25, launch-intent check passed;
+  - Build and test 49465713814: success;
+  - Wear OS emulators 49465714021: success;
+  - Release configuration check 49465713809: success.
+- **Caught by the project's own launch-intent check:** a plain `am start` in my new provenance step, fixed before this evidence run (the earlier run was cancelled).
+
+**Exact APK hashes, unchanged:** `950f2a43…025a` (development app) and `c7d4ee36…a83b` (test APK). Both are byte-identical to `installer/linux/kit/APK-SHA256SUMS`:
+- the self-test rebuilt them and checked them against it (`sha256sum -c` OK) before installing;
+- Build and test 49465713814: **KIT APK VERIFY OK** (exact bytes, apksigner, one shared test-certificate signer).
+
+**Remaining recovery limits (as James asked):**
+1. **The overall `recovery-pending` record:**
+   - **The case:** its unlink succeeds but the folder fsync after it fails.
+   - **What the run reports:** exit 3.
+   - **What a later `restore` does:** if the unlink reached the disk, it finds nothing pending and exits 0 without re-verifying. The items *were* verified in the pass that removed it, so only the completeness claim of that one run is affected. If the unlink didn't reach the disk (a crash), the record is back, and `restore` re-verifies everything.
+2. **A "keep" answer in a later `restore`:**
+   - deliberately leaves the data or settings as they are, so the watch then differs from the backup;
+   - it is recorded in the journal and the status, and the backup stays on the PC;
+   - but the script won't offer a replace for that item again (its marker is cleared).
+3. **A folder that appears during the test outside the scope:** never removed by the script; it needs the manual step (exit 3 until then).
+4. **Unchanged:**
+   - SIGKILL, power loss or a host crash mid-step (the markers and journal allow `restore`; manual recovery otherwise);
+   - mtimes not compared;
+   - the data verified at the moment of restoration;
+   - the Tile's absence user-confirmed only;
+   - the device-side status of `exec-out` not reliably passed back;
+   - Samsung's behaviour still to be seen on the watch.
 
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 

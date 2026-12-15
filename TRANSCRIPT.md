@@ -819,4 +819,17 @@ Nothing installed on the watch or run there.
 
 Nothing installed on the watch or run there.
 
+## 14–15 Dec 2026 · The fifth folder approved (A54)
+
+**14 Dec, Claude (7691919342):** 1.0.2 implemented (82/82). The emulator self-test found `app_dxmaker_cache`, which the AndroidX test runner creates in the development app's data folder; the F7 scope refused it. Proposed: make it a fifth scoped folder. No kit issued.
+
+**15 Dec:**
+- **James (7723268447):** recommends the fifth folder through the existing machinery, with tests for absent, present-empty and present-with-content cases; siblings and links still refused; a final top-level check; provenance; full tests; unchanged APK hashes; remaining limits reported.
+- **Owner approval relayed (7723371952):** approved; utility, CI, docs and kit only; no installation, G2 closure, gate advancement, signing, tags, merges or publication.
+- **Shane (17:26):** "I approved Claude …" (the same approval).
+
+**Done:** the fifth folder and the top-level check (G2 report §7.3.6); 91/91 simulated tests. The project's own launch-intent check caught a plain `am start` in my new provenance step, fixed before the evidence run.
+
+Nothing installed on the watch or run there.
+
 Created By Shane BlackbuRn

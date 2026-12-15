@@ -49,6 +49,11 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **`rbsb-watch-tiletest` 1.0.2, fifth folder** (A54):
+  - `app_dxmaker_cache` (the AndroidX test runner's folder, which a test run creates) is backed up, restored and verified like the other four: removed if the test created it, restored exactly if it was there before;
+  - a top-level folder that appears during a test outside the scope is reported, never removed, and restoration stays incomplete;
+  - 91 simulated tests;
+  - the emulator self-test checks provenance, the exact delivered APK hashes, and both cases (absent before, present before).
 - **`rbsb-watch-tiletest` 1.0.2: every record and command checked** (A53: utility, CI, tests and docs only; not installed or run):
   - **Records:** every durable record, marker and journal line is checked, and everything stored is read back before the first change. An overall `recovery-pending` record stays until every item succeeds in one pass, so missing markers never count as success; `unmark` is verified.
   - **Commands:** tar and listing statuses are checked; the tar needs its end-of-archive blocks; the listing fails on any part-way error; `pidof` and force-stop status are told apart from failures.
