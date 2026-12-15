@@ -664,7 +664,11 @@ Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: 
 | H4 Test settings | Applied with status checked, then read back **exactly**: stay-awake **mask 7** (AC, USB, wireless), timeout 1800000, font 1.0. Otherwise a stop **before any timing**, and everything restored. `svc power` is no longer used | Values that don't read back; the command failing: both stopped before timing, nothing changed. Restore-time put failures tested separately |
 | H5 Recovery | The guide's recovery for an unexpected folder:<ol><li>inspect it;</li><li>**`save-extra RESULTS NAME`**: a verified copy with the watch's own status, compared file by file with a watch listing, safe names only, stored with its SHA-256, nothing changed on the watch;</li><li>the owner's own decision to remove **only that folder**;</li><li>`restore`.</li></ol>Clear-data is a last resort, with an explicit warning | `save-extra`: the copy verified and the watch unchanged; scope names, unsafe names and missing folders refused; non-zero remote status refused with nothing saved; after removal of only that folder → EXACT |
 | H6 Wording | "Nothing is lost" replaced: the backup of the five folders and three settings stays on the PC, replaced data is kept on the watch until verified, and **anything outside the five folders was not backed up** | |
-| H7 Remote status | Every copy from the watch comes over **`adb shell -T`**: no PTY (binary-safe), and shell protocol v2 (stdout apart from stderr, the remote exit status passed back). **The preflight refuses a connection without `shell_v2`; there is no `exec-out` fallback** (the simulated adb logs any `exec-out` tar as a violation). The end-of-archive and listing checks are kept | No `shell_v2` → refused before any change; a complete-looking tar with remote status 1 → refused. **Emulator:** EMU_H7 |
+| H7 Remote status | Every copy from the watch comes over **`adb shell -T`**: no PTY (binary-safe), and shell protocol v2 (stdout apart from stderr, the remote exit status passed back). **The preflight refuses a connection without `shell_v2`; there is no `exec-out` fallback** (the simulated adb logs any `exec-out` tar as a violation). The end-of-archive and listing checks are kept | No `shell_v2` → refused before any change; a complete-looking tar with remote status 1 → refused. **Emulator 49479846211:**
+  - `shell_v2` present;
+  - `shell -T` bytes identical to `exec-out`, status 0;
+  - a remote tar with a missing path → status 1 with a complete-looking 8-member archive;
+  - **the script refused it** (three attempts, "remote status 1"), with nothing changed on the watch. |
 
 **Remaining limits:**
 1. **No claim of crash-proof recovery:** SIGKILL, power loss or a host crash mid-step can leave a pass unfinished. The two-phase records and the read-only check make a later `restore` either finish or check, never trust an uncommitted outcome.
@@ -677,7 +681,19 @@ Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: 
    - the Tile's absence user-confirmed only;
    - Samsung's behaviour still to be seen on the watch.
 
-**Results:** RESULTS_103
+**Results at `c6ceb5c`:**
+- **Simulated adb:** **120/120** (28 new; the real disk-full pair included). Linux installer CI 49479846376: TILETEST 120/120, PERF 40/40, SCENARIOS 25/25, launch-intent check passed, no skips.
+- **Emulator self-test 49479846211: PASS:**
+  - the H7 checks above;
+  - provenance;
+  - the kit APKs equal the delivered checksums;
+  - the test settings read back exactly on the real device ("stay awake 7, screen timeout 1800000, font size 1.0") in every run;
+  - **run 1:** `RESTORATION COMPLETE AND EXACT`; journal `commit: EXACT, phase 1 recorded` and `commit: EXACT, recovery-pending removed`; `restore-committed` OUTCOME=EXACT; `app_dxmaker_cache` removed;
+  - **run 2:** Ctrl+C mid-timing, EXACT;
+  - **run 3:** a cut mid-swap → exit 3; a corrupted backup refused; `restore` → EXACT committed; `app_dxmaker_cache` restored exactly; repeated → nothing to do.
+- **Build and test 49479846234: success,** KIT APK VERIFY OK. **Wear OS emulators 49479846233: success.**
+- **Release configuration 49479846269:** failed on a Maven Central download (`kotlinx-coroutines-play-services` couldn't be fetched); rerun: **success** (Wear OS 4 and Wear OS 6).
+- **APKs unchanged:** `950f2a43…025a` and `c7d4ee36…a83b`.
 
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 
