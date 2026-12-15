@@ -103,7 +103,7 @@ jobs:
           DEV=io.github.shanebl030glitch.rbsbweather.dev
           # provenance of app_dxmaker_cache (A54): the app's data folder before any instrumentation, and after one
           echo "-- the development app's data folder after install, before any instrumentation:"; adb shell run-as $DEV ls -a | tr -d '\r' | tee prov-before.txt
-          adb shell am start -W -n $DEV/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null 2>&1; sleep 5; adb shell am force-stop $DEV
+          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $DEV/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null 2>&1; sleep 5; adb shell am force-stop $DEV
           echo "-- after the app itself has run (no instrumentation yet):"; adb shell run-as $DEV ls -a | tr -d '\r' | tee prov-app.txt
           # the development app in a known state, like a watch that has had a phone sync, and distinctive settings
           adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario fresh_day $DEV.test/androidx.test.runner.AndroidJUnitRunner | tail -1
