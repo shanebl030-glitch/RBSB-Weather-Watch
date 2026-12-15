@@ -31,6 +31,9 @@
 #   tar-exit-nonzero             the backup tar is complete but adb exits non-zero
 #   tar-no-eof                   the backup tar lacks its end-of-archive blocks (Python's tarfile still reads it)
 #   tile-remove-wakes-app        removing the Tile makes the "app" write a file
+#   create-unexpected-on-stayon  an unexpected folder (app_webview) appears in the app's data folder mid-test
+#   Every "am instrument" creates app_dxmaker_cache (empty, 700) in the app's data folder, as the AndroidX test
+#   runner does on a watch.
 #   fill-pc-disk-on (pattern)    when a call contains the pattern, the PC filesystem holding $RBSB_OUT is filled
 # Commands sent as "shell sh -c '...'" run through small shims (am, pidof, settings, input) that come back here,
 # with real exit statuses (pidof: 0 found, 1 none).
@@ -131,8 +134,9 @@ case "$c" in
   "dumpsys package io.github.shanebl030glitch.rbsbweather") echo "    versionName=0.7.3" ;;
   "dumpsys battery") echo "  AC powered: $( [ "$(cat "$FT/plugged")" = 1 ] && echo true || echo false)"; echo "  USB powered: false"; echo "  Wireless powered: false"; echo "  level: $(cat "$FT/level")" ;;
   "date +%s") fakenow ;;
-  *"am instrument"*"TileDeviceTest#prepare"*)
-    if [ -f "$FT/tile-visible" ]; then n=$(fakenow)
+  *"am instrument"*)
+    [ -d "$FT/appdata/app_dxmaker_cache" ] || { mkdir "$FT/appdata/app_dxmaker_cache"; chmod 700 "$FT/appdata/app_dxmaker_cache"; }
+    if [[ "$c" == *"TileDeviceTest#prepare"* ]] && [ -f "$FT/tile-visible" ]; then n=$(fakenow)
       printf '%s.000 I RBSBTileSync: PREPARED linger at=%s000\n%s.500 I RBSBTile: TILE request\n' "$n" "$n" "$n" >> "$PRIV/tile-stream.log"; fi ;;
   date*) date "+%Y-%m-%d %H:%M:%S NZDT" ;;
   "pidof $DEV") [ -f "$FT/app-keeps-running" ] && { echo 4321; exit 0; }; exit 1 ;;
@@ -152,6 +156,8 @@ case "$c" in
     [ -f "$PRIV/settings-changed" ] || echo "stay-awake changed before its marker" >> "$FT/violations"
     [ -f "$PRIV/data-changed" ] || echo "session started before the data marker" >> "$FT/violations"
     echo 7 > "$FT/settings.stay_on_while_plugged_in"
+    [ -f "$FT/create-unexpected-on-stayon" ] && mkdir -p "$FT/appdata/app_webview"
+    [ -f "$FT/dirty-on-stayon" ] && [ -d "$FT/appdata/app_dxmaker_cache" ] && echo "runner state" > "$FT/appdata/app_dxmaker_cache/added-during-test.dex"
     [ -f "$FT/dirty-on-stayon" ] && { mkdir -p "$FT/appdata/files/tile-check"; echo "TEST DATA" > "$FT/appdata/files/tile-check/prepared.txt"; echo changed > "$FT/appdata/files/weather/snapshot.bin"; } ;;
   *"operation add-tile"*)
     grep -q . "$PRIV/tile-added" 2>/dev/null || echo "add-tile before its marker" >> "$FT/violations"

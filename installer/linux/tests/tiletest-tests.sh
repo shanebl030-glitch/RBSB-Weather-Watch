@@ -41,7 +41,7 @@ bgdone() { wait "$BG"; echo $? > "$T/rc"; }
 setup; run check "$T/apks"
 ok "check: preflight OK on a good setup" "[ $(rc) = 0 ] && grep -q 'PREFLIGHT OK. Nothing was changed' '$T/out'"
 ok "check: reports the installed APKs are exactly the delivered ones" "grep -q 'exactly the delivered rbsb-weather-watch_1.0.0-rc1_debug.apk' '$T/out' && grep -q 'exactly the delivered rbsb-weather-watch_1.0.0-rc1_tiletest.apk' '$T/out'"
-ok "check: reports the app data is safe to back up and the free space" "grep -q 'files, .* KB, safe to back up (backed up: files shared_prefs databases no_backup; not: cache, code_cache); .* KB free on the watch, .* KB on this PC' '$T/out'"
+ok "check: reports the app data is safe to back up and the free space" "grep -q 'files, .* KB, safe to back up (backed up: files shared_prefs databases no_backup app_dxmaker_cache; not: cache, code_cache); .* KB free on the watch, .* KB on this PC' '$T/out'"
 ok "check: no setting written, no app data changed, no instrumentation, no install" "! grep -qE 'settings put|svc power|tar -xf|rm -rf|mv |mkdir|am instrument|(^| )(install|uninstall|install-multiple)( |$)' '$FT/calls' && same_as_orig"
 ok "check: the production package is only looked up, never addressed" "! grep -E 'io.github.shanebl030glitch.rbsbweather( |\$)' '$FT/calls' | grep -vE 'pm path|dumpsys package' | grep -q ."
 ok "check: records the clock and the watch" "grep -q 'clock: watch' '$T/out' && grep -q 'watch: SM-R950, Android 16' '$T/out'"
@@ -232,6 +232,27 @@ setup; if mount_small; then
   ok "  space freed, restore: exit 0, data and settings as before, nothing pending" "[ $(rc) = 0 ] && same_as_orig && settings_orig && nomarkers && [ ! -e '$RBSB_OUT/private/recovery-pending' ]"
   unmount_small
 else echo "SKIP  disk full after the first change (no tmpfs mount possible here)"; fi
+
+# ------------------------------------------------------------------ 1.0.2 (A54): app_dxmaker_cache, the fifth scoped folder
+setup; touch "$FT/dirty-on-stayon" "$FT/tile-visible"; RBSB_LONG=0 RBSB_SHORT=1 RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"
+for _i in $(seq 1 150); do [ -f "$RBSB_OUT/results/captures/short-1-0-warning-showing.png" ] && break; sleep 0.2; done
+[ -d "$FT/appdata/app_dxmaker_cache" ] && echo yes > "$T/created-mid-run"; sleep 1; kill -INT "$BG"; bgdone
+ok "app_dxmaker_cache absent before, created mid-run by the test runner, removed on restore: exit 130" "[ -f '$T/created-mid-run' ] && [ $(rc) = 130 ] && [ ! -e '$FT/appdata/app_dxmaker_cache' ] && same_as_orig && settings_orig && nomarkers && [ ! -e '$RBSB_OUT/private/recovery-pending' ]"
+setup; mkdir "$FT/appdata/app_dxmaker_cache"; chmod 700 "$FT/appdata/app_dxmaker_cache"; snap > "$T/orig"; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "app_dxmaker_cache present and empty before: the file the test added removed, the folder restored exactly (700)" "[ $(rc) = 1 ] && [ -d '$FT/appdata/app_dxmaker_cache' ] && [ -z \"\$(ls -A '$FT/appdata/app_dxmaker_cache')\" ] && same_as_orig && nomarkers"
+setup; mkdir "$FT/appdata/app_dxmaker_cache"; echo "earlier runner state" > "$FT/appdata/app_dxmaker_cache/earlier.dex"; chmod 600 "$FT/appdata/app_dxmaker_cache/earlier.dex"; chmod 711 "$FT/appdata/app_dxmaker_cache"
+snap > "$T/orig"; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "app_dxmaker_cache present with content before: content, permissions and checksums preserved; the test's file removed" "[ $(rc) = 1 ] && same_as_orig && [ ! -e '$FT/appdata/app_dxmaker_cache/added-during-test.dex' ] && [ \"\$(stat -c %a '$FT/appdata/app_dxmaker_cache/earlier.dex')\" = 600 ] && nomarkers"
+setup; mkdir "$FT/appdata/app_dxmaker_cache2"; run check "$T/apks"
+ok "an unexpected sibling (app_dxmaker_cache2) is still refused" "[ $(rc) = 1 ] && grep -q \"doesn't back up (app_dxmaker_cache2\" '$T/out'"
+setup; ln -s files "$FT/appdata/app_dxmaker_cache"; run check "$T/apks"
+ok "app_dxmaker_cache as a symbolic link is refused" "[ $(rc) = 1 ] && grep -q 'link or special file, which this script won.t back up: app_dxmaker_cache' '$T/out'"
+setup; touch "$FT/dirty-on-stayon" "$FT/create-unexpected-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "a folder outside the scope appearing during the test: left untouched, reported, exit 3" "[ $(rc) = 3 ] && [ -d '$FT/appdata/app_webview' ] && grep -q 'now also holds app_webview' '$T/out' && grep -q 'unexpected top-level entries: app_webview' '$RBSB_OUT/private/journal.log' && [ -f '$RBSB_OUT/private/data-changed' ] && settings_orig"
+run restore "$RBSB_OUT"
+ok "  restore while it is still there: still exit 3, still untouched" "[ $(rc) = 3 ] && [ -d '$FT/appdata/app_webview' ]"
+rmdir "$FT/appdata/app_webview"; run restore "$RBSB_OUT"
+ok "  removed by hand (the guide's manual step), restore: verified, exit 0" "[ $(rc) = 0 ] && same_as_orig && nomarkers && [ ! -e '$RBSB_OUT/private/recovery-pending' ]"
 
 echo; echo "TILETEST TESTS: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

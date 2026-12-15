@@ -63,6 +63,8 @@ jobs:
           cp wear/build/outputs/apk/debug/wear-debug.apk kit/rbsb-weather-watch_1.0.0-rc1_debug.apk
           cp wear/build/outputs/apk/androidTest/debug/wear-debug-androidTest.apk kit/rbsb-weather-watch_1.0.0-rc1_tiletest.apk
           (cd kit && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS)
+          # the emulator runs exactly the delivered APKs (the debug and test builds are reproducible)
+          (cd kit && sha256sum -c ../installer/linux/kit/APK-SHA256SUMS) && echo "SELFTEST PASS: kit APKs are exactly the delivered files" || { echo "SELFTEST FAIL: kit APKs differ from the delivered files"; exit 1; }
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -99,8 +101,17 @@ jobs:
           python3 -m pip install --quiet pillow 2>/dev/null || pip install --quiet --break-system-packages pillow
           adb install -r -t kit/rbsb-weather-watch_1.0.0-rc1_debug.apk > /dev/null && adb install -r -t kit/rbsb-weather-watch_1.0.0-rc1_tiletest.apk > /dev/null
           DEV=io.github.shanebl030glitch.rbsbweather.dev
+          # provenance of app_dxmaker_cache (A54): the app's data folder before any instrumentation, and after one
+          echo "-- the development app's data folder after install, before any instrumentation:"; adb shell run-as $DEV ls -a | tr -d '\r' | tee prov-before.txt
+          adb shell am start -W -n $DEV/io.github.shanebl030glitch.rbsbweather.MainActivity > /dev/null 2>&1; sleep 5; adb shell am force-stop $DEV
+          echo "-- after the app itself has run (no instrumentation yet):"; adb shell run-as $DEV ls -a | tr -d '\r' | tee prov-app.txt
           # the development app in a known state, like a watch that has had a phone sync, and distinctive settings
           adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario fresh_day $DEV.test/androidx.test.runner.AndroidJUnitRunner | tail -1
+          echo "-- after one instrumentation run (AndroidJUnitRunner):"; adb shell run-as $DEV ls -a | tr -d '\r' | tee prov-after.txt
+          adb shell run-as $DEV sh -c "'stat -c \"%n %a %u %g %C %F\" app_dxmaker_cache; ls -la app_dxmaker_cache; find app_dxmaker_cache | wc -l'" | tr -d '\r'
+          if ! grep -qx app_dxmaker_cache prov-before.txt && ! grep -qx app_dxmaker_cache prov-app.txt && grep -qx app_dxmaker_cache prov-after.txt; then
+            echo "SELFTEST PASS: provenance - app_dxmaker_cache absent after install and after the app ran, created by the instrumentation run"
+          else echo "SELFTEST NOTE: provenance not as expected (see the listings above)"; fi
           adb shell settings put global stay_on_while_plugged_in 0; adb shell settings put system screen_off_timeout 15000; adb shell settings put system font_scale 1.1
           adb shell dumpsys battery set ac 1; adb shell dumpsys battery set level 80
           snap() { adb exec-out run-as $DEV tar -cf - files shared_prefs databases no_backup 2>/dev/null > "$1"; }
@@ -120,15 +131,19 @@ jobs:
           }
           # an independent look at the metadata (not the script's own check): every folder and file with
           # permissions, owner, group, SELinux label and size, plus the folders beside the app's data
-          meta() { adb shell run-as $DEV sh -c "'for d in files shared_prefs databases no_backup; do [ -e \$d ] || continue; find \$d -type d -exec stat -c \"%n %a %u %g %C folder\" {} +; find \$d ! -type d -exec stat -c \"%n %a %u %g %C %s %F\" {} +; done; ls -a'" | tr -d '\r' | grep -v -E '^(\.|\.\.)$' | sort > "$1"; }
+          meta() { adb shell run-as $DEV sh -c "'for d in files shared_prefs databases no_backup app_dxmaker_cache; do [ -e \$d ] || continue; find \$d -type d -exec stat -c \"%n %a %u %g %C folder\" {} +; find \$d ! -type d -exec stat -c \"%n %a %u %g %C %s %F\" {} +; done; ls -a'" | tr -d '\r' | grep -v -E '^(\.|\.\.)$' | sort > "$1"; }
           noleft() { ! adb shell run-as $DEV ls -a | tr -d '\r' | grep -q rbsb_restore; }
+          # run 1 starts with app_dxmaker_cache absent: its own instrumentation creates it, and restoring must remove it
+          adb shell run-as $DEV rm -rf app_dxmaker_cache
           RC=0; snap before.tar; meta before.meta
-          echo "== 1. a short complete run"
+          grep -q app_dxmaker_cache before.meta && { echo "SELFTEST FAIL: app_dxmaker_cache not absent before run 1"; RC=1; }
+          echo "== 1. a short complete run (app_dxmaker_cache absent before)"
           RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run1 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run1.txt 2>&1; E1=$?; echo "exit $E1"
           cat run1.txt; echo "-- journal"; cat run1/private/journal.log
           [ "$E1" = 0 ] && echo "SELFTEST PASS: exit 0" || { echo "SELFTEST FAIL: exit $E1"; RC=1; }
           grep -q '^COMPLETE' run1/private/restore-status.txt && [ ! -e run1/private/recovery-pending ] && echo "SELFTEST PASS: restoration complete, nothing pending" || { echo "SELFTEST FAIL: restoration status"; RC=1; }
           meta after1.meta; diff before.meta after1.meta && echo "SELFTEST PASS: metadata identical (permissions, owner, label), no folders left" || { echo "SELFTEST FAIL: metadata"; RC=1; }
+          grep -q "data: swap app_dxmaker_cache done" run1/private/journal.log && ! adb shell run-as $DEV ls -a | tr -d '\r' | grep -qx app_dxmaker_cache && echo "SELFTEST PASS: app_dxmaker_cache created by the run, removed on restore" || { echo "SELFTEST FAIL: app_dxmaker_cache after run 1"; RC=1; }
           grep -q ',PASS,' run1/results/repeats.csv && echo "SELFTEST PASS: at least one PASS" || { echo "SELFTEST FAIL: no PASS"; RC=1; }
           settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings"; RC=1; }
           snap after1.tar; same before.tar after1.tar && echo "SELFTEST PASS: app data identical" || { echo "SELFTEST FAIL: app data"; RC=1; }
@@ -169,8 +184,11 @@ jobs:
           grep -q "Stopped by you" run2.txt && echo "SELFTEST PASS: said it was stopped" || { echo "SELFTEST FAIL: no stop message"; RC=1; }
           meta after2.meta; diff before.meta after2.meta && echo "SELFTEST PASS: metadata identical after Ctrl+C, no folders left" || { echo "SELFTEST FAIL: metadata after Ctrl+C"; RC=1; }
 
-          echo "== 3. the connection cut right after the first folder swap of the restore"
+          echo "== 3. the connection cut right after the first folder swap of the restore (app_dxmaker_cache present before)"
+          adb shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario fresh_day $DEV.test/androidx.test.runner.AndroidJUnitRunner | tail -1
+          adb shell am force-stop $DEV
           snap before.tar; meta before.meta
+          grep -q "^app_dxmaker_cache " before.meta && echo "  app_dxmaker_cache present before run 3 (made by the runner)" || { echo "SELFTEST FAIL: app_dxmaker_cache not present before run 3"; RC=1; }
           # adb through a wrapper that loses the connection once the first swap has been done on the watch
           cat > adb-cut <<'SH'
           #!/bin/bash
@@ -196,6 +214,7 @@ jobs:
           settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings after restore"; RC=1; }
           snap after3.tar; same before.tar after3.tar && echo "SELFTEST PASS: app data identical after the cut and restore" || { echo "SELFTEST FAIL: app data after restore"; RC=1; }
           meta after3.meta; diff before.meta after3.meta && echo "SELFTEST PASS: metadata identical, no folders left" || { echo "SELFTEST FAIL: metadata after restore"; RC=1; }
+          grep -q "^app_dxmaker_cache " after3.meta && echo "SELFTEST PASS: app_dxmaker_cache present before, restored exactly (metadata compared)" || { echo "SELFTEST FAIL: app_dxmaker_cache after run 3"; RC=1; }
           bash installer/linux/rbsb-watch-tiletest restore run3 < /dev/null > run3r2.txt 2>&1; E4=$?
           [ "$E4" = 0 ] && grep -q "Nothing to restore" run3r2.txt && echo "SELFTEST PASS: restore repeated does nothing" || { echo "SELFTEST FAIL: repeated restore exit $E4"; RC=1; }
           echo "SELFTEST RESULT $([ $RC = 0 ] && echo PASS || echo FAIL)"; exit $RC

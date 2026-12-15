@@ -159,7 +159,7 @@ pending() { any_marker || [ -f "$PRIV/recovery-pending" ]; }
 # diff A B            the first few differences between two listings
 read -r -d '' PYH <<'PY'
 import hashlib, re, sys, tarfile
-TOP = ("files", "shared_prefs", "databases", "no_backup")
+TOP = ("files", "shared_prefs", "databases", "no_backup", "app_dxmaker_cache")
 SAFE = re.compile(r"^[A-Za-z0-9._@+=,:-]+( [A-Za-z0-9._@+=,:-]+)*$")
 def safe(path):
     parts = path.split("/")
@@ -284,11 +284,16 @@ asapp() { appsh "$1"; [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1
 # Beside the app's folders, never part of its data. Read-only, with names no other part of the script uses:
 # restoration can run inside any function (Ctrl+C during a repeat), so a local variable must never shadow them.
 readonly RB_STAGING=rbsb_restore_staging RB_SETASIDE=rbsb_restore_old
-# Backed up: exactly these four folders of the app's (credential-protected) data folder. Not backed up: cache and
-# code_cache (system-managed), device-protected and external storage. The preflight refuses any other folder.
-readonly RB_SCOPE="files shared_prefs databases no_backup"
+# Backed up: exactly these five folders of the app's (credential-protected) data folder. app_dxmaker_cache isn't
+# the app's data: the AndroidX test runner (in the test APK) creates it in the target app's data folder on every
+# instrumentation run (getDir("dxmaker_cache")), so a test run creates it; restoring it like the others means it
+# is removed again if it wasn't there before, or put back exactly if it was. Not backed up: cache and code_cache
+# (system-managed), device-protected and external storage. The preflight refuses any other folder, and a folder
+# outside this set that appears during the test is reported (never removed) and makes restoration incomplete.
+readonly RB_SCOPE="files shared_prefs databases no_backup app_dxmaker_cache"
+readonly RB_ALLOWED_TOP='\.|\.\.|files|shared_prefs|databases|no_backup|app_dxmaker_cache|cache|code_cache'
 # The listing ends with RBSB_LIST_END only if no find, stat or sha256sum failed part-way.
-LIST_CMD='e=0; for d in files shared_prefs databases no_backup; do [ -e $d ] || continue; find $d -type d -exec stat -c "d|%a|%u|%g|%C|-|%n" {} + || e=1; find $d -type f -exec stat -c "f|%a|%u|%g|%C|%s|%n" {} + || e=1; find $d -type f -exec sha256sum {} + || e=1; x=$(find $d ! -type f ! -type d) || e=1; [ -z "$x" ] || echo "$x" | sed "s/^/x|/"; done; [ $e = 0 ] && echo RBSB_LIST_END'
+LIST_CMD='e=0; for d in files shared_prefs databases no_backup app_dxmaker_cache; do [ -e $d ] || continue; find $d -type d -exec stat -c "d|%a|%u|%g|%C|-|%n" {} + || e=1; find $d -type f -exec stat -c "f|%a|%u|%g|%C|%s|%n" {} + || e=1; find $d -type f -exec sha256sum {} + || e=1; x=$(find $d ! -type f ! -type d) || e=1; [ -z "$x" ] || echo "$x" | sed "s/^/x|/"; done; [ $e = 0 ] && echo RBSB_LIST_END'
 listing() {  # $1 "." or the staging folder, $2 the listing to write. 0 = done; otherwise the reason is printed
   AT shell run-as "$DEV" sh -c "'cd $1 && $LIST_CMD'" > "$2.raw" 2>>"$PRIV/restore.log"
   local rc=$?
@@ -431,6 +436,15 @@ $n")" in
   jr "data: verified identical to the backup"
   # 4. only now are any set-aside folders removed
   asapp "rm -rf $RB_SETASIDE $RB_STAGING && echo RBSB_OK" || { STATUS_DATA="RESTORED AND VERIFIED, but the temporary folders on the watch couldn't be removed; run restore again"; jr "data: cleanup failed"; return 1; }
+  # 5. nothing outside the five folders (and the system caches) may have appeared in the app's data folder during
+  #    the test: such a folder is never removed by this script, and restoration stays incomplete
+  appsh "ls -a; echo RBSB_OK"
+  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || { STATUS_DATA="NOT VERIFIED: the app's data folder couldn't be listed"; jr "data: top-level listing failed"; return 1; }
+  local extra; extra=$(printf '%s\n' "$DEVOUT" | grep -vxE "$RB_ALLOWED_TOP|RBSB_OK" | grep . | tr '\n' ' ')
+  if [ -n "$extra" ]; then
+    STATUS_DATA="NOT VERIFIED: the five folders are restored and verified, but the app's data folder now also holds $extra, which appeared during the test and is outside what this script restores. It was left untouched; see the guide's 'Manual recovery'"
+    jr "data: unexpected top-level entries: $extra"; return 1
+  fi
   unmark data-changed || { STATUS_DATA="RESTORED AND VERIFIED, but its record couldn't be cleared on this PC; run restore again"; return 1; }
   jr "data: done"
   STATUS_DATA="restored and verified (every folder and file identical to the backup, including permissions, owner and SELinux label)"
@@ -602,7 +616,7 @@ rm -f "$PRIV/.probe.png"; say "  screen capture works"
 appsh "ls -a; echo RBSB_OK"; [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || die "The development app's data folder couldn't be read. Nothing was changed."
 LEFT=$(printf '%s\n' "$DEVOUT" | grep -E "^($RB_STAGING|$RB_SETASIDE)\$" | tr '\n' ' ')
 [ -z "$LEFT" ] || die "The watch still has folders from an unfinished restore ($LEFT). Run 'rbsb-watch-tiletest restore' on that test's results folder first."
-OTHER=$(printf '%s\n' "$DEVOUT" | grep -vxE '\.|\.\.|files|shared_prefs|databases|no_backup|cache|code_cache|RBSB_OK' | grep . | tr '\n' ' ')
+OTHER=$(printf '%s\n' "$DEVOUT" | grep -vxE "$RB_ALLOWED_TOP|RBSB_OK" | grep . | tr '\n' ' ')
 [ -z "$OTHER" ] || die "The development app's data folder holds something this script doesn't back up ($OTHER). Nothing was changed."
 WHY=$(listing . "$PRIV/check.listing") || die "The development app's data can't be backed up safely: $WHY. Nothing was changed."
 DATA_KB=$(pyh sizekb "$PRIV/check.listing"); FREE_KB=$(free_kb)
