@@ -16,7 +16,7 @@ jobs:
   checks:
     name: Checks, package and real windows (Ubuntu 24.04 = Mint 22 base)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40   # the tile test kit's 146 simulated tests take about 15 minutes
     steps:
       - uses: actions/checkout@v4
       - name: Tools (as on Linux Mint 22)
