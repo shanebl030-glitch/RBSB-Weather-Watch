@@ -49,6 +49,15 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **Stage 1 instructions** (A57, 16 Dec): `docs/STAGE1_INSTALL_AND_PREFLIGHT.md`. These are supervised, serial-bound steps:
+  - check the kit;
+  - record the state before (app version, the three settings, the data folder, shell v2, no earlier session, the Tile's presence);
+  - install both reviewed APKs with `adb -s` and a serial check;
+  - check the result;
+  - run the read-only `check` with `RBSB_SERIAL`;
+  - stop at PREFLIGHT OK.
+
+  They explain the update keeping the app's data, the downgrade to 0.1.8-dev needing an uninstall (the development app's data lost, refilled by phone sync), and the backup's scope. They warn never to set the self-test overrides, and to send records privately. Documentation only; the kit, script and APKs are unchanged.
 - **`rbsb-watch-tiletest` 1.0.4** (A56: utility, tests, docs and kit only; not installed or run):
   - **No saved outcome is relied on:** with nothing pending, every later `restore` re-checks the app's five folders and the three settings read-only.
   - **New fault points:** after rename, after a visible append, and at unlink.

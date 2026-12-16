@@ -871,4 +871,19 @@ Nothing installed on the watch or run there.
 
 **Done:** `rbsb-watch-tiletest` 1.0.4 (G2 report §7.3.8). Nothing installed on the watch or run there.
 
+## 16 Dec 2026, 20:50 · Stage 1 approved (A57)
+
+**Shane:** "James has replied with my approval".
+- **James (7762664816):** independent review of the delivered 1.0.4 (bytes, script, CI logs). Recommends accepting it as the physical-test utility candidate, with no further revision. Stage 1 first: supervised install and the read-only preflight, stopping at PREFLIGHT OK. Safeguards:
+  - `adb -s` for both installs and `RBSB_SERIAL` for `check`;
+  - record the Tile, the settings and the rollback;
+  - no earlier pending session;
+  - explain that the 0.1.8-dev downgrade loses data;
+  - never use the self-test overrides.
+- **Owner approval relayed (7763223823):** installation of the exact reviewed rc1 development and test APKs on the verified watch, then `check` with 1.0.4. Stop at PREFLIGHT OK or any failure.
+
+**Done:** the Stage 1 instructions, `docs/STAGE1_INSTALL_AND_PREFLIGHT.md`.
+- **Checked against the project:** 0.1.8-dev (versionCode 1000108) and rc1 (1009901) share the `.dev` package and the shared debug key. The install is therefore an update keeping data; going back is an uninstall.
+- **Not run by me:** I can't reach the watch from this session. Shane runs the steps and sends the records privately.
+
 Created By Shane BlackbuRn
