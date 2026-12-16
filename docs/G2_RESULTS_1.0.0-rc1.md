@@ -727,7 +727,18 @@ Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: 
    - data verified at the moment of checking;
    - Samsung's behaviour still to be seen on the watch.
 
-**Results:** RESULTS_104
+**Results (script and guide at `a4ecc40`; CI configuration at `f7c597e`):**
+- **Simulated adb: 146/146** (26 new), including a person's real-terminal `y` (via `script`) and the real disk-full pair. **Negative control: the 1.0.3 script fails 33 of the 146.**
+- **Linux installer 49738003736 (`f7c597e`): success,** every job and step: TILETEST 146/146 (no skips), PERF 40/40, SCENARIOS 25/25, launch-intent check passed, the real-window installer test, and real adb on Wear OS 4 and Wear OS 6.
+  - **The first run (49734419432, `a4ecc40`) was cancelled** by the checks job's 20-minute limit during its later real-window step, after TILETEST 146/146 had passed. That isn't counted as a pass; the limit is now 40 minutes.
+- **Emulator self-test 49734419305 (`a4ecc40`): PASS:**
+  - every earlier check (provenance, the exact kit APKs, H7 on the real image, the five folders, the cut and corrupted-backup cases);
+  - **1.0.4:** "RESTORED EXACTLY (full restoration): the development app's data (the five backed-up folders) and the three screen settings …", with a separate Tile line, "absence confirmed by RBSB_TILE_CONFIRMED=1 (emulator self-test only, not a person)";
+  - **the repeated `restore` re-checks read-only** ("is information only"; independent metadata unchanged) → exact.
+- **Build and test 49734419311:** success, **KIT APK VERIFY OK**.
+- **Wear OS emulators 49734419287:** success.
+- **Release configuration 49734419280:** success.
+- **APKs unchanged:** `950f2a43…025a` and `c7d4ee36…a83b`.
 
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 
