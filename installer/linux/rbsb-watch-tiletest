@@ -90,7 +90,7 @@
 #   RBSB_TEST_FAULT             tests only: makes named record writes fail (it can't make one succeed)
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.3"
+VERSION="1.0.4"
 DEV=io.github.shanebl030glitch.rbsbweather.dev
 PROD=io.github.shanebl030glitch.rbsbweather
 TESTPKG=$DEV.test
@@ -124,11 +124,17 @@ python3 -c "import PIL" 2>/dev/null || die "The Python imaging library isn't ins
 
 # Every one of these returns non-zero on any failure (write, fsync, rename, folder fsync, a full disk), and every
 # call is checked: a record that can't be made durable stops the script before the change it covers.
-# RBSB_TEST_FAULT (tests only) can make a named write fail; it can never make one succeed.
+# RBSB_TEST_FAULT (tests only) can make a named write fail at a chosen point; it can never make one succeed:
+#   write:NAME (before the file's fsync), dirsync-after-rename:NAME (the new file already visible, before the
+#   folder fsync), fsync-after-append:NAME (appended bytes already visible, before their fsync), unlink:NAME
+#   (before an unlink), fsync-dir-after-unlink:NAME; TAG@commit limits it to the commit's own journal lines.
+# A failed fsync leaves a record's durability unknown, even when it is visible. So no record is ever trusted as
+# proof of an outcome: with nothing pending, every later "restore" re-checks the watch (read-only).
 read -r -d '' PYW <<'PYEND'
 import os, sys
 def fault(tag):
-    if tag in os.environ.get("RBSB_TEST_FAULT", "").split(","): raise OSError("injected fault: " + tag)
+    f = os.environ.get("RBSB_TEST_FAULT", "").split(","); ctx = os.environ.get("RB_JCTX", "")
+    if tag in f or (ctx and tag + "@" + ctx in f): raise OSError("injected fault: " + tag)
 def dirsync(d):
     fd = os.open(d or ".", os.O_RDONLY)
     try: os.fsync(fd)
@@ -139,12 +145,14 @@ try:
         t = p + ".tmp"; d = sys.stdin.buffer.read()
         with open(t, "wb") as f:
             f.write(d); f.flush(); fault("write:" + name); os.fsync(f.fileno())
-        os.replace(t, p); dirsync(os.path.dirname(p))
+        os.replace(t, p); fault("dirsync-after-rename:" + name); dirsync(os.path.dirname(p))
     elif cmd == "append":
-        d = sys.stdin.buffer.read()
+        d = sys.stdin.buffer.read(); new = not os.path.exists(p)
         with open(p, "ab") as f:
-            fault("write:" + name); f.write(d); f.flush(); os.fsync(f.fileno())
+            fault("write:" + name); f.write(d); f.flush(); fault("fsync-after-append:" + name); os.fsync(f.fileno())
+        if new: dirsync(os.path.dirname(p))           # a new file's name must reach the disk too
     elif cmd == "unlink":
+        fault("unlink:" + name)
         if os.path.lexists(p): os.unlink(p)
         if os.path.lexists(p): raise OSError("still there")
         fault("fsync-dir-after-unlink:" + name); dirsync(os.path.dirname(p))
@@ -187,11 +195,12 @@ if cmd == "canon":
     ent, sha = {}, {}
     for l in lines[:-1]:
         m = re.match(r"^([0-9a-f]{64})  (.+)$", l)
-        if m: sha[m.group(2)] = m.group(1); continue
-        if l.startswith("x|"): sys.exit("the app's data holds a link or special file, which this script won't back up: " + l[2:])
+        if m: sha[m.group(2)[2:] if m.group(2).startswith("./") else m.group(2)] = m.group(1); continue
+        if l.startswith("x|"): sys.exit("the app's data holds a link or special file, which this script won't back up: " + (l[4:] if l.startswith("x|./") else l[2:]))
         f = l.split("|", 6)
         if len(f) != 7 or f[0] not in ("d", "f"): sys.exit("unexpected line in the listing: " + l[:80])
         kind, mode, uid, gid, ctx, size, path = f
+        if path.startswith("./"): path = path[2:]
         if not safe(path): sys.exit("a file name this script can't handle safely: " + path)
         ent[path] = [kind, mode, uid, gid, ctx, size]
     out = []
@@ -532,17 +541,35 @@ restore_tile() {
   # No command is known to report whether a Tile is still in Samsung's carousel, so the script never claims
   # "verified absent": it is user-confirmed, or a manual step stays pending.
   if [ "${RBSB_TILE_CONFIRMED:-}" = 1 ]; then
+    tile_set CONFIRMED-SELFTEST || { STATUS_TILE="$req; confirmed, but that couldn't be recorded on this PC"; return 1; }
     unmark tile-added || { STATUS_TILE="$req; confirmed, but its record couldn't be cleared"; return 1; }
     STATUS_TILE="$req; absence confirmed by RBSB_TILE_CONFIRMED=1 (the emulator self-test only)"; jr "tile: confirmed by environment"; return 0; fi
   if [ -t 0 ]; then
     local a=""; echo "  QUESTION: is the 'RBSB-Weather (dev)' Tile gone from the watch's Tiles? Answer y or n (2 minutes):"
     read -r -t 120 a || a=""
     case "$a" in y|Y|yes)
+      tile_set CONFIRMED-USER || { STATUS_TILE="$req; you confirmed it, but that couldn't be recorded on this PC"; return 1; }
       unmark tile-added || { STATUS_TILE="$req; you confirmed it, but its record couldn't be cleared"; return 1; }
       STATUS_TILE="$req; you confirmed it is gone"; jr "tile: user confirmed"; return 0 ;; esac
   fi
   STATUS_TILE="MANUAL STEP PENDING: $req, not confirmed. On the watch, touch and hold the 'RBSB-Weather (dev)' Tile and remove it, then run restore again to confirm"
   jr "tile: manual step pending"; return 1
+}
+# The Tile's history is a positive record written before each step (NOT-ADDED when the session starts; ADD-REQUESTED
+# with the marker before the add; CONFIRMED-USER or CONFIRMED-SELFTEST before the marker is cleared). Missing,
+# unreadable or anything else is UNKNOWN, which never counts as done: restore asks about the Tile again.
+tile_set() { printf '%s %s\n' "$1" "$(date '+%Y-%m-%d %H:%M:%S')" | durable_write "$PRIV/tile-state"; }
+tile_state() { local t; t=$(head -1 "$PRIV/tile-state" 2>/dev/null | cut -d' ' -f1); case "$t" in NOT-ADDED|ADD-REQUESTED|ADDED|CONFIRMED-USER|CONFIRMED-SELFTEST) echo "$t" ;; *) echo UNKNOWN ;; esac; }
+tile_ok() { case "$(tile_state)" in NOT-ADDED|CONFIRMED-USER|CONFIRMED-SELFTEST) return 0 ;; *) return 1 ;; esac; }
+tile_line() {
+  local when; when=$(head -1 "$PRIV/tile-state" 2>/dev/null | cut -d' ' -f2-)
+  case "$(tile_state)" in
+    NOT-ADDED) echo "not added by this script (a Tile you added yourself is left alone)" ;;
+    CONFIRMED-USER) echo "added by this script; you confirmed it gone ($when)" ;;
+    CONFIRMED-SELFTEST) echo "added by this script; absence confirmed by RBSB_TILE_CONFIRMED=1 (emulator self-test only, not a person) ($when)" ;;
+    ADD-REQUESTED|ADDED) echo "added (or its adding requested) by this script, and NOT confirmed gone" ;;
+    *) echo "UNKNOWN: its history couldn't be read, so it isn't counted as not added" ;;
+  esac
 }
 RESTORING=0
 restore_all() {
@@ -565,69 +592,73 @@ restore_all() {
     # the app is stopped. "recovery-pending" alone (markers gone, completion not confirmed) re-verifies all.
     # Completion needs every item to have succeeded in this pass: a marker that is gone proves nothing by itself
     # (its removal may not have reached the disk).
+    # a Tile history that isn't positively "not added" or "confirmed gone" is treated as added: ask again
+    if [ ! -f "$PRIV/tile-added" ] && ! tile_ok; then mark tile-added "Tile history $(tile_state): to be confirmed" || ITEMFAIL=1; fi
     if [ -f "$PRIV/tile-added" ]; then restore_tile || ITEMFAIL=1; fi
     if [ -f "$PRIV/settings-changed" ] || [ -f "$PRIV/recovery-pending" ]; then restore_settings || ITEMFAIL=1; fi
     if [ -f "$PRIV/data-changed" ] || [ -f "$PRIV/recovery-pending" ]; then restore_data || ITEMFAIL=1; fi
   fi
-  [ -n "$STATUS_TILE" ] && say "  the development Tile this script added: $STATUS_TILE"
+  [ -n "$STATUS_TILE" ] && say "  the development Tile: $STATUS_TILE"
   [ -n "$STATUS_SET" ] && say "  screen settings: $STATUS_SET"
   [ -n "$STATUS_DATA" ] && say "  the development app's data: $STATUS_DATA"
   say "  your production app was not touched."
   OUTCOME=INCOMPLETE
-  if [ "$ITEMFAIL" = 0 ] && ! any_marker && [ "$JFAIL" = 0 ]; then
+  VERIFY_KIND="full restoration"
+  if [ "$ITEMFAIL" = 0 ] && ! any_marker && [ "$JFAIL" = 0 ] && tile_ok; then
     if kept_items > /dev/null; then commit_outcome KEPT && OUTCOME=KEPT; else commit_outcome EXACT && OUTCOME=EXACT; fi
   fi
   report_outcome
 }
-# The outcome of a pass is committed in two phases, so a recorded outcome can't be taken for a committed one:
-#   1. restore-status.txt = the outcome with STATE=PRE-COMMIT (checked), a journal line (checked), then
-#      recovery-pending removed (unlink and folder fsync, checked; on failure it is written again);
-#   2. restore-committed = the outcome (checked) - the last step. Nothing after it can fail the outcome.
-# A later "restore" trusts an outcome only from restore-committed with nothing pending; otherwise it checks the
-# watch read-only (or runs a full pass if recovery-pending is there).
-OUTCOME=""
+# The outcome of a pass is recorded in two phases: restore-status.txt (STATE=PRE-COMMIT, checked), a journal line
+# (checked), recovery-pending removed (unlink and folder fsync, checked; written again if that fails), then
+# restore-committed (checked). Any failure makes this run INCOMPLETE (exit 3). These records are information
+# only: a failed fsync can leave one visible without knowing whether it is durable, so no later invocation trusts
+# them. With nothing pending, "restore" always re-checks the watch read-only and reports what it finds.
+OUTCOME=""; VERIFY_KIND=""
 kept_items() {  # prints what was kept by your choice; 0 if anything was
   local k=""
   [ -f "$PRIV/kept-data" ] && k="$k the development app's data;"
   [ -f "$PRIV/kept-settings" ] && k="$k the screen settings;"
   [ -n "$k" ] && echo "${k# }"
 }
-commit_outcome() {  # $1 EXACT or KEPT. 0 = committed
+commit_outcome() {  # $1 EXACT or KEPT. 0 = every record written and checked
   local kept; kept=$(kept_items)
   if [ -e "$PRIV/restore-committed" ]; then unmark restore-committed || return 1; fi
-  printf 'OUTCOME=%s\nSTATE=PRE-COMMIT\nTIME=%s\nKEPT=%s\n' "$1" "$(date '+%Y-%m-%d %H:%M:%S')" "$kept" | durable_write "$PRIV/restore-status.txt" || return 1
-  journal "commit: $1, phase 1 recorded" || return 1
+  printf 'OUTCOME=%s\nSTATE=PRE-COMMIT\nCHECK=%s\nTIME=%s\nKEPT=%s\nTILE=%s\n' "$1" "$VERIFY_KIND" "$(date '+%Y-%m-%d %H:%M:%S')" "$kept" "$(tile_state)" | durable_write "$PRIV/restore-status.txt" || return 1
+  RB_JCTX=commit journal "commit: $1 ($VERIFY_KIND), phase 1 recorded" || return 1
   [[ ",${RBSB_TEST_FAULT:-}," == *",journal-commit,"* ]] && return 1     # tests only: the commit journal failing
   if [ -f "$PRIV/recovery-pending" ]; then
     unmark recovery-pending || {
       [[ ",${RBSB_TEST_FAULT:-}," == *",remark-pending,"* ]] || mark recovery-pending "written again: its removal didn't reach the disk" 2>/dev/null
       return 1; }
   fi
-  journal "commit: $1, recovery-pending removed" || return 1
-  printf 'OUTCOME=%s\nTIME=%s\nKEPT=%s\n' "$1" "$(date '+%Y-%m-%d %H:%M:%S')" "$kept" | durable_write "$PRIV/restore-committed"
+  RB_JCTX=commit journal "commit: $1, recovery-pending removed" || return 1
+  printf 'OUTCOME=%s\nCHECK=%s\nTIME=%s\nKEPT=%s\nTILE=%s\n' "$1" "$VERIFY_KIND" "$(date '+%Y-%m-%d %H:%M:%S')" "$kept" "$(tile_state)" | durable_write "$PRIV/restore-committed" || {
+    python3 -c "$PYW" unlink "$PRIV/restore-committed" 2>/dev/null     # best effort, for clarity only: never relied on
+    return 1; }
 }
-committed_outcome() {  # prints EXACT or KEPT from a committed record with nothing pending; 1 otherwise
-  pending && return 1
-  [ -f "$PRIV/restore-committed" ] || return 1
-  local o; o=$(sed -n 's/^OUTCOME=//p' "$PRIV/restore-committed")
-  case "$o" in EXACT|KEPT) echo "$o" ;; *) return 1 ;; esac
+recorded_outcome() {  # the last recorded outcome, for information only
+  [ -f "$PRIV/restore-committed" ] || { echo "none recorded"; return; }
+  echo "$(sed -n 's/^OUTCOME=//p' "$PRIV/restore-committed") ($(sed -n 's/^CHECK=//p' "$PRIV/restore-committed"), $(sed -n 's/^TIME=//p' "$PRIV/restore-committed"))"
 }
 report_outcome() {
   case "$OUTCOME" in
-    EXACT) say "RESTORATION COMPLETE AND EXACT: everything verified as it was before the test." ;;
-    KEPT) say "RESTORATION COMPLETE, BUT NOT EXACT: by your choice, kept as they are: $(kept_items)"
-          say "  everything else verified as before the test. (exit code 4)" ;;
+    EXACT) say "RESTORED EXACTLY ($VERIFY_KIND): the development app's data (the five backed-up folders) and the three screen settings"
+           say "  are verified as they were before the test. The development Tile: $(tile_line)." ;;
+    KEPT) say "COMPLETE, BUT NOT EXACT ($VERIFY_KIND): by your choice, kept as they are: $(kept_items)"
+          say "  everything else that this script backs up is verified as before the test. The development Tile: $(tile_line). (exit code 4)" ;;
     *) [ "$JFAIL" = 1 ] && say "  the restoration journal couldn't be written on this PC (is its disk full?)"
        say "RESTORATION INCOMPLETE. The backup of the five folders and the three screen settings stays on this PC; on the watch,"
        say "  data replaced by the restore is kept in $RB_SETASIDE until verified. Anything outside those folders was not backed up."
+       tile_ok || say "  The development Tile: $(tile_line)."
        say "  When the watch is connected, run:  rbsb-watch-tiletest restore \"$OUT\""
        say "  If that can't be done, the guide's 'Manual recovery' section lists what to do."
        journal "restore: INCOMPLETE" 2>/dev/null ;;
   esac
 }
-verify_readonly() {  # nothing pending, no committed outcome: check the watch WITHOUT changing anything on it
-  say "No committed outcome is recorded for the last restoration, so the watch is checked read-only:"
-  say "  (nothing is stopped, written or removed on the watch)"
+verify_readonly() {  # nothing pending: check the watch WITHOUT changing anything on it (every time)
+  say "Nothing is pending. The last recorded outcome, $(recorded_outcome), is information only, so the watch is checked again,"
+  say "  read-only (nothing is stopped, written or removed on the watch):"
   JFAIL=0; local why bad=0
   connected || { say "  the watch isn't connected: it couldn't be checked"; return 3; }
   identity_matches || { say "  so it wasn't checked"; return 3; }
@@ -651,14 +682,25 @@ verify_readonly() {  # nothing pending, no committed outcome: check the watch WI
       [ "$SETVAL" = "$orig" ] && say "  $key: $SETVAL, as before the test" || { say "  $key: $SETVAL, but $orig before the test"; bad=1; }
     done
   fi
-  say "  the development Tile: no command can check it; the journal's last entry about it: $(grep -E ' tile: ' "$PRIV/journal.log" 2>/dev/null | tail -1 | cut -d' ' -f3- || true)"
+  say "  the development Tile: no command can check it; its record: $(tile_line)"
+  tile_ok || bad=1
   if [ "$bad" = 1 ]; then
-    # recorded on this PC only, so that "restore" puts it back (it asks first)
-    if [ -e "$PRIV/restore-committed" ]; then unmark restore-committed || true; fi
-    mark recovery-pending "read-only check found differences" && { [ -f "$PRIV/kept-data" ] || mark data-changed "read-only check"; } && { [ -f "$PRIV/kept-settings" ] || mark settings-changed "read-only check"; }
-    say "NOT AS BEFORE THE TEST. Nothing was changed on the watch. To put it back, run restore again (it asks before replacing anything)."
+    # recorded on this PC only, so that "restore" deals with it (it asks first). Every record is checked; with
+    # recovery-pending written, restore re-checks the data and settings even if a later marker is missing.
+    local armed=1
+    if [ -e "$PRIV/restore-committed" ]; then python3 -c "$PYW" unlink "$PRIV/restore-committed" 2>/dev/null; fi
+    mark recovery-pending "read-only check found differences" || armed=0
+    [ "$armed" = 1 ] && ! tile_ok && { mark tile-added "read-only check: Tile $(tile_state)" || armed=0; }
+    if [ "$armed" = 1 ]; then
+      say "NOT AS BEFORE THE TEST (or the Tile isn't confirmed). Nothing was changed on the watch. Run restore again: it deals with it"
+      say "  and asks before replacing anything."
+    else
+      say "NOT AS BEFORE THE TEST. Nothing was changed on the watch, but the difference couldn't be recorded on this PC (is its disk full?)."
+      say "  Free some space and run restore again: it will check again."
+    fi
     return 3
   fi
+  VERIFY_KIND="read-only check"
   if kept_items > /dev/null; then OUTCOME=KEPT; else OUTCOME=EXACT; fi
   commit_outcome "$OUTCOME" || { say "  verified, but the outcome couldn't be committed on this PC"; OUTCOME=INCOMPLETE; return 3; }
   report_outcome; [ "$OUTCOME" = KEPT ] && return 4; return 0
@@ -673,13 +715,7 @@ on_exit() {  # exit codes: 0 exact; 4 complete but kept (not exact); 1 error; 13
 if [ "$MODE" = restore ]; then
   trap '' INT TERM HUP
   say "rbsb-watch-tiletest $VERSION restore · $(date '+%Y-%m-%d %H:%M:%S %Z') · $OUT"
-  if ! pending; then
-    case "$(committed_outcome)" in
-      EXACT) say "Nothing to restore: the last restoration was committed as verified EXACT ($(sed -n 's/^TIME=//p' "$PRIV/restore-committed"))."; exit 0 ;;
-      KEPT) say "Nothing to restore. The last restoration was committed as NOT EXACT ($(sed -n 's/^TIME=//p' "$PRIV/restore-committed")): by your choice, kept as they are: $(sed -n 's/^KEPT=//p' "$PRIV/restore-committed")"; exit 4 ;;
-      *) verify_readonly; exit $? ;;
-    esac
-  fi
+  if ! pending; then verify_readonly; exit $?; fi
   restore_all
   if pending || [ "$OUTCOME" = INCOMPLETE ]; then exit 3; fi
   [ "$OUTCOME" = KEPT ] && exit 4
@@ -691,14 +727,15 @@ if [ "$MODE" = save-extra ]; then
   trap '' INT TERM HUP
   NAME=$ARG3
   say "rbsb-watch-tiletest $VERSION save-extra · $(date '+%Y-%m-%d %H:%M:%S %Z') · $OUT · $NAME"
-  [[ "$NAME" =~ ^[A-Za-z0-9._@+=,:-]+$ ]] && [ "$NAME" != . ] && [ "$NAME" != .. ] || die "Not a folder name this script can handle safely: '$NAME'."
+  # no leading "-" (it could be read as an option), and every command gets "./NAME" as well
+  [[ "$NAME" =~ ^[A-Za-z0-9._@+=,:][A-Za-z0-9._@+=,:-]*$ ]] && [ "$NAME" != . ] && [ "$NAME" != .. ] || die "Not a folder name this script can handle safely: '$NAME'."
   printf '%s\n' "$NAME" | grep -qxE "$RB_ALLOWED_TOP|$RB_STAGING|$RB_SETASIDE" && die "'$NAME' is part of what the backup or the restore handles; save-extra is only for folders outside it."
   shell_v2 || die "This adb connection doesn't support shell protocol v2 (needed to check the copy). Nothing was saved or changed."
   connected && identity_matches || die "Not the watch, system build or development app this test ran with. Nothing was saved or changed."
   top_listing || die "The app's data folder couldn't be listed reliably. Nothing was saved or changed."
   printf '%s\n' "$DEVOUT" | grep -qx -- "$NAME" || die "'$NAME' isn't in the development app's data folder."
-  WHY=$(RB_TOP=$NAME listing . "$PRIV/extra.listing" "$NAME") || die "'$NAME' can't be copied safely: $WHY. Nothing was saved or changed."
-  fetch_tar "$PRIV/extra.tar" "$NAME"; RC=$?
+  WHY=$(RB_TOP=$NAME listing . "$PRIV/extra.listing" "./$NAME") || die "'$NAME' can't be copied safely: $WHY. Nothing was saved or changed."
+  fetch_tar "$PRIV/extra.tar" "./$NAME"; RC=$?
   [ "$RC" = 0 ] || die "Copying '$NAME' from the watch failed (remote status $RC). Nothing was saved or changed."
   WHY=$(RB_TOP=$NAME pyh tarcheck "$PRIV/extra.tar" "$PRIV/extra.listing" 2>&1) || die "The copy of '$NAME' doesn't match the watch: $WHY. Nothing was saved or changed."
   durable_write "$PRIV/extra-$NAME.tar" < "$PRIV/extra.tar" && durable_write "$PRIV/extra-$NAME.listing" < "$PRIV/extra.listing" &&
@@ -709,7 +746,10 @@ if [ "$MODE" = save-extra ]; then
   journal "save-extra: $NAME saved, $(grep -c '^f|' "$PRIV/extra-$NAME.listing") files, sha256 $(cat "$PRIV/extra-$NAME.sha256")" || die "This PC's journal couldn't be written."
   say "SAVED: a verified copy of '$NAME' ($(grep -c '^f|' "$PRIV/extra-$NAME.listing") files, $(grep -c '^d|' "$PRIV/extra-$NAME.listing") folders) is in"
   say "  $PRIV/extra-$NAME.tar (SHA-256 $(cat "$PRIV/extra-$NAME.sha256")). Nothing on the watch was changed."
-  say "If you decide to remove it from the watch (only that folder), the guide's 'Manual recovery' gives the command; then run restore."
+  say "If you decide to remove it from the watch (only that folder; this script never does), this command checks the watch's serial"
+  say "  number immediately before removing it, and removes nothing if it differs:"
+  say "  [ \"\$(adb -s $W shell getprop ro.serialno | tr -d '\\r')\" = \"$ID_SERIALNO\" ] && adb -s $W shell run-as $DEV rm -r ./$NAME"
+  say "Then run:  rbsb-watch-tiletest restore \"$OUT\""
   exit 0
 fi
 
@@ -827,6 +867,7 @@ say "  the development app's data: $(grep -c '^f|' "$PRIV/backup.listing") files
 # ---------------------------------------------------------------- changes, each marked on disk first
 # The data marker is set before the session: the app itself writes files during it (a Tile request, for
 # example), and the watch should end exactly as it began.
+tile_set NOT-ADDED || die "The Tile record couldn't be written on this PC. Nothing was changed on the watch."
 mark recovery-pending "test started" || die "The recovery record couldn't be written on this PC. Nothing was changed on the watch."
 mark data-changed || die "The data record couldn't be written on this PC."
 mark settings-changed || die "The settings record couldn't be written on this PC."
@@ -869,13 +910,13 @@ ensure_tile() {
   tile_on_screen && return 0
   if [ -z "$IDX" ]; then
     # marked first: if the answer is lost, the Tile may still have been added
-    mark tile-added "add requested" || die "The Tile record couldn't be written on this PC, so the Tile wasn't added."
+    mark tile-added "add requested" && tile_set ADD-REQUESTED || die "The Tile record couldn't be written on this PC, so the Tile wasn't added."
     journal "marker: tile-added (add requested)" || die "This PC's journal couldn't be written, so the Tile wasn't added."
     local R; R=$(A shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component "$SVC" 2>&1 | tr -d '\r')
     echo "add-tile answer: $R" >> "$PRIV/tile-add.txt"
     IDX=$(echo "$R" | grep -oE 'Index=\[[0-9]+\]' | grep -oE '[0-9]+' | head -1)
     if [ -n "$IDX" ]; then
-      mark tile-added "added at index $IDX" || say "  (the Tile's index couldn't be recorded; its marker stays as 'add requested')"; say "  added the development Tile (it will be removed at the end)"
+      { mark tile-added "added at index $IDX" && tile_set ADDED; } || say "  (the Tile's index couldn't be recorded; its record stays as 'add requested')"; say "  added the development Tile (it will be removed at the end)"
       local _t; for _t in 1 2 3 4; do sleep 5; tile_on_screen && return 0; done
     fi
   fi

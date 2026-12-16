@@ -230,11 +230,13 @@ jobs:
           meta midb.meta; snap midb.tar
           [ "$EB" = 3 ] && grep -q "fails its checksum" run3bad.txt && diff mid.meta midb.meta && same mid.tar midb.tar && echo "SELFTEST PASS: a corrupted backup is refused, nothing changed" || { echo "SELFTEST FAIL: corrupted backup"; RC=1; }
           RBSB_RESTORE_CHOICE=r RBSB_TILE_CONFIRMED=1 bash installer/linux/rbsb-watch-tiletest restore run3 < /dev/null > run3r.txt 2>&1; ER=$?; echo "exit $ER"; cat run3r.txt; echo "-- journal"; cat run3/private/journal.log
-          [ "$ER" = 0 ] && grep -q "RESTORATION COMPLETE" run3r.txt && [ ! -e run3/private/recovery-pending ] && echo "SELFTEST PASS: restore finished, exit 0" || { echo "SELFTEST FAIL: restore exit $ER"; RC=1; }
+          [ "$ER" = 0 ] && grep -q "RESTORED EXACTLY (full restoration)" run3r.txt && [ ! -e run3/private/recovery-pending ] && echo "SELFTEST PASS: restore finished, exit 0" || { echo "SELFTEST FAIL: restore exit $ER"; RC=1; }
           settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings after restore"; RC=1; }
           snap after3.tar; same before.tar after3.tar && echo "SELFTEST PASS: app data identical after the cut and restore" || { echo "SELFTEST FAIL: app data after restore"; RC=1; }
           meta after3.meta; diff before.meta after3.meta && echo "SELFTEST PASS: metadata identical, no folders left" || { echo "SELFTEST FAIL: metadata after restore"; RC=1; }
           grep -q "^app_dxmaker_cache " after3.meta && echo "SELFTEST PASS: app_dxmaker_cache present before, restored exactly (metadata compared)" || { echo "SELFTEST FAIL: app_dxmaker_cache after run 3"; RC=1; }
           bash installer/linux/rbsb-watch-tiletest restore run3 < /dev/null > run3r2.txt 2>&1; E4=$?
-          [ "$E4" = 0 ] && grep -q "Nothing to restore" run3r2.txt && echo "SELFTEST PASS: restore repeated does nothing" || { echo "SELFTEST FAIL: repeated restore exit $E4"; RC=1; }
+          meta after3r2.meta
+          [ "$E4" = 0 ] && grep -q "RESTORED EXACTLY (read-only check)" run3r2.txt && grep -q "is information only" run3r2.txt && diff after3.meta after3r2.meta > /dev/null && echo "SELFTEST PASS: restore repeated re-checks read-only (nothing changed), exact" || { echo "SELFTEST FAIL: repeated restore exit $E4"; cat run3r2.txt; RC=1; }
+          grep -q "The development Tile: " run1.txt && grep -q "RESTORED EXACTLY (full restoration): the development app's data (the five backed-up folders)" run1.txt && echo "SELFTEST PASS: scoped outcome wording with a separate Tile line" || { echo "SELFTEST FAIL: outcome wording"; RC=1; }
           echo "SELFTEST RESULT $([ $RC = 0 ] && echo PASS || echo FAIL)"; exit $RC

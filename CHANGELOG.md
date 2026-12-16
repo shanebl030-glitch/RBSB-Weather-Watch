@@ -49,6 +49,13 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **`rbsb-watch-tiletest` 1.0.4** (A56: utility, tests, docs and kit only; not installed or run):
+  - **No saved outcome is relied on:** with nothing pending, every later `restore` re-checks the app's five folders and the three settings read-only.
+  - **New fault points:** after rename, after a visible append, and at unlink.
+  - **The re-arm is checked.**
+  - **A positive, durable Tile record** (unknown never counts as "not added"; self-test confirmation kept apart from a person's), with scoped wording ("the five folders and three settings").
+  - **`save-extra`:** rejects a leading `-`, uses `./` operands, and prints a removal command bound to the verified watch that checks its serial first.
+  - **The guide** uses `adb -s` throughout.
 - **`rbsb-watch-tiletest` 1.0.3** (A55: utility, CI, tests and docs only; not installed or run):
   - **The outcome:** each restoration ends EXACT, KEPT (not exact; exit 4) or INCOMPLETE, committed in two phases. A later `restore` trusts only a committed outcome; otherwise it checks the watch read-only (nothing stopped or written on the watch, no Tile claim). Keep choices are durable and reported as not exact.
   - **Settings and listings:** the test settings are read back exactly (stay-awake mask 7) before any timing, and `ls` failures are caught.

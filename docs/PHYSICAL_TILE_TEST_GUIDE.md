@@ -1,6 +1,6 @@
 # Physical Tile warning-expiry test: guide
 
-Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994).
+Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994); 1.0.4 never relies on a saved outcome (a later `restore` always checks the watch again), keeps a positive record of the Tile, and binds every manual command to the verified watch (A56, comment 7760476137).
 
 **Nothing in this kit has been installed or run on your watch.** Installing and running it each need your go-ahead.
 
@@ -41,6 +41,12 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
   - the script ends with **exit code 3** and the command to finish it later.
 
   The restore only ever acts on the same watch, system build and development app the backup came from, and it checks the backup again before doing anything on the watch.
+- **A later `restore` always checks the watch again.** With nothing pending, it doesn't rely on what was saved last time (a saved record can't prove it reached the disk). It checks the app's five folders and the three screen settings again, read-only (nothing on the watch is stopped, written or removed), and reports what it finds. The last saved outcome is shown as information only.
+- **What "restored exactly" covers:** the development app's data in the five folders, and the three screen settings. The Tile can't be checked by any command, so it gets its own line:
+  - "not added by this script";
+  - "you confirmed it gone (date)";
+  - "confirmed by the emulator self-test" (never shown as a person's confirmation);
+  - "not confirmed", or "unknown" if its record can't be read. These two never count as done, and `restore` asks again.
 - **A later `restore` asks before replacing anything.** In a later session, if the app's data or your screen settings differ from the backup, it lists what differs and asks whether to **replace** them with the backup (`r`) or **keep** them (`k`). The difference may be the test's data, or ordinary use since then (a phone sync, say). Without an answer, nothing is replaced.
 - **The development Tile:**
   - if the script adds it, it asks the watch to remove it at the end, then asks you to confirm it is gone;
@@ -69,7 +75,7 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
 |---|---|
 | `rbsb-weather-watch_1.0.0-rc1_debug.apk` | The rc1 development app (`.dev`, test key, debug) |
 | `rbsb-weather-watch_1.0.0-rc1_tiletest.apk` | Its on-device test package (`.dev.test`) |
-| `rbsb-watch-tiletest` | The PC script, 1.0.3 |
+| `rbsb-watch-tiletest` | The PC script, 1.0.4 |
 | `PHYSICAL_TILE_TEST_GUIDE.md` | This guide |
 | `SHA256SUMS` | Checksums of all of the above |
 
@@ -129,9 +135,13 @@ No script survives everything. A forced kill (`kill -9`), a power cut, or the PC
 3. **The development app's data, if `restore` refused:** connect the watch the backup came from, with the same system and development app, then run `restore` again. It only acts on that watch.
 4. **Folders left from an interrupted restore** (`rbsb_restore_staging`, `rbsb_restore_old`, beside the app's data): `restore` removes them once the data are verified. The preflight refuses to start a new test while they exist.
 5. **A folder that appeared during the test,** outside the backup (the script names it, and `restore` keeps ending with exit 3). The script never removes it. Deal with only that folder:
-   1. **Look at it:** `adb shell run-as io.github.shanebl030glitch.rbsbweather.dev ls -laR <folder>`.
-   2. **Save a verified copy to your PC first:** `bash rbsb-watch-tiletest save-extra ~/rbsb-tiletest-<date> <folder>`. It refuses unsafe names and anything the backup handles. It copies with the watch's own exit status checked, compares every file with a listing taken on the watch, and stores the copy with its SHA-256 in the results folder's `private` folder. Nothing on the watch is changed.
-   3. **Decide yourself** whether it should go. If so, remove **only that folder:** `adb shell run-as io.github.shanebl030glitch.rbsbweather.dev rm -r <folder>`.
+   **First, the watch's address:** `adb devices` lists it (for example `192.168.1.50:5555`). Check it is the watch the test ran on: `adb -s <address> shell getprop ro.serialno` must print the serial number in `private/identity` in the results folder (`ID_SERIALNO`). Every command below names the watch with `-s <address>`. The address changes after a reconnect, so check it again each time.
+   1. **Look at it:** `adb -s <address> shell run-as io.github.shanebl030glitch.rbsbweather.dev ls -laR ./<folder>`.
+   2. **Save a verified copy to your PC first:** `bash rbsb-watch-tiletest save-extra ~/rbsb-tiletest-<date> <folder>`. It refuses unsafe names (including any starting with `-`) and anything the backup handles. It finds the watch by its serial number. It copies with the watch's own exit status checked, compares every file with a listing taken on the watch, and stores the copy with its SHA-256 in the results folder's `private` folder. Nothing on the watch is changed.
+   3. **Decide yourself** whether it should go. If so, remove **only that folder**, with the command `save-extra` printed. It checks the watch's serial number immediately before removing, and removes nothing if it differs:
+      `[ "$(adb -s <address> shell getprop ro.serialno | tr -d '\r')" = "<serial>" ] && adb -s <address> shell run-as io.github.shanebl030glitch.rbsbweather.dev rm -r ./<folder>`
+
+      The script never removes it itself.
    4. Run `restore` again.
 6. **Last resort only,** if none of the above can be done: clear the development app's data (Settings → Apps → RBSB-Weather (dev) → Storage → Clear data).
    - **Warning:** this deletes everything in the app's data, including its caches and anything outside the five backed-up folders, unexpected data included. Save first (step 5.2).
@@ -156,7 +166,7 @@ No script survives everything. A forced kill (`kill -9`), a power cut, or the PC
 
 | Code | Meaning |
 |---|---|
-| 0 | Finished; everything restored **exactly** and checked |
+| 0 | Finished: the app's five data folders and your three screen settings are verified **exactly** as before (by a full restoration, or by a later read-only check); the Tile line says what is known about the Tile |
 | **4** | Finished, but **not an exact restoration:** in a later `restore` you chose to keep the app's data or your screen settings as they were. The output names what was kept, and a later `restore` keeps saying so |
 | 1 | Stopped by an error (the message says which); anything changed was restored and checked |
 | 130 | Stopped by you; everything restored and checked |

@@ -88,7 +88,7 @@ ok "the swap was journalled folder by folder" "grep -q 'swap files done' '$RBSB_
 ok "no staging or set-aside folders left on the watch" "! ls -a '$FT/appdata' | grep -q rbsb_restore"
 ok "the Tile: removal requested and confirmed, reported as such (never 'verified')" "grep -q 'removal requested (the watch.s answer: result=1); absence confirmed by RBSB_TILE_CONFIRMED' '$T/out'"
 run restore "$RBSB_OUT"
-ok "restore after a complete restoration: nothing to do, exit 0" "[ $(rc) = 0 ] && grep -q 'Nothing to restore' '$T/out'"
+ok "restore after a complete restoration: re-checked read-only, exact, exit 0" "[ $(rc) = 0 ] && grep -q 'RESTORED EXACTLY (read-only check)' '$T/out'"
 
 setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"; waitfor "== The test"; kill -INT "$BG"; bgdone
 ok "Ctrl+C during the session: exit 130 with a complete restore" "[ $(rc) = 130 ] && same_as_orig && settings_orig && nomarkers"
@@ -111,9 +111,9 @@ ok "  the replaced folder is kept on the watch, never deleted" "[ -d '$FT/appdat
 run restore "$RBSB_OUT"
 ok "  restore while still disconnected: exit 3, nothing changed" "[ $(rc) = 3 ] && grep -q \"isn't connected\" '$T/out'"
 rm -f "$FT/offline" "$FT/offline-after-swaps"; RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
-ok "  reconnected, restore: exit 0, data identical, settings back, no leftovers" "[ $(rc) = 0 ] && same_as_orig && settings_orig && nomarkers && grep -q 'RESTORATION COMPLETE' '$T/out'"
+ok "  reconnected, restore: exit 0, data identical, settings back, no leftovers" "[ $(rc) = 0 ] && same_as_orig && settings_orig && nomarkers && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
 run restore "$RBSB_OUT"
-ok "  restore repeated: nothing to do, exit 0" "[ $(rc) = 0 ] && grep -q 'Nothing to restore' '$T/out'"
+ok "  restore repeated: re-checked read-only, exact, exit 0" "[ $(rc) = 0 ] && grep -q 'RESTORED EXACTLY (read-only check)' '$T/out'"
 
 # ------------------------------------------------------------------ staging lost, extraction failing
 setup; touch "$FT/dirty-on-stayon" "$FT/evict-staging"; snap > "$T/expect-dirty"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
@@ -207,7 +207,7 @@ tilepending; ok "Tile pending, data already verified and its marker cleared" "tr
 touch "$FT/tile-remove-wakes-app"; RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
 ok "  later restore: removal wakes the app; the data checked again and restored (you chose replace): exit 0" "[ $(rc) = 0 ] && same_as_orig && grep -q 'tile: data marked for checking before the removal' '$RBSB_OUT/private/journal.log' && grep -q 'you chose to replace' '$RBSB_OUT/private/journal.log'"
 tilepending; touch "$FT/tile-remove-wakes-app"; RBSB_RESTORE_CHOICE=k RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
-ok "  the same, you choose keep: the app's new file stays, recorded, exit 4 (complete but not exact)" "[ $(rc) = 4 ] && [ -f '$RBSB_OUT/private/kept-data' ] && grep -q 'COMPLETE, BUT NOT EXACT' '$T/out' && [ -f '$FT/appdata/shared_prefs/woke.xml' ] && grep -q 'kept as it is by your choice' '$RBSB_OUT/private/journal.log' && grep -q 'KEPT as it is' '$T/out'"
+ok "  the same, you choose keep: the app's new file stays, recorded, exit 4 (complete but not exact)" "[ $(rc) = 4 ] && [ -f '$RBSB_OUT/private/kept-data' ] && grep -q 'COMPLETE, BUT NOT EXACT (full restoration)' '$T/out' && [ -f '$FT/appdata/shared_prefs/woke.xml' ] && grep -q 'kept as it is by your choice' '$RBSB_OUT/private/journal.log' && grep -q 'KEPT as it is' '$T/out'"
 tilepending; touch "$FT/tile-remove-wakes-app"; RBSB_RESTORE_CHOICE='' RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
 ok "  the same, no answer: nothing replaced, exit 3, data marker kept" "[ $(rc) = 3 ] && [ -f '$FT/appdata/shared_prefs/woke.xml' ] && [ -f '$RBSB_OUT/private/data-changed' ] && grep -q \"didn't choose\" '$T/out'"
 tilepending; python3 -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read()); b[700]^=1; open(p,'wb').write(b)" "$RBSB_OUT/private/devapp-backup.tar"
@@ -265,9 +265,9 @@ ok "  the guide's other route: app data cleared, restore (answer r): the five fo
 readonly_calls() { ! sed -n "$1,\$p" "$FT/calls" | grep -qE 'force-stop|settings put|settings delete|tar -xf|mv |rm -rf|mkdir|operation remove-tile|operation add-tile'; }
 committed() { [ "$(sed -n 's/^OUTCOME=//p' "$RBSB_OUT/private/restore-committed" 2>/dev/null)" = "$1" ]; }
 setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
-ok "a complete run commits EXACT: status recorded, recovery-pending gone, restore-committed last" "[ $(rc) = 1 ] && committed EXACT && [ ! -e '$RBSB_OUT/private/recovery-pending' ] && grep -q 'STATE=PRE-COMMIT' '$RBSB_OUT/private/restore-status.txt' && grep -q 'COMPLETE AND EXACT' '$T/out'"
+ok "a complete run commits EXACT: status recorded, recovery-pending gone, restore-committed last" "[ $(rc) = 1 ] && committed EXACT && [ ! -e '$RBSB_OUT/private/recovery-pending' ] && grep -q 'STATE=PRE-COMMIT' '$RBSB_OUT/private/restore-status.txt' && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
 run restore "$RBSB_OUT"
-ok "  later: 'Nothing to restore' names the committed EXACT outcome, exit 0" "[ $(rc) = 0 ] && grep -q 'committed as verified EXACT' '$T/out'"
+ok "  later: the recorded outcome is information only; re-checked read-only, exact, exit 0" "[ $(rc) = 0 ] && grep -q 'RESTORED EXACTLY (read-only check)' '$T/out' && grep -q 'is information only' '$T/out'"
 setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=write:restore-status.txt RBSB_TILE_CONFIRMED=1 run run "$T/apks"
 ok "the outcome record can't be written: INCOMPLETE, exit 3, recovery-pending kept" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/recovery-pending' ] && [ ! -e '$RBSB_OUT/private/restore-committed' ] && grep -q 'RESTORATION INCOMPLETE' '$T/out'"
 run restore "$RBSB_OUT"
@@ -281,13 +281,13 @@ ok "  later restore: a full pass, committed EXACT, exit 0" "[ $(rc) = 0 ] && com
 setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=fsync-dir-after-unlink:recovery-pending,remark-pending RBSB_TILE_CONFIRMED=1 run run "$T/apks"
 ok "removal not on disk and can't be written again: exit 3, no pending, no committed outcome" "[ $(rc) = 3 ] && [ ! -e '$RBSB_OUT/private/recovery-pending' ] && [ ! -e '$RBSB_OUT/private/restore-committed' ] && grep -q 'STATE=PRE-COMMIT' '$RBSB_OUT/private/restore-status.txt'"
 N=$(( $(wc -l < "$FT/calls") + 1 )); run restore "$RBSB_OUT"
-ok "  later: the PRE-COMMIT record isn't trusted; read-only check, exact, committed, exit 0" "[ $(rc) = 0 ] && grep -q 'checked read-only' '$T/out' && grep -q 'identical to the backup' '$T/out' && committed EXACT && readonly_calls $N"
+ok "  later: the PRE-COMMIT record isn't trusted; read-only check, exact, committed, exit 0" "[ $(rc) = 0 ] && grep -q 'read-only (nothing is stopped' '$T/out' && grep -q 'identical to the backup' '$T/out' && committed EXACT && readonly_calls $N"
 ok "  the read-only check makes no claim about the Tile" "grep -q 'the development Tile: no command can check it' '$T/out'"
 setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=write:restore-committed RBSB_TILE_CONFIRMED=1 run run "$T/apks"
 ok "the final commit write failing: exit 3, no committed outcome" "[ $(rc) = 3 ] && [ ! -e '$RBSB_OUT/private/restore-committed' ] && [ ! -e '$RBSB_OUT/private/recovery-pending' ]"
 echo "changed after the test" > "$FT/appdata/files/weather/snapshot.bin"
 N=$(( $(wc -l < "$FT/calls") + 1 )); run restore "$RBSB_OUT"
-ok "  later read-only check finds a difference: nothing changed on the watch, exit 3, restore re-armed" "[ $(rc) = 3 ] && grep -q 'DIFFERS from the backup' '$T/out' && readonly_calls $N && [ -f '$RBSB_OUT/private/recovery-pending' ] && [ -f '$RBSB_OUT/private/data-changed' ]"
+ok "  later read-only check finds a difference: nothing changed on the watch, exit 3, restore re-armed" "[ $(rc) = 3 ] && grep -q 'DIFFERS from the backup' '$T/out' && readonly_calls $N && [ -f '$RBSB_OUT/private/recovery-pending' ]"
 run restore "$RBSB_OUT"
 ok "  restore again (answer r): put back, committed EXACT, exit 0" "[ $(rc) = 0 ] && same_as_orig && committed EXACT"
 setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=write:restore-committed RBSB_TILE_CONFIRMED=1 run run "$T/apks"; touch "$FT/offline"; run restore "$RBSB_OUT"
@@ -295,7 +295,7 @@ ok "  a read-only check with the watch unreachable: exit 3, nothing claimed" "[ 
 
 # ------------------------------------------------------------------ 1.0.3: KEPT, distinct and persistent
 tilepending; touch "$FT/tile-remove-wakes-app"; RBSB_RESTORE_CHOICE=k RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"; run restore "$RBSB_OUT"
-ok "after a keep, a later 'Nothing to restore' says NOT EXACT and names what was kept, exit 4" "[ $(rc) = 4 ] && grep -q 'committed as NOT EXACT' '$T/out' && grep -q \"the development app's data\" '$T/out'"
+ok "after a keep, a later restore re-checks and says NOT EXACT, naming what was kept, exit 4" "[ $(rc) = 4 ] && grep -q 'COMPLETE, BUT NOT EXACT (read-only check)' '$T/out' && grep -q \"the development app's data\" '$T/out'"
 setup; touch "$FT/dirty-on-stayon" "$FT/fail-extract"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"; rm -f "$FT/fail-extract"
 RBSB_TEST_FAULT=journal-commit RBSB_RESTORE_CHOICE=k run restore "$RBSB_OUT"
 ok "keep chosen, then the commit interrupted: exit 3, the keep recorded durably" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/kept-data' ] && [ -f '$RBSB_OUT/private/recovery-pending' ]"
@@ -327,6 +327,72 @@ touch "$FT/tar-exit-nonzero"; rm -f "$RBSB_OUT/private/extra-app_webview.tar"; r
 ok "save-extra: a complete-looking copy with a non-zero remote status is refused, nothing saved" "[ $(rc) = 1 ] && grep -q 'remote status 1' '$T/out' && [ ! -e '$RBSB_OUT/private/extra-app_webview.tar' ]"
 rm -f "$FT/tar-exit-nonzero"; rm -r "$FT/appdata/app_webview"; run restore "$RBSB_OUT"
 ok "  after the owner's removal of only that folder: restore, committed EXACT, exit 0" "[ $(rc) = 0 ] && same_as_orig && committed EXACT"
+
+# ------------------------------------------------------------------ 1.0.4 (A56) I1: no record is trusted; failures after the bytes are visible
+setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=dirsync-after-rename:restore-committed RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "(I1) restore-committed visible but its folder fsync failed: exit 3" "[ $(rc) = 3 ] && grep -q 'RESTORATION INCOMPLETE' '$T/out'"
+N=$(( $(wc -l < "$FT/calls") + 1 )); run restore "$RBSB_OUT"
+ok "  next invocation: no trust, re-checked read-only, exact, exit 0" "[ $(rc) = 0 ] && grep -q 'is information only' '$T/out' && grep -q 'RESTORED EXACTLY (read-only check)' '$T/out' && readonly_calls $N"
+setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=dirsync-after-rename:restore-committed,unlink:restore-committed RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "(I1) the same, and its best-effort removal failing too: the record stays visible, exit 3" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/restore-committed' ]"
+N=$(( $(wc -l < "$FT/calls") + 1 )); run restore "$RBSB_OUT"
+ok "  next invocation: the visible record is still not trusted; re-checked read-only, exit 0" "[ $(rc) = 0 ] && grep -q 'is information only' '$T/out' && grep -q 'RESTORED EXACTLY (read-only check)' '$T/out' && readonly_calls $N"
+setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=fsync-after-append:journal.log@commit RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "(I1) the commit's journal line visible but its fsync failing: exit 3, recovery-pending kept" "[ $(rc) = 3 ] && grep -q 'commit: EXACT (full restoration), phase 1 recorded' '$RBSB_OUT/private/journal.log' && [ -f '$RBSB_OUT/private/recovery-pending' ]"
+run restore "$RBSB_OUT"
+ok "  next invocation: the visible line proves nothing; a full pass, exact, exit 0" "[ $(rc) = 0 ] && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out' && same_as_orig && settings_orig"
+setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=dirsync-after-rename:restore-status.txt RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "(I1) the outcome record visible but its folder fsync failing: exit 3, recovery-pending kept" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/recovery-pending' ]"
+run restore "$RBSB_OUT"
+ok "  next invocation: a full pass, exact, exit 0" "[ $(rc) = 0 ] && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
+setup; touch "$FT/dirty-on-stayon"; RBSB_TEST_FAULT=dirsync-after-rename:recovery-pending RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "(I1) recovery-pending visible but not durable before the first change: stopped, nothing changed; the visible record made the run's own exit do a harmless full pass" "[ $(rc) = 1 ] && grep -q \"recovery record couldn't be written\" '$T/out' && settings_orig && same_as_orig && ! grep -q 'stay_on_while_plugged_in 7' '$FT/calls' && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
+run restore "$RBSB_OUT"
+ok "  later restore: re-checked read-only, exact, exit 0" "[ $(rc) = 0 ] && grep -q 'RESTORED EXACTLY (read-only check)' '$T/out'"
+setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"; touch "$FT/offline"; run restore "$RBSB_OUT"
+ok "(I1) the watch unreachable later: exit 3, the recorded outcome shown as information only" "[ $(rc) = 3 ] && grep -q \"isn't connected\" '$T/out' && ! grep -q 'RESTORED EXACTLY' '$T/out'"
+
+# ------------------------------------------------------------------ I2: the read-only re-arm is checked; no item can be skipped
+setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+echo "changed after" > "$FT/appdata/files/weather/snapshot.bin"; echo 30000 > "$FT/settings.screen_off_timeout"
+RBSB_TEST_FAULT=write:recovery-pending run restore "$RBSB_OUT"
+ok "(I2) the re-arm can't be written: honest message, exit 3, nothing changed on the watch" "[ $(rc) = 3 ] && grep -q \"couldn't be recorded on this PC\" '$T/out' && ! grep -q 'Run restore again: it deals with it' '$T/out' && [ ! -e '$RBSB_OUT/private/recovery-pending' ]"
+run restore "$RBSB_OUT"
+ok "  fixed: the next read-only check records it (recovery-pending only, no item markers)" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/recovery-pending' ] && [ ! -e '$RBSB_OUT/private/data-changed' ] && [ ! -e '$RBSB_OUT/private/settings-changed' ]"
+run restore "$RBSB_OUT"
+ok "  restore (answer r): data AND settings both put back without item markers, exact, exit 0" "[ $(rc) = 0 ] && same_as_orig && settings_orig && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
+setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"; rm -f "$RBSB_OUT/private/tile-state"
+RBSB_TEST_FAULT=write:tile-added run restore "$RBSB_OUT"
+ok "(I2) partial re-arm (recovery-pending written, the Tile marker not): honest message, exit 3" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/recovery-pending' ] && [ ! -e '$RBSB_OUT/private/tile-added' ] && grep -q \"couldn't be recorded on this PC\" '$T/out'"
+N=$(( $(wc -l < "$FT/calls") + 1 )); RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
+ok "  restore: the missing Tile marker can't skip the Tile; asked again, confirmed, exact, exit 0" "[ $(rc) = 0 ] && sed -n \"$N,\\\$p\" '$FT/calls' | grep -q 'operation remove-tile' && grep -q '^CONFIRMED-SELFTEST' '$RBSB_OUT/private/tile-state' && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
+
+# ------------------------------------------------------------------ I3: the Tile's history, positively recorded
+setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"; rm -f "$RBSB_OUT/private/tile-state"
+N=$(( $(wc -l < "$FT/calls") + 1 )); run restore "$RBSB_OUT"
+ok "(I3) a missing Tile history is UNKNOWN, never 'not added': exit 3, restore re-armed, nothing changed" "[ $(rc) = 3 ] && grep -q 'UNKNOWN' '$T/out' && [ -f '$RBSB_OUT/private/tile-added' ] && readonly_calls $N && ! grep -q 'RESTORED EXACTLY' '$T/out'"
+tilepending; rm -f "$RBSB_OUT/private/tile-added" "$RBSB_OUT/private/recovery-pending"
+run restore "$RBSB_OUT"
+ok "(I3) 'add requested' with its marker gone: not confirmed, never counted as done, exit 3" "[ $(rc) = 3 ] && grep -q 'NOT confirmed gone' '$T/out' && [ -f '$RBSB_OUT/private/tile-added' ]"
+setup; touch "$FT/dirty-on-stayon" "$FT/tile-add-ok"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "(I3) self-test confirmation is labelled as such, never as a person's" "grep -q 'emulator self-test only, not a person' '$T/out' && grep -q '^CONFIRMED-SELFTEST' '$RBSB_OUT/private/tile-state'"
+if command -v script > /dev/null; then
+  tilepending; printf 'y\n' | script -qec "bash '$TT' restore '$RBSB_OUT'" /dev/null > "$T/out" 2>&1; echo $? > "$T/rc"
+  ok "(I3) a person's confirmation (answered y at the terminal) is recorded as theirs: exact, exit 0" "[ $(rc) = 0 ] && grep -q '^CONFIRMED-USER' '$RBSB_OUT/private/tile-state' && grep -q 'you confirmed it gone' '$T/out'"
+else echo "SKIP  a person's Tile confirmation at a terminal (no 'script' command here)"; fi
+setup; touch "$FT/dirty-on-stayon" "$FT/tile-visible"; RBSB_LONG=0 RBSB_SHORT=1 RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"
+for _i in $(seq 1 150); do [ -f "$RBSB_OUT/results/captures/short-1-0-warning-showing.png" ] && break; sleep 0.2; done; sleep 1; kill -INT "$BG"; bgdone
+ok "(I3) a Tile that was already showing (not added by the script): 'not added by this script'" "[ $(rc) = 130 ] && grep -q 'not added by this script' '$T/out' && grep -q '^NOT-ADDED' '$RBSB_OUT/private/tile-state'"
+
+# ------------------------------------------------------------------ I4/I5: save-extra operands and the serial-bound command
+setup; touch "$FT/dirty-on-stayon" "$FT/create-unexpected-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+for BAD in -delete --x -; do
+  N=$(( $(wc -l < "$FT/calls") + 1 )); run save-extra "$RBSB_OUT" "$BAD"
+  ok "(I4) save-extra refuses '$BAD': nothing run as the app on the watch" "[ $(rc) = 1 ] && grep -q 'Not a folder name this script can handle safely' '$T/out' && ! sed -n \"$N,\\\$p\" '$FT/calls' | grep -q 'run-as'"
+done
+echo "x" > "$FT/appdata/app_webview/f.bin"; run save-extra "$RBSB_OUT" app_webview
+ok "(I4) the copy uses ./ operands and is still verified" "[ $(rc) = 0 ] && grep -q 'tar -cf - ./app_webview' '$FT/calls' && tar -tf '$RBSB_OUT/private/extra-app_webview.tar' | grep -q 'app_webview/f.bin'"
+ok "(I5) the printed removal command is bound to the verified watch and checks its serial first" "grep -qF 'adb -s 192.168.1.50:5555 shell getprop ro.serialno' '$T/out' && grep -qF '= \"R95ABC123\" ] && adb -s 192.168.1.50:5555 shell run-as io.github.shanebl030glitch.rbsbweather.dev rm -r ./app_webview' '$T/out'"
 
 echo; echo "TILETEST TESTS: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

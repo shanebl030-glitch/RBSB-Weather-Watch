@@ -851,4 +851,24 @@ Nothing installed on the watch or run there.
 
 **Done:** `rbsb-watch-tiletest` 1.0.3 (G2 report §7.3.7). Nothing installed on the watch or run there.
 
+## 16 Dec 2026, 18:22–18:36 · Script 1.0.4 approved (A56)
+
+**Shane (18:22):** "James has replied".
+- **James (7759940138, 7760109822):** the delivered 1.0.3 bytes all pass. Found:
+  - `restore-committed` trusted despite a failed folder fsync;
+  - the read-only re-arm unchecked;
+  - "everything verified" with no Tile check;
+  - a leading `-` in `save-extra`;
+  - guide commands without `-s`.
+- **Claude (7760264128):** all confirmed with line references; I1–I5 proposed.
+
+**Shane (18:36):** "James has replied with my approval".
+- **James (7760336577):** a visible journal line can't prove its fsync, so avoid layers of confirmation: re-verify instead. Also:
+  - a partial re-arm must not skip items;
+  - an unknown Tile must never mean "not added";
+  - safe operands, and the serial checked again before any manual removal.
+- **Owner approval relayed (7760476137):** "You have my approval. Quality is key".
+
+**Done:** `rbsb-watch-tiletest` 1.0.4 (G2 report §7.3.8). Nothing installed on the watch or run there.
+
 Created By Shane BlackbuRn

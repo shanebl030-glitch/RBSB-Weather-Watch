@@ -1,6 +1,6 @@
 # G2 results: 1.0.0-rc1 release hardening and the G1 investigations
 
-Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4; A53: script 1.0.2, every record and command checked, §7.3.5; A54: fifth folder `app_dxmaker_cache`, §7.3.6; A55: script 1.0.3, §7.3.7) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
+Created By Shane BlackbuRn · 13 Dec 2026, revised 13 Dec 14:30 (A48: run 49046689389 explained in §7.1; R1 deferred), 13 Dec evening (A49: test A results in §7.2) and 14 Dec (James's review on issue #5: claims qualified, every outcome counted, physical test proposed in §7.3; A51: test package prepared, §7.3.1–7.3.3; A52: script 1.0.1, fail-closed restoration, §7.3.4; A53: script 1.0.2, every record and command checked, §7.3.5; A54: fifth folder `app_dxmaker_cache`, §7.3.6; A55: script 1.0.3, §7.3.7; A56: script 1.0.4, §7.3.8) · **for your review at G2**. Nothing has been tagged, merged, signed or published. Android and Desktop are untouched.
 
 **Branch:** `claude/watch-1.0`, from the accepted 0.1.8-dev source (6493529), with the accepted 0.1.8 documentation merged in.
 - **App source change:** 3 files, 23 lines added and 7 removed, plus `build.gradle.kts` for the version and the new flag.
@@ -694,6 +694,40 @@ Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: 
 - **Build and test 49479846234: success,** KIT APK VERIFY OK. **Wear OS emulators 49479846233: success.**
 - **Release configuration 49479846269:** failed on a Maven Central download (`kotlinx-coroutines-play-services` couldn't be fetched); rerun: **success** (Wear OS 4 and Wear OS 6).
 - **APKs unchanged:** `950f2a43…025a` and `c7d4ee36…a83b`.
+
+#### 7.3.8 Script 1.0.4: no trusted records, a positive Tile record, bound commands (A56)
+
+**Why:** James reviewed the delivered 1.0.3 files (7760109822). Confirmed:
+- **L142:** `os.replace` before the folder fsync. A failed dirsync left `restore-committed` visible, and `committed_outcome` (L609) trusted it.
+- **The fault hook** only covered pre-fsync failures.
+- **L657–659:** the re-arm chain's status was ignored.
+- **L661–664 and L617:** "everything verified" without any Tile verification.
+- **L694:** a leading `-` was allowed in `save-extra`.
+- **The guide's adb commands** didn't select the watch.
+
+**Approved:** I1–I5 (7760264128) with James's safeguards (7760336577), relayed in 7760476137 ("You have my approval. Quality is key").
+
+| Item | 1.0.4 | Tests (simulated) |
+|---|---|---|
+| I1 No trusted records | James: a visible journal line can't prove its own fsync, and layers of confirmation only move the problem. So 1.0.4 **trusts no record as proof of an outcome:**<ul><li>with nothing pending, every later `restore` **re-checks the scoped state read-only** and reports what it finds;</li><li>the last recorded outcome is shown as information only.</li></ul>The two-phase records remain for the run itself: any failure → exit 3, `recovery-pending` kept or written again. **New fault points:**<ul><li>`dirsync-after-rename` (the file already visible);</li><li>`fsync-after-append` (the bytes already visible), with an `@commit` scope for the commit's own journal lines;</li><li>`unlink` (the best-effort removal failing).</li></ul>The journal's first append now fsyncs the folder | `restore-committed` visible after a failed dirsync, also with its removal failing → the next run still re-checks; the commit journal line visible after a failed fsync → the next run does a full pass; `restore-status.txt` and `recovery-pending` visible after a failed dirsync; the watch unreachable later → exit 3, no claim |
+| I2 Re-arm checked | Each re-arm record is checked. All written → "run restore again"; any failed → "couldn't be recorded on this PC; free space and run restore again — it will check again". **`recovery-pending` alone makes `restore` re-check the data and the settings** (item markers aren't needed). A Tile that isn't positively known is armed in the same pass | The re-arm failing → honest message, then fixed; a partial re-arm (pending only) → `restore` puts back the data *and* the settings; the Tile marker failing → the Tile still asked about again |
+| I3 Tile record | A **durable, positive record** (`tile-state`):<ul><li>`NOT-ADDED`, written first, before any other record or change;</li><li>`ADD-REQUESTED`, with the marker, before the add;</li><li>`CONFIRMED-USER` or `CONFIRMED-SELFTEST`, written before the marker is cleared.</li></ul>**Missing, unreadable or anything else = UNKNOWN, never "not added".** Only `NOT-ADDED` or `CONFIRMED-*` allow EXACT or KEPT. The wording is scoped: "RESTORED EXACTLY (full restoration / read-only check): the development app's data (the five backed-up folders) and the three screen settings …", plus a separate Tile line. KEPT is preserved and keeps its own wording | UNKNOWN → exit 3 and re-armed, nothing changed; ADD-REQUESTED without a marker → not done; self-test confirmation labelled "not a person"; **a person's `y` at a real terminal** (via `script`) → `CONFIRMED-USER`; a Tile already showing → "not added by this script" |
+| I4 Operands | `save-extra` names may not start with `-`; `find` and `tar` get `./NAME` | `-delete`, `--x`, `-`: refused, with nothing about them sent to the watch; the copy is still verified with `./` operands |
+| I5 Bound commands | `save-extra` prints the removal command with `-s <verified address>`, **checking `ro.serialno` immediately before `rm -r ./NAME`** (nothing removed if it differs); the script never deletes. The guide uses `adb -s <address>` throughout and shows how to confirm the address against `private/identity` | The printed command contains the address, the serial check and `./` |
+
+**Also found and fixed:** the Tile's "not added" record was first written after the markers. A run stopped at the data marker then left the Tile history unknown, and a later `restore` asked about a Tile that was never added. It is now written first.
+
+**Remaining limits:**
+1. **A later `restore` needs the watch connected to report success** (it always re-checks). Offline → exit 3, with the recorded outcome as information only.
+2. **No claim of crash-proof recovery:** SIGKILL, power loss or a host crash mid-step can leave a pass unfinished. Records may be visible without being durable; none is relied on.
+3. **A keep is final for that item;** an unexpected folder needs the owner's removal after `save-extra`.
+4. **The Tile:** no command can verify it; only a person's (or, in the self-test, the environment's) confirmation counts.
+5. **Unchanged:**
+   - mtimes not compared;
+   - data verified at the moment of checking;
+   - Samsung's behaviour still to be seen on the watch.
+
+**Results:** RESULTS_104
 
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 
