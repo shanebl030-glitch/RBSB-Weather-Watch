@@ -886,4 +886,26 @@ Nothing installed on the watch or run there.
 - **Checked against the project:** 0.1.8-dev (versionCode 1000108) and rc1 (1009901) share the `.dev` package and the shared debug key. The install is therefore an update keeping data; going back is an uninstall.
 - **Not run by me:** I can't reach the watch from this session. Shane runs the steps and sends the records privately.
 
+## 17–18 Dec 2026 · Stage 1 stopped before installing; revision 2 (A58)
+
+**James (7818165062):** reviewed the Stage 1 document. His points:
+- follow it rather than the kit guide;
+- run the installs one at a time, checking for real success;
+- stop on any failure or doubt;
+- re-check the serial before the preflight;
+- confirm the rollback APK;
+- use the full kit digest.
+
+**James (7818832080), masked owner evidence:**
+- the kit and the 0.1.8 rollback checks pass;
+- SM-R950, Android 16;
+- installed: versionCode 1000108, **0.1.8-dev+perfcheck**; no test package; settings 0 / 60000 / 1.0;
+- `run-as`: "package not debuggable", so the before record stopped as designed, before any installation, with no watch changes.
+
+He asked for a review (compatibility, what can or can't be verified or backed up, the installed bytes, the Tile, the rollback target), with no uninstall, forced downgrade or data clearing.
+
+**Shane (18 Dec, 08:54):** "see james reply".
+
+**Claude:** reviewed and wrote revision 2 of the Stage 1 instructions (CHANGELOG A58). No installation until James's review and Shane's acceptance of the data risk.
+
 Created By Shane BlackbuRn

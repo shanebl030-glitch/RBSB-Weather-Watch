@@ -49,6 +49,15 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **Stage 1 instructions, revision 2** (A58, 18 Dec): Shane's first attempt stopped correctly at step 3, because the installed accepted 0.1.8-dev+perfcheck build isn't debuggable (`run-as` refused). Reviewed, the update is compatible: same package and key, higher code, identical manifest (so the Tile's service is unchanged), no storage change between 0.1.8 and rc1, neither build shrunk. Revision 2:
+  - verifies the installed APK's bytes against the accepted perfcheck APK (`4c3236ce…`), now the named rollback target;
+  - records the data that can't be backed up before the update (non-debuggable, `allowBackup=false`) for Shane's explicit decision;
+  - installs each APK separately, requiring `Success` and adb exit status 0;
+  - re-checks the serial before the preflight;
+  - lists every stop condition;
+  - names the reviewed kit digest.
+
+  Documentation only.
 - **Stage 1 instructions** (A57, 16 Dec): `docs/STAGE1_INSTALL_AND_PREFLIGHT.md`. These are supervised, serial-bound steps:
   - check the kit;
   - record the state before (app version, the three settings, the data folder, shell v2, no earlier session, the Tile's presence);
