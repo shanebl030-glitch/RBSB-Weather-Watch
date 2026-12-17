@@ -740,6 +740,31 @@ Shane approved fixes R1–R8 with James's extra safeguards (7687680197). Scope: 
 - **Release configuration 49734419280:** success.
 - **APKs unchanged:** `950f2a43…025a` and `c7d4ee36…a83b`.
 
+#### 7.3.9 Script 1.0.5: the watch's `lib` link, the clock, required records (A59)
+
+Shane's Stage 1 preflight (18 Dec), after the supervised install of the two reviewed APKs, stopped as designed: "The development app's data folder holds something this script doesn't back up (lib)". Nothing was changed. On the watch, `lib` is a symbolic link owned by root, which the system creates, pointing to the installed package's native-library folder (`/data/app/~~…/…dev-…/lib/arm`, primary ABI armeabi-v7a). The rc1 APK carries one small native library (`libandroidx.graphics.path.so`) for four ABIs. The Google Wear OS emulator images never created the link, so no earlier run met it.
+
+1.0.5 (approved by Shane, relayed in comment 7819910218) accepts `lib` only when every one of these holds, each from a command whose status is checked:
+
+| Check | Required |
+|---|---|
+| `stat -c "%F\|%u\|%g" lib` | exactly `symbolic link\|0\|0` |
+| `ls -ldZ lib` (doesn't follow) | mode `l…`, owner and group `root`, an `app_data_file` label identical to `ls -ldZ .` |
+| `readlink lib` (one level) | exactly the folder of the single `package:…/base.apk` line + `/lib/` + `arm`, `arm64`, `x86` or `x86_64` for the single `primaryCpuAbi` |
+
+Anything else stops with the reason: a real folder or file named `lib`, another owner or label, another target, a missing, `null`, unknown or repeated ABI, several package paths, or a failing command. A dangling link counts as present. Toybox's `stat %C` reports the target's label for a link, so it is not used. The check runs:
+- at the preflight;
+- again just before the backup;
+- in the final top-level check after a restoration;
+- in the read-only check of a later `restore`.
+
+`lib` is never followed, listed, copied, swapped or removed. The backup's five folders are unchanged.
+
+The clock: 1.0.4 sent `date '+%Y-%m-%d %H:%M:%S %Z'` through adb, which joins words, so the watch's shell split the format and the watch time was blank in every run (the epoch comparison was right). 1.0.5 reads the epoch and the formatted time in one checked command between two PC readings. It stops above 60 s difference and warns above 2 s (allowing for the query's own time). The end-of-test line is fixed the same way. The 90 s warning-expiry limit is unchanged. Required records (model, Android version, build, the app's version, battery, data size) now stop the preflight when unreadable.
+
+**Evidence:** see the A59 entry in the CHANGELOG and comment on issue #5.
+**Not yet shown:** that the watch's link label equals the data folder's label; `ls -ldZ .` wasn't captured. The next on-watch preflight shows it, and stops if not.
+
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 
 **My recommendation: run it before you formally close G2.** Its result then goes into G2 and stays a release-blocking G7 item:

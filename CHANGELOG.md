@@ -49,6 +49,23 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **`rbsb-watch-tiletest` 1.0.5** (A59, 18 Dec: utility, tests, CI, docs and kit only; not installed or run). Shane's Stage 1 preflight on the watch stopped correctly: Samsung's Wear OS 6 puts a `lib` entry in the app's data folder, which the Google emulator images never had. The script refused it as unknown data. The watch's time on the clock line was also blank, a quoting fault in 1.0.4 that every emulator run had shown too and the checks had missed.
+  - **J1, `lib`:** accepted only when proven to be the system's native-library link:
+    - `stat -c "%F|%u|%g"` must be exactly `symbolic link|0|0` (toybox `%C` gives the target's label, so it isn't used);
+    - `ls -ldZ` must show the link's own `app_data_file` label, identical to the data folder's (`ls -ldZ .`);
+    - `readlink` must point exactly at the single `base.apk` folder + `/lib/` + the folder for the single `primaryCpuAbi`.
+
+    Every value comes from a status-checked command; a dangling link counts as present. The check runs at the preflight, before the backup, in the final top-level check after a restoration, and in the read-only check. `lib` is never followed, listed, copied, swapped or removed, and `save-extra` refuses it. The five-folder scope is unchanged.
+  - **J2, the clock:** the watch's epoch and formatted time come from one status-checked command, between two PC readings. The preflight stops above 60 s difference and records a warning above 2 s. The end-of-test clock line is quoted for the watch's shell too. The 90 s warning-expiry criterion is unchanged.
+  - **J3, required records:** the model, Android version, system build, the app's version, the battery level and the data size must be readable, or the preflight stops. Optional diagnostic fields say "(not readable)" instead of staying blank.
+  - **J4, tests:** 44 new simulated tests, 190 in all:
+    - refusals for each failure mode, and the ABI map;
+    - a real folder or file named `lib`;
+    - a full run and restore with the link;
+    - the clock limits, and the required records.
+
+    The simulated adb now behaves like toybox for `lib`. It also behaves like adb for `date`, joining the words for the watch's shell to split again, so 1.0.4's blank clock line is reproduced: 40 of the 44 new tests fail against 1.0.4. The other 4 check things 1.0.4 already did. The emulator self-test now checks both clock lines and the "no lib link" report.
+  - **The APKs are unchanged:** debug `950f2a43…025a`, tiletest `c7d4ee36…7a83b`.
 - **Stage 1 instructions, revision 2** (A58, 18 Dec): Shane's first attempt stopped correctly at step 3, because the installed accepted 0.1.8-dev+perfcheck build isn't debuggable (`run-as` refused). Reviewed, the update is compatible: same package and key, higher code, identical manifest (so the Tile's service is unchanged), no storage change between 0.1.8 and rc1, neither build shrunk. Revision 2:
   - verifies the installed APK's bytes against the accepted perfcheck APK (`4c3236ce…`), now the named rollback target;
   - records the data that can't be backed up before the update (non-debuggable, `allowBackup=false`) for Shane's explicit decision;

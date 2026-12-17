@@ -90,7 +90,7 @@
 #   RBSB_TEST_FAULT             tests only: makes named record writes fail (it can't make one succeed)
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.4"
+VERSION="1.0.5"
 DEV=io.github.shanebl030glitch.rbsbweather.dev
 PROD=io.github.shanebl030glitch.rbsbweather
 TESTPKG=$DEV.test
@@ -315,6 +315,17 @@ readonly RB_STAGING=rbsb_restore_staging RB_SETASIDE=rbsb_restore_old
 # outside this set that appears during the test is reported (never removed) and makes restoration incomplete.
 readonly RB_SCOPE="files shared_prefs databases no_backup app_dxmaker_cache"
 readonly RB_ALLOWED_TOP='\.|\.\.|files|shared_prefs|databases|no_backup|app_dxmaker_cache|cache|code_cache'
+# top-level entries outside the allowed set; "lib" is left out only when lib_check proves it (J1)
+other_top() {  # $1 = an ls -a listing. Prints the entries that aren't allowed
+  local e out=""
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    printf '%s\n' "$e" | grep -qxE "$RB_ALLOWED_TOP|RBSB_OK" && continue
+    if [ "$e" = lib ]; then lib_check && continue; e="lib ($LIB_WHY)"; fi
+    out="$out$e "
+  done <<< "$1"
+  printf '%s' "$out"
+}
 # The listing ends with RBSB_LIST_END only if no find, stat or sha256sum failed part-way.
 LIST_PRE='e=0; for d in '; LIST_CMD=' ; do [ -e $d ] || continue; find $d -type d -exec stat -c "d|%a|%u|%g|%C|-|%n" {} + || e=1; find $d -type f -exec stat -c "f|%a|%u|%g|%C|%s|%n" {} + || e=1; find $d -type f -exec sha256sum {} + || e=1; x=$(find $d ! -type f ! -type d) || e=1; [ -z "$x" ] || echo "$x" | sed "s/^/x|/"; done; [ $e = 0 ] && echo RBSB_LIST_END'
 listing() {  # $1 "." or the staging folder, $2 the listing to write, $3 the folders (the scope). 0 = done
@@ -393,6 +404,50 @@ read_setting() {  # $1 namespace, $2 key -> SETVAL; 0 = read and plausible
 top_listing() {  # DEVOUT = the app's data folder's top level; 0 only if ls itself succeeded and listed "."
   appsh "ls -a && echo RBSB_OK"
   [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] && printf '%s\n' "$DEVOUT" | grep -qx '\.'
+}
+# J1: "lib" in the app's data folder. On Samsung's Wear OS 6 the system creates it: a root-owned symbolic link
+# to the installed package's native-library folder (the Google emulator images don't). It isn't app data. It is
+# accepted only when proven to be exactly that link, and it is never followed, copied, swapped or removed. Every
+# value comes from a command whose adb and remote status was checked; an empty value never matches.
+# - type and owner: stat -c "%F|%u|%g" lib  ->  exactly "symbolic link|0|0" (toybox stat doesn't follow
+#   the link for these fields, but its %C would show the TARGET's label, so %C is not used);
+# - the link's own label: ls -ldZ lib (doesn't follow)  ->  mode l..., root root, a non-empty app_data_file
+#   label identical to the app data folder's own (ls -ldZ .);
+# - the target: readlink lib (one level)  ->  exactly the folder of the single "package:.../base.apk" line,
+#   + "/lib/" + the folder for the single primaryCpuAbi (armeabi-v7a arm, arm64-v8a arm64, x86, x86_64).
+# A broken (dangling) link counts as present (-L, not -e) and is then checked like any other.
+LIB_WHY=""
+lib_check() {  # 0 = no lib, or lib proven to be the system's native-library link; otherwise LIB_WHY says why
+  LIB_WHY=""
+  appsh 'if [ -L lib ] || [ -e lib ]; then echo present; else echo absent; fi; echo RBSB_OK' || true
+  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || { LIB_WHY="couldn't tell whether lib exists"; return 1; }
+  case "$(printf '%s\n' "$DEVOUT" | head -1)" in absent) return 0 ;; present) ;; *) LIB_WHY="unclear answer about lib"; return 1 ;; esac
+  appsh 'stat -c "%F|%u|%g" lib && echo RBSB_OK'
+  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || { LIB_WHY="lib's type and owner couldn't be read"; return 1; }
+  [ "$(printf '%s\n' "$DEVOUT" | head -1)" = "symbolic link|0|0" ] || { LIB_WHY="lib isn't a root-owned symbolic link ($(printf '%s\n' "$DEVOUT" | head -1))"; return 1; }
+  appsh 'ls -ldZ lib && echo RBSB_OK'
+  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || { LIB_WHY="lib's own label couldn't be read"; return 1; }
+  local m o g l; read -r m _ o g l _ <<< "$(printf '%s\n' "$DEVOUT" | head -1)"
+  [[ "$m" == l* ]] && [ "$o" = root ] && [ "$g" = root ] || { LIB_WHY="lib's own listing isn't a root-owned link ($m $o $g)"; return 1; }
+  [[ "$l" =~ ^u:object_r:app_data_file:s0(:c[0-9]+(,c[0-9]+)*)?$ ]] || { LIB_WHY="lib's own label isn't an app data label (${l:-empty})"; return 1; }
+  appsh 'ls -ldZ . && echo RBSB_OK'
+  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || { LIB_WHY="the app data folder's label couldn't be read"; return 1; }
+  local dl; read -r _ _ _ _ dl _ <<< "$(printf '%s\n' "$DEVOUT" | head -1)"
+  [ -n "$dl" ] && [ "$l" = "$dl" ] || { LIB_WHY="lib's label ($l) differs from the app data folder's (${dl:-empty})"; return 1; }
+  appsh 'readlink lib && echo RBSB_OK'
+  [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || { LIB_WHY="lib's target couldn't be read"; return 1; }
+  local target; target=$(printf '%s\n' "$DEVOUT" | head -1)
+  devsh "pm path $DEV" || { LIB_WHY="the package's path couldn't be read"; return 1; }
+  local paths; paths=$(printf '%s\n' "$DEVOUT" | grep .)
+  [ "$(printf '%s\n' "$paths" | wc -l)" = 1 ] && [[ "$paths" =~ ^package:(/data/app/[^[:space:]]+)/base\.apk$ ]] || { LIB_WHY="not exactly one base.apk path for the package"; return 1; }
+  local pkgdir=${BASH_REMATCH[1]}
+  devsh "dumpsys package $DEV" || { LIB_WHY="the package's ABI couldn't be read"; return 1; }
+  local abis; abis=$(printf '%s\n' "$DEVOUT" | grep -oE 'primaryCpuAbi=[^[:space:]]*')
+  [ "$(printf '%s\n' "$abis" | grep -c .)" = 1 ] || { LIB_WHY="not exactly one primaryCpuAbi"; return 1; }
+  local abidir; case "${abis#primaryCpuAbi=}" in armeabi-v7a) abidir=arm ;; arm64-v8a) abidir=arm64 ;; x86) abidir=x86 ;; x86_64) abidir=x86_64 ;;
+    *) LIB_WHY="unknown or missing primaryCpuAbi (${abis#primaryCpuAbi=})"; return 1 ;; esac
+  [ "$target" = "$pkgdir/lib/$abidir" ] || { LIB_WHY="lib points somewhere other than this package's native-library folder"; return 1; }
+  return 0
 }
 backup_valid() {  # the backup on this PC, checked again before it is relied on. 0 = good; otherwise the reason
   [ -s "$PRIV/devapp-backup.tar" ] && [ -s "$PRIV/backup.listing" ] && [ -s "$PRIV/backup.sha256" ] || { echo "parts of the backup are missing"; return 1; }
@@ -480,7 +535,7 @@ $n")" in
   # 5. nothing outside the five folders (and the system caches) may have appeared in the app's data folder during
   #    the test: such a folder is never removed by this script, and restoration stays incomplete
   top_listing || { STATUS_DATA="NOT VERIFIED: the app's data folder couldn't be listed reliably"; jr "data: top-level listing failed"; return 1; }
-  local extra; extra=$(printf '%s\n' "$DEVOUT" | grep -vxE "$RB_ALLOWED_TOP|RBSB_OK" | grep . | tr '\n' ' ')
+  local extra; extra=$(other_top "$DEVOUT")
   if [ -n "$extra" ]; then
     STATUS_DATA="NOT VERIFIED: the five folders are restored and verified, but the app's data folder now also holds $extra, which appeared during the test and is outside what this script restores. It was left untouched; see the guide's 'Manual recovery'"
     jr "data: unexpected top-level entries: $extra"; return 1
@@ -669,7 +724,7 @@ verify_readonly() {  # nothing pending: check the watch WITHOUT changing anythin
     if cmp -s "$PRIV/live.listing" "$PRIV/backup.listing"; then say "  the development app's data: identical to the backup"
     else say "  the development app's data DIFFERS from the backup:"; pyh diff "$PRIV/backup.listing" "$PRIV/live.listing" | tee -a "$RES/log.txt"; bad=1; fi
     top_listing || { say "  the app's data folder couldn't be listed reliably"; return 3; }
-    local extra; extra=$(printf '%s\n' "$DEVOUT" | grep -vxE "$RB_ALLOWED_TOP|RBSB_OK" | grep . | tr '\n' ' ')
+    local extra; extra=$(other_top "$DEVOUT")
     [ -z "$extra" ] || { say "  the app's data folder also holds $extra (outside what the backup covers)"; bad=1; }
   fi
   if [ -f "$PRIV/kept-settings" ]; then say "  screen settings: kept earlier by your choice (not compared)"
@@ -729,7 +784,7 @@ if [ "$MODE" = save-extra ]; then
   say "rbsb-watch-tiletest $VERSION save-extra · $(date '+%Y-%m-%d %H:%M:%S %Z') · $OUT · $NAME"
   # no leading "-" (it could be read as an option), and every command gets "./NAME" as well
   [[ "$NAME" =~ ^[A-Za-z0-9._@+=,:][A-Za-z0-9._@+=,:-]*$ ]] && [ "$NAME" != . ] && [ "$NAME" != .. ] || die "Not a folder name this script can handle safely: '$NAME'."
-  printf '%s\n' "$NAME" | grep -qxE "$RB_ALLOWED_TOP|$RB_STAGING|$RB_SETASIDE" && die "'$NAME' is part of what the backup or the restore handles; save-extra is only for folders outside it."
+  printf '%s\n' "$NAME" | grep -qxE "$RB_ALLOWED_TOP|lib|$RB_STAGING|$RB_SETASIDE" && die "'$NAME' is part of what the backup or the restore handles; save-extra is only for folders outside it."
   shell_v2 || die "This adb connection doesn't support shell protocol v2 (needed to check the copy). Nothing was saved or changed."
   connected && identity_matches || die "Not the watch, system build or development app this test ran with. Nothing was saved or changed."
   top_listing || die "The app's data folder couldn't be listed reliably. Nothing was saved or changed."
@@ -766,6 +821,7 @@ shell_v2 || die "This adb connection doesn't support shell protocol v2, which th
 say "  adb connection: shell protocol v2 (the watch's exit status is passed back)"
 MODEL=$(sh_ getprop ro.product.model); REL=$(sh_ getprop ro.build.version.release); FP=$(sh_ getprop ro.build.fingerprint)
 SERIALNO=$(sh_ getprop ro.serialno)
+[ -n "$MODEL" ] && [ -n "$REL" ] && [ -n "$FP" ] || die "The watch's model, Android version or system build couldn't be read. Nothing was changed."
 say "  watch: $MODEL, Android $REL ($FP)"
 case "$MODEL" in SM-R95*) ;; *) [ "${RBSB_ANY_MODEL:-}" = 1 ] || die "This isn't a Galaxy Watch6 Classic (SM-R95x): $MODEL." ;; esac
 [ -n "$SERIALNO" ] || die "The watch didn't report its serial number (needed to find it again for a restore)."
@@ -785,15 +841,29 @@ case $r in 0) say "  test package installed: exactly the delivered $(basename "$
   *) die "The installed test package is not the delivered $(basename "$TEST_APK").";; esac
 sh_ dumpsys package "$DEV" | grep -q "DEBUGGABLE" || die "The installed development app isn't the debug build (needed for the backup)."
 VERCODE=$(sh_ dumpsys package "$DEV" | grep -m1 -oE 'versionCode=[0-9]+')
+[ -n "$VERCODE" ] || die "The development app's version couldn't be read. Nothing was changed."
 say "  development app: $(sh_ dumpsys package "$DEV" | grep -m1 versionName | sed 's/^ *//') ($VERCODE)"
 if sh_ pm path "$PROD" | grep -q package:; then say "  production app: installed ($(sh_ dumpsys package "$PROD" | grep -m1 versionName | sed 's/^ *//')); this test never addresses it"
 else say "  production app: not installed"; fi
 BAT=$(sh_ dumpsys battery)
 echo "$BAT" | grep -E 'AC powered|USB powered|Wireless powered' | grep -q true || die "Put the watch on its charger (the screen is kept on for the whole test), then run this again."
-LEVEL=$(echo "$BAT" | grep -m1 'level:' | grep -oE '[0-9]+'); say "  on the charger, battery ${LEVEL:-?} %"
+LEVEL=$(echo "$BAT" | grep -m1 'level:' | grep -oE '[0-9]+')
+[ -n "$LEVEL" ] || die "The watch's battery level couldn't be read. Nothing was changed."
+say "  on the charger, battery $LEVEL %"
 [ "${LEVEL:-0}" -ge 30 ] || die "Battery below 30 %; let it charge a little first."
-PC_T=$(date +%s); DEV_T=$(sh_ date +%s)
-say "  clock: watch $(sh_ date '+%Y-%m-%d %H:%M:%S %Z'), PC $(date '+%Y-%m-%d %H:%M:%S %Z'), difference $(( DEV_T - PC_T )) s; automatic time: $(sh_ settings get global auto_time); time zone $(sh_ getprop persist.sys.timezone)"
+# J2: the watch's clock, read in one command (its status checked) between two PC readings. The difference allows
+# for the time the query took. Over 60 s the preflight stops (automatic time keeps a watch within seconds); over
+# 2 s it is recorded as a warning. This is separate from the test's own 90 s warning-expiry limit.
+PC_T0=$(date +%s)
+devsh 'date +%s && date "+%Y-%m-%d %H:%M:%S %Z" && echo RBSB_OK'; PC_T1=$(date +%s)
+[ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 3 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || die "The watch's clock couldn't be read. Nothing was changed."
+DEV_T=$(printf '%s\n' "$DEVOUT" | sed -n 1p); DEV_FMT=$(printf '%s\n' "$DEVOUT" | sed -n 2p)
+[[ "$DEV_T" =~ ^[0-9]{9,11}$ ]] && [ -n "$DEV_FMT" ] || die "The watch's clock answer isn't valid ('$DEV_T', '$DEV_FMT'). Nothing was changed."
+LAT=$(( PC_T1 - PC_T0 )); SKEW=$(( DEV_T - (PC_T0 + PC_T1) / 2 )); ASKEW=${SKEW#-}
+[ "$ASKEW" -le $(( 60 + LAT )) ] || die "The watch's clock differs from this PC's by $SKEW s (more than 60 s). Check both have automatic time on. Nothing was changed."
+CLOCK_NOTE=""; [ "$ASKEW" -gt $(( 2 + LAT )) ] && CLOCK_NOTE=" (WARNING: more than 2 s)"
+AUTO=$(sh_ settings get global auto_time); TZW=$(sh_ getprop persist.sys.timezone)
+say "  clock: watch $DEV_FMT, PC $(date -d "@$PC_T1" '+%Y-%m-%d %H:%M:%S %Z'), difference $SKEW s$CLOCK_NOTE (query took about $LAT s); automatic time: ${AUTO:-(not readable)}; time zone ${TZW:-(not readable)}"
 A exec-out screencap -p > "$PRIV/.probe.png" 2>/dev/null
 python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).size" "$PRIV/.probe.png" 2>/dev/null || die "A screen capture from the watch didn't work."
 rm -f "$PRIV/.probe.png"; say "  screen capture works"
@@ -803,14 +873,17 @@ rm -f "$PRIV/.probe.png"; say "  screen capture works"
 top_listing || die "The development app's data folder couldn't be read reliably. Nothing was changed."
 LEFT=$(printf '%s\n' "$DEVOUT" | grep -E "^($RB_STAGING|$RB_SETASIDE)\$" | tr '\n' ' ')
 [ -z "$LEFT" ] || die "The watch still has folders from an unfinished restore ($LEFT). Run 'rbsb-watch-tiletest restore' on that test's results folder first."
-OTHER=$(printf '%s\n' "$DEVOUT" | grep -vxE "$RB_ALLOWED_TOP|RBSB_OK" | grep . | tr '\n' ' ')
+OTHER=$(other_top "$DEVOUT")
 [ -z "$OTHER" ] || die "The development app's data folder holds something this script doesn't back up ($OTHER). Nothing was changed."
 WHY=$(listing . "$PRIV/check.listing") || die "The development app's data can't be backed up safely: $WHY. Nothing was changed."
 DATA_KB=$(pyh sizekb "$PRIV/check.listing"); FREE_KB=$(free_kb)
+[ -n "$DATA_KB" ] || die "The size of the development app's data couldn't be worked out. Nothing was changed."
 NEED_KB=$(( 2 * DATA_KB + 5120 ))
 [ -n "$FREE_KB" ] && [ "$FREE_KB" -ge "$NEED_KB" ] || die "Not enough free space on the watch to restore safely (${FREE_KB:-unknown} KB free, $NEED_KB KB needed). Nothing was changed."
 PC_FREE=$(df -Pk "$PRIV" 2>/dev/null | awk 'NR==2 {print $4}'); PC_NEED=$(( 3 * DATA_KB + 51200 ))
 [ -n "$PC_FREE" ] && [ "$PC_FREE" -ge "$PC_NEED" ] || die "Not enough free space on this PC for the backup and results (${PC_FREE:-unknown} KB free in $PRIV, $PC_NEED KB needed). Nothing was changed."
+LIBNOTE="no lib link"; appsh 'if [ -L lib ]; then echo yes; fi; echo RBSB_OK'; printf '%s\n' "$DEVOUT" | grep -qx yes && LIBNOTE="lib: the system's native-library link, verified (never followed or touched)"
+say "  $LIBNOTE"
 say "  the development app's data: $(grep -c '^f|' "$PRIV/check.listing") files, $DATA_KB KB, safe to back up (backed up: $RB_SCOPE; not: cache, code_cache); ${FREE_KB} KB free on the watch, ${PC_FREE} KB on this PC"
 rm -f "$PRIV/check.listing"
 echo "$W" > "$PRIV/serial"
@@ -839,6 +912,7 @@ say "  screen settings: stay awake $STAY, screen timeout $TIMEOUT, font size $FO
 OK=0
 for TRY in 1 2 3; do
   quiesce || { say "  $QUIESCE_WHY (attempt $TRY)"; continue; }
+  lib_check || die "The app's data folder holds 'lib', but it isn't proven to be the system's native-library link ($LIB_WHY). Nothing was changed."
   WHY=$(listing . "$PRIV/b.listing") || { say "  reading the app's data failed (attempt $TRY): $WHY"; continue; }
   # plain words only: the app's top-level folders, as just listed
   TOPS=$(grep -E '^d\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|-\|-\|[a-z_]+$' "$PRIV/b.listing" | cut -d'|' -f8 | tr '\n' ' ')
@@ -1017,7 +1091,8 @@ done
 # ---------------------------------------------------------------- results
 tr -d '\r' < "$PRIV/tile-stream.log" | grep -E "RBSBTile|RBSBTileSync" > "$RES/app-tile-log.txt"
 { echo "watch: $MODEL, Android $REL"; echo "fingerprint: $FP"; echo "development app: $(sh_ dumpsys package "$DEV" | grep -m1 versionName | sed 's/^ *//')";
-  echo "clock at the end: watch $(sh_ date '+%Y-%m-%d %H:%M:%S %Z'), PC $(date '+%Y-%m-%d %H:%M:%S %Z')"; } > "$RES/device.txt"
+  ENDW=$(sh_ "date '+%Y-%m-%d %H:%M:%S %Z'")  # quoted for the watch's shell: adb joins the words (J2)
+  echo "clock at the end: watch ${ENDW:-(not readable)}, PC $(date '+%Y-%m-%d %H:%M:%S %Z')"; } > "$RES/device.txt"
 restore_all
 python3 - "$RES/repeats.csv" "$LONG_WANT" > "$RES/summary.txt" <<'PY'
 import csv, sys

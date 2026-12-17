@@ -908,4 +908,14 @@ He asked for a review (compatibility, what can or can't be verified or backed up
 
 **Claude:** reviewed and wrote revision 2 of the Stage 1 instructions (CHANGELOG A58). No installation until James's review and Shane's acceptance of the data risk.
 
+**Shane (18 Dec, 09:04–09:14):** "James has replied" (three times). James relayed the read-only evidence: the installed bytes match the accepted perfcheck, shell v2 is present, there are no earlier sessions, and the Tile is in position 1. Shane accepted the risk of having no backup before the install. Shane did the two supervised installs: both `Success`, exit 0; 1.0.0-rc1+debug, DEBUGGABLE, settings unchanged, the app and Tile fine. **The preflight stopped:** "holds something this script doesn't back up (lib)", exit 1, nothing changed. The watch time on the clock line was blank.
+
+**Claude:** diagnosed `lib` as the system's native-library link (Samsung only; the emulators never had it), and the blank time as a quoting fault in 1.0.4. Proposed J1–J4 (comment 7819387286). Asked Shane for five read-only commands.
+
+**Shane (09:17):** pasted their output privately (the address and install folders stay off GitHub). Claude posted a masked summary and a revised J1 (7819554875), then a correction (7819605879): the link's label equalling the folder's wasn't shown (no `ls -ldZ .`), and a dangling link must count as present.
+
+**Shane (09:29):** "James has replied". James relayed Shane's approval (7819910218): 1.0.5 J1–J4 as revised, for the utility, tests, CI, docs and kit only. The approval excludes: changing the APKs or the installed apps, following or removing `lib`, changing the five folders or the 90 s criterion, any physical test, and G2, signing, tags, merges or publishing. The Stage 1 preflight stays paused until James's review.
+
+**Claude:** built `rbsb-watch-tiletest` 1.0.5 (CHANGELOG A59, G2 report §7.3.9), ran the full suite and the emulator self-test, and built the kit and handover v1.41. Stopped for James's review.
+
 Created By Shane BlackbuRn

@@ -164,6 +164,9 @@ jobs:
           grep -qx 'OUTCOME=EXACT' run1/private/restore-committed && [ ! -e run1/private/recovery-pending ] && echo "SELFTEST PASS: outcome committed EXACT, nothing pending" || { echo "SELFTEST FAIL: restoration status"; RC=1; }
           meta after1.meta; diff before.meta after1.meta && echo "SELFTEST PASS: metadata identical (permissions, owner, label), no folders left" || { echo "SELFTEST FAIL: metadata"; RC=1; }
           grep -q "data: swap app_dxmaker_cache done" run1/private/journal.log && ! adb shell run-as $DEV ls -a | tr -d '\r' | grep -qx app_dxmaker_cache && echo "SELFTEST PASS: app_dxmaker_cache created by the run, removed on restore" || { echo "SELFTEST FAIL: app_dxmaker_cache after run 1"; RC=1; }
+          # 1.0.5 J2/J1: the clock lines hold real times (quoted for the watch's shell), and the emulator has no lib link
+          grep -qE 'clock: watch 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8} [^,]+, PC .*, difference -?[0-9]+ s' run1.txt && grep -qE '^clock at the end: watch 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8} ' run1/results/device.txt && echo "SELFTEST PASS: (J2) the watch's time recorded at the start and the end (not blank)" || { echo "SELFTEST FAIL: (J2) a clock line is blank"; grep -i clock run1.txt run1/results/device.txt; RC=1; }
+          grep -q '  no lib link' run1.txt && echo "SELFTEST PASS: (J1) no lib link on the emulator, reported as such" || { echo "SELFTEST FAIL: (J1) lib line"; grep -i lib run1.txt; RC=1; }
           grep -q ',PASS,' run1/results/repeats.csv && echo "SELFTEST PASS: at least one PASS" || { echo "SELFTEST FAIL: no PASS"; RC=1; }
           settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings"; RC=1; }
           snap after1.tar; same before.tar after1.tar && echo "SELFTEST PASS: app data identical" || { echo "SELFTEST FAIL: app data"; RC=1; }

@@ -1,6 +1,6 @@
 # Physical Tile warning-expiry test: guide
 
-Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994); 1.0.4 never relies on a saved outcome (a later `restore` always checks the watch again), keeps a positive record of the Tile, and binds every manual command to the verified watch (A56, comment 7760476137).
+Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994); 1.0.4 never relies on a saved outcome (a later `restore` always checks the watch again), keeps a positive record of the Tile, and binds every manual command to the verified watch (A56, comment 7760476137); 1.0.5 accepts the system's `lib` link on Samsung watches only when proven, and records the watch's clock properly (A59, comment 7819910218).
 
 **Nothing in this kit has been installed or run on your watch.** Installing and running it each need your go-ahead.
 
@@ -23,6 +23,7 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
   - **The development app's data:**
     - exactly five folders of its data folder: `files` (its weather and settings), `shared_prefs`, `databases`, `no_backup`, and `app_dxmaker_cache`;
     - `app_dxmaker_cache` isn't the app's data. Android's test runner, inside the test APK, creates it whenever the test package runs. Backing it up means the restore removes it again if the test created it, or puts it back exactly if it was already there;
+    - `lib`, on Samsung watches, isn't the app's data either. The system creates it: a root-owned link to the installed app's native-library folder. The script accepts it only after proving exactly that (type, owner, its own label, and where it points), and never follows, copies or removes it. Anything else named `lib` stops the script;
     - every folder and file, with size, content, permissions, owner and security label;
     - if the backup doesn't match what is on the watch, the script stops and nothing is changed.
   - **This is not a whole-app backup.** The app's `cache` and `code_cache` (which Android manages and may clear itself) and any other storage are not included. The preflight refuses to start if the app's data folder holds anything else.
@@ -75,7 +76,7 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
 |---|---|
 | `rbsb-weather-watch_1.0.0-rc1_debug.apk` | The rc1 development app (`.dev`, test key, debug) |
 | `rbsb-weather-watch_1.0.0-rc1_tiletest.apk` | Its on-device test package (`.dev.test`) |
-| `rbsb-watch-tiletest` | The PC script, 1.0.4 |
+| `rbsb-watch-tiletest` | The PC script, 1.0.5 |
 | `PHYSICAL_TILE_TEST_GUIDE.md` | This guide |
 | `SHA256SUMS` | Checksums of all of the above |
 

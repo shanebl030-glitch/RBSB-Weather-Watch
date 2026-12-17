@@ -37,6 +37,15 @@
 #   (1.0.3) restore-put-error   "settings put/delete" fail only when putting values back (not the test values)
 #   no-shell-v2         "features" lacks shell_v2
 #   ls-fail-from (N)             from the N-th "ls -a" in the app's folder on, ls fails (no listing)
+#   (1.0.5) the "lib" link (J1): tests create appdata/lib themselves. ls -ldZ, stat -c "%F|%u|%g" and readlink
+#     behave like toybox on a watch: lib's owner, group and own label come from lib-owner (root),
+#     lib-uid/lib-gid (0), lib-label; the app folder's label from dot-label (both default to the app label).
+#     lib-stat-fails, lib-ls-fails, readlink-fails make those commands fail. A regular file or folder named lib
+#     is reported as what it is.
+#   abi (armeabi-v7a; "none" = no primaryCpuAbi line; "multi" = two lines), pm-multi (two package lines),
+#   pm-path-fails, dumpsys-fails
+#   watch-skew (seconds added to the watch's epoch), watch-epoch-bad, watch-fmt-empty, watch-date-fails
+#   no-fingerprint, no-battery-level
 #   fill-pc-disk-on (pattern)    when a call contains the pattern, the PC filesystem holding $RBSB_OUT is filled
 # Commands sent as "shell sh -c '...'" run through small shims (am, pidof, settings, input) that come back here,
 # with real exit statuses (pidof: 0 found, 1 none).
@@ -79,13 +88,43 @@ asapp() {  # $1 the command, run in the app's data folder
     [ "$n" -ge "$(cat "$FT/ls-fail-from")" ] && { echo "ls: .: I/O error" >&2; return 1; }
   fi
   local P=$PATH
+  mkdir -p "$FT/libshims"
+  cat > "$FT/libshims/ls" <<'SH'
+#!/bin/sh
+L=${CTXL:-u:object_r:app_data_file:s0:c512,c768}
+if [ "$1" = "-ldZ" ] && [ $# = 2 ]; then
+  [ "$2" = lib ] && [ -f "$FT/lib-ls-fails" ] && { echo "ls: lib: I/O error" >&2; exit 1; }
+  if [ "$2" = . ]; then echo "drwx------ 6 u0_a84 u0_a84 $(cat "$FT/dot-label" 2>/dev/null || echo "$L") 4096 2026-12-18 09:03 ."; exit 0; fi
+  if [ -L "$2" ]; then echo "lrwxrwxrwx 1 $(cat "$FT/lib-owner" 2>/dev/null || echo root) $(cat "$FT/lib-group" 2>/dev/null || echo root) $(cat "$FT/lib-label" 2>/dev/null || echo "$L") 112 2026-12-18 09:03 $2 -> $(readlink "$2")"; exit 0; fi
+  if [ -d "$2" ]; then echo "drwxrwx--x 2 u0_a84 u0_a84 $L 4096 2026-12-18 09:03 $2"; exit 0; fi
+  if [ -e "$2" ]; then echo "-rw------- 1 u0_a84 u0_a84 $L 3 2026-12-18 09:03 $2"; exit 0; fi
+  echo "ls: $2: No such file or directory" >&2; exit 1
+fi
+exec /usr/bin/ls "$@"
+SH
+  cat > "$FT/libshims/stat" <<'SH'
+#!/bin/sh
+if [ "$1" = "-c" ] && [ "$2" = "%F|%u|%g" ] && [ "$3" = lib ] && [ $# = 3 ]; then
+  [ -f "$FT/lib-stat-fails" ] && { echo "stat: lib: I/O error" >&2; exit 1; }
+  if [ -L lib ]; then echo "symbolic link|$(cat "$FT/lib-uid" 2>/dev/null || echo 0)|$(cat "$FT/lib-gid" 2>/dev/null || echo 0)"; exit 0; fi
+  exec /usr/bin/stat -c "%F|%u|%g" lib
+fi
+if [ -f "$FT/list-partial" ]; then exec "$FT/lshims/stat" "$@"; fi
+exec /usr/bin/stat "$@"
+SH
+  cat > "$FT/libshims/readlink" <<'SH'
+#!/bin/sh
+[ -f "$FT/readlink-fails" ] && { echo "readlink: I/O error" >&2; exit 1; }
+exec /usr/bin/readlink "$@"
+SH
+  chmod +x "$FT/libshims/ls" "$FT/libshims/stat" "$FT/libshims/readlink"
   if [ -f "$FT/list-partial" ] && [[ "$c" == *RBSB_LIST_END* ]]; then
     mkdir -p "$FT/lshims"
     printf '#!/bin/sh\nr=0; for a in "$@"; do case "$a" in *snapshot*) r=1;; esac; done\nset -- $(for a in "$@"; do case "$a" in *snapshot*) ;; *) printf "%%s\\n" "$a";; esac; done)\n/usr/bin/sha256sum "$@" || r=1; exit $r\n' > "$FT/lshims/sha256sum"
     printf '#!/bin/sh\nf="$2"; shift 2; r=0; for a in "$@"; do case "$a" in *snapshot*) r=1;; *) /usr/bin/stat -c "$f" "$a" || r=1;; esac; done; exit $r\n' > "$FT/lshims/stat"
     chmod +x "$FT/lshims/sha256sum" "$FT/lshims/stat"; P="$FT/lshims:$PATH"
   fi
-  (cd "$FT/appdata" && PATH="$P" sh -c "$c"); local r=$?
+  (cd "$FT/appdata" && CTXL="$CTX" PATH="$FT/libshims:$P" sh -c "$c"); local r=$?
   case "$c" in *"mkdir -p rbsb_restore_old"*)
     if [ -f "$FT/offline-after-swaps" ]; then
       n=$(( $(cat "$FT/swaps" 2>/dev/null || echo 0) + 1 )); echo $n > "$FT/swaps"
@@ -125,12 +164,16 @@ case "$1" in
   *) exit 0 ;;
 esac
 if [ "$1" = run-as ] && [ "$2" = "$DEV" ] && [ "$3" = sh ] && [ "$4" = -c ]; then shift 4; asapp "$*"; exit $?; fi
+# the watch-command shims (below) must never be found by this script's own commands (date, say): drop them
+PATH=${PATH//"$FT/shims:"/}; PATH=${PATH//"$FT/libshims:"/}
 if [ "$1" = sh ] && [ "$2" = -c ]; then  # a watch shell command: am, pidof, settings and input go through shims
   shift 2; c="$*"; c=${c#\'}; c=${c%\'}
   [ -f "$FT/pidof-transport-fail" ] && [[ "$c" == *pidof* ]] && { echo "error: closed" >&2; exit 1; }
   mkdir -p "$FT/shims"
-  for t in am pidof settings input; do printf '#!/bin/sh\nexec "%s" shell %s "$@"\n' "$SELF" "$t" > "$FT/shims/$t"; chmod +x "$FT/shims/$t"; done
-  PATH="$FT/shims:$PATH" sh -c "$c"; exit $?
+  for t in am pidof settings input pm dumpsys; do printf '#!/bin/sh\nexec "%s" shell %s "$@"\n' "$SELF" "$t" > "$FT/shims/$t"; chmod +x "$FT/shims/$t"; done
+  # date keeps its words: quoted again for the joined command line, as the watch's own shell would have them
+  printf '#!/bin/sh\nq=""; for a in "$@"; do q="$q '"'"'$a'"'"'"; done\nexec "%s" shell "date$q"\n' "$SELF" > "$FT/shims/date"; chmod +x "$FT/shims/date"
+  FAKE_VIA_SHIM=1 PATH="$FT/shims:$PATH" sh -c "$c"; exit $?
 fi
 c="$*"
 case "$c" in
@@ -138,20 +181,37 @@ case "$c" in
   "getprop ro.product.model") cat "$FT/model" ;;
   "getprop ro.serialno") cat "$FT/serialno" 2>/dev/null || echo R95ABC123 ;;
   "getprop ro.build.version.release") echo 16 ;;
-  "getprop ro.build.fingerprint") echo "samsung/fake/fake:16/X/1:user/release-keys" ;;
+  "getprop ro.build.fingerprint") [ -f "$FT/no-fingerprint" ] || echo "samsung/fake/fake:16/X/1:user/release-keys" ;;
   "getprop persist.sys.timezone") echo "Pacific/Auckland" ;;
-  "pm path $DEV") [ -s "$FT/apk-dev" ] && echo "package:/data/app/~~x/$DEV-1/base.apk" ;;
+  "pm path $DEV") [ -f "$FT/pm-path-fails" ] && exit 1
+                  [ -s "$FT/apk-dev" ] && echo "package:/data/app/~~x/$DEV-1/base.apk"
+                  [ -f "$FT/pm-multi" ] && echo "package:/data/app/~~y/$DEV-2/base.apk" ;;
   "pm path $DEV.test") [ -s "$FT/apk-test" ] && echo "package:/data/app/~~y/$DEV.test-1/base.apk" ;;
   "pm path io.github.shanebl030glitch.rbsbweather") [ -f "$FT/prod" ] && echo "package:/data/app/~~z/prod/base.apk" ;;
-  "dumpsys package $DEV") echo "    versionCode=1009901 minSdk=33 targetSdk=36"; echo "    versionName=1.0.0-rc1+debug"; [ -f "$FT/notdebuggable" ] || echo "    flags=[ DEBUGGABLE HAS_CODE ]" ;;
+  "dumpsys package $DEV") [ -f "$FT/dumpsys-fails" ] && exit 1
+    echo "    versionCode=1009901 minSdk=33 targetSdk=36"; echo "    versionName=1.0.0-rc1+debug"; [ -f "$FT/notdebuggable" ] || echo "    flags=[ DEBUGGABLE HAS_CODE ]"
+    case "$(cat "$FT/abi" 2>/dev/null || echo armeabi-v7a)" in none) ;; multi) echo "    primaryCpuAbi=armeabi-v7a"; echo "    primaryCpuAbi=arm64-v8a" ;; *) echo "    primaryCpuAbi=$(cat "$FT/abi" 2>/dev/null || echo armeabi-v7a)" ;; esac
+    echo "    secondaryCpuAbi=null" ;;
   "dumpsys package io.github.shanebl030glitch.rbsbweather") echo "    versionName=0.7.3" ;;
-  "dumpsys battery") echo "  AC powered: $( [ "$(cat "$FT/plugged")" = 1 ] && echo true || echo false)"; echo "  USB powered: false"; echo "  Wireless powered: false"; echo "  level: $(cat "$FT/level")" ;;
-  "date +%s") fakenow ;;
+  "dumpsys battery") echo "  AC powered: $( [ "$(cat "$FT/plugged")" = 1 ] && echo true || echo false)"; echo "  USB powered: false"; echo "  Wireless powered: false"; [ -f "$FT/no-battery-level" ] || echo "  level: $(cat "$FT/level")"; true ;;
+  "date +%s") [ -f "$FT/watch-date-fails" ] && exit 1
+              [ -f "$FT/watch-epoch-bad" ] && { echo "Thu Dec 18"; exit 0; }
+              # The preflight's clock comparison (1.0.5) comes through the sh -c shims (FAKE_VIA_SHIM): it sees the
+              # real clock plus watch-skew. tile-visible's shifted clock (fakenow) is a test shortcut for the timing
+              # loop only; on a real watch both are the same clock.
+              if [ -n "${FAKE_VIA_SHIM:-}" ]; then echo $(( $(date +%s) + $(cat "$FT/watch-skew" 2>/dev/null || echo 0) ))
+              else fakenow; fi ;;
   *"am instrument"*)
     [ -d "$FT/appdata/app_dxmaker_cache" ] || { mkdir "$FT/appdata/app_dxmaker_cache"; chmod 700 "$FT/appdata/app_dxmaker_cache"; }
     if [[ "$c" == *"TileDeviceTest#prepare"* ]] && [ -f "$FT/tile-visible" ]; then n=$(fakenow)
       printf '%s.000 I RBSBTileSync: PREPARED linger at=%s000\n%s.500 I RBSBTile: TILE request\n' "$n" "$n" "$n" >> "$PRIV/tile-stream.log"; fi ;;
-  date*) date "+%Y-%m-%d %H:%M:%S NZDT" ;;
+  date*)  # like adb: the words were joined, and the watch's shell splits them again. An unquoted format with
+          # spaces becomes several operands, which the watch's date rejects (the 1.0.4 clock-line fault, J2).
+    [ -f "$FT/watch-fmt-empty" ] && { echo; exit 0; }
+    eval "set -- $c"; shift
+    [ $# = 1 ] && [ "${1#+}" != "$1" ] || { echo "date: bad date '$2'" >&2; exit 1; }
+    [ "$1" = +%s ] && exec "$SELF" shell date +%s   # the epoch, with its faults and skew (above)
+    TZ=Pacific/Auckland date "$1" ;;
   "pidof $DEV") [ -f "$FT/app-keeps-running" ] && { echo 4321; exit 0; }; exit 1 ;;
   "am force-stop "*) [ -f "$FT/force-stop-fails" ] && { echo "Error: force-stop failed" >&2; exit 1; } ;;
   "run-as $DEV ls -a") ls -a "$FT/appdata" ;;

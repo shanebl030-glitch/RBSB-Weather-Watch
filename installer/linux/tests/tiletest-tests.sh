@@ -24,7 +24,7 @@ setup() {
   snap > "$T/orig"
 }
 # the app's data folder as a listing: every folder and file with its permissions and content (leftovers included)
-snap() { (cd "$FT/appdata" && find . -mindepth 1 | sort | while read -r p; do if [ -d "$p" ]; then echo "d $(stat -c %a "$p") $p"; else echo "f $(stat -c %a "$p") $(sha256sum < "$p" | cut -c1-16) $p"; fi; done); }
+snap() { (cd "$FT/appdata" && find . -mindepth 1 | sort | while read -r p; do if [ -L "$p" ]; then echo "l $(readlink "$p") $p"; elif [ -d "$p" ]; then echo "d $(stat -c %a "$p") $p"; else echo "f $(stat -c %a "$p") $(sha256sum < "$p" | cut -c1-16) $p"; fi; done); }
 same_as_orig() { [ "$(snap)" = "$(cat "$T/orig")" ]; }
 settings_orig() { [ "$(cat "$FT/settings.stay_on_while_plugged_in")" = 0 ] && [ "$(cat "$FT/settings.screen_off_timeout")" = 15000 ] && [ ! -f "$FT/settings.font_scale" ]; }
 nomarkers() { local m; for m in data-changed settings-changed tile-added; do [ -e "$RBSB_OUT/private/$m" ] && return 1; done; return 0; }
@@ -393,6 +393,76 @@ done
 echo "x" > "$FT/appdata/app_webview/f.bin"; run save-extra "$RBSB_OUT" app_webview
 ok "(I4) the copy uses ./ operands and is still verified" "[ $(rc) = 0 ] && grep -q 'tar -cf - ./app_webview' '$FT/calls' && tar -tf '$RBSB_OUT/private/extra-app_webview.tar' | grep -q 'app_webview/f.bin'"
 ok "(I5) the printed removal command is bound to the verified watch and checks its serial first" "grep -qF 'adb -s 192.168.1.50:5555 shell getprop ro.serialno' '$T/out' && grep -qF '= \"R95ABC123\" ] && adb -s 192.168.1.50:5555 shell run-as io.github.shanebl030glitch.rbsbweather.dev rm -r ./app_webview' '$T/out'"
+
+# ------------------------------------------------------------------ 1.0.5 J1: the system's "lib" link in the app's data folder
+DEVPKG=io.github.shanebl030glitch.rbsbweather.dev
+goodlib() { ln -s "/data/app/~~x/$DEVPKG-1/lib/${1:-arm}" "$FT/appdata/lib"; }
+setup; run check "$T/apks"
+ok "(J1) no lib (as on the emulator): still fine, reported" "[ $(rc) = 0 ] && grep -q '  no lib link' '$T/out'"
+ok "(J2) the preflight's clock line holds the watch's time (never blank)" "grep -qE 'clock: watch 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8} [A-Z]+, PC ' '$T/out'"
+setup; goodlib; run check "$T/apks"
+ok "(J1) the system's link (dangling here, so present by -L) proven and accepted" "[ $(rc) = 0 ] && grep -q 'lib: the system.s native-library link, verified' '$T/out' && grep -q 'PREFLIGHT OK' '$T/out'"
+ok "(J1) its type and owner come from stat %F|%u|%g; %C (the target's label in toybox) is never asked for lib" "grep -qF 'stat -c \"%F|%u|%g\" lib' '$FT/calls' && ! grep -E 'stat[^;]*%C[^;]* lib' '$FT/calls' | grep -q . && grep -qF 'ls -ldZ lib' '$FT/calls' && grep -qF 'ls -ldZ .' '$FT/calls' && grep -qF 'readlink lib' '$FT/calls'"
+ok "(J1) lib is never listed, read, copied or followed" "! grep -E 'tar|sha256sum|find|cat|cp |rm |mv ' '$FT/calls' | grep -qE '(^|[ /.])lib([ /;]|\$)' && noviolations"
+refuses() {  # $1 description, $2 expected reason (fixed string)
+  ok "(J1) refuses lib: $1" "[ $(rc) = 1 ] && grep -qF \"holds something this script doesn't back up (lib (\" '$T/out' && grep -qF \"$2\" '$T/out' && { [ -L '$FT/appdata/lib' ] || [ -e '$FT/appdata/lib' ]; }"
+}
+setup; ln -s "/data/app/~~x/$DEVPKG-9/lib/arm" "$FT/appdata/lib"; run check "$T/apks"; refuses "a dangling link to another package folder" "points somewhere other than this package"
+setup; goodlib arm64; run check "$T/apks"; refuses "a link to the wrong ABI folder" "points somewhere other than this package"
+setup; ln -s "/data/app/~~x/$DEVPKG-1/lib/arm/" "$FT/appdata/lib"; run check "$T/apks"; refuses "a target with a trailing slash (not exact)" "points somewhere other"
+setup; ln -s "../../data/app/~~x/$DEVPKG-1/lib/arm" "$FT/appdata/lib"; run check "$T/apks"; refuses "a relative target" "points somewhere other"
+setup; goodlib; echo none > "$FT/abi"; run check "$T/apks"; refuses "no primaryCpuAbi" "not exactly one primaryCpuAbi"
+setup; goodlib; echo multi > "$FT/abi"; run check "$T/apks"; refuses "two primaryCpuAbi lines" "not exactly one primaryCpuAbi"
+setup; goodlib; echo null > "$FT/abi"; run check "$T/apks"; refuses "primaryCpuAbi=null" "unknown or missing primaryCpuAbi (null)"
+setup; goodlib; echo mips > "$FT/abi"; run check "$T/apks"; refuses "an unknown ABI" "unknown or missing primaryCpuAbi (mips)"
+setup; goodlib x86_64; echo x86_64 > "$FT/abi"; run check "$T/apks"
+ok "(J1) the ABI map: x86_64 -> x86_64 accepted" "[ $(rc) = 0 ] && grep -q 'native-library link, verified' '$T/out'"
+setup; goodlib arm64; echo arm64-v8a > "$FT/abi"; run check "$T/apks"
+ok "(J1) the ABI map: arm64-v8a -> arm64 accepted" "[ $(rc) = 0 ]"
+setup; goodlib; touch "$FT/pm-multi"; run check "$T/apks"; refuses "two base.apk paths" "not exactly one base.apk path"
+setup; goodlib; echo 1000 > "$FT/lib-uid"; run check "$T/apks"; refuses "owner uid not 0" "isn't a root-owned symbolic link (symbolic link|1000|0)"
+setup; goodlib; echo 1000 > "$FT/lib-gid"; run check "$T/apks"; refuses "group gid not 0" "isn't a root-owned symbolic link (symbolic link|0|1000)"
+setup; goodlib; echo system > "$FT/lib-owner"; run check "$T/apks"; refuses "ls shows another owner" "own listing isn't a root-owned link"
+setup; goodlib; echo u:object_r:apk_data_file:s0 > "$FT/lib-label"; run check "$T/apks"; refuses "the target's label instead of an app data label" "own label isn't an app data label"
+setup; goodlib; echo u:object_r:app_data_file:s0:c5,c256,c512,c768 > "$FT/lib-label"; run check "$T/apks"; refuses "a label with other categories than the folder's" "differs from the app data folder"
+setup; goodlib; echo u:object_r:app_data_file:s0:c1,c2 > "$FT/dot-label"; run check "$T/apks"; refuses "a folder label that differs" "differs from the app data folder"
+setup; goodlib; touch "$FT/lib-stat-fails"; run check "$T/apks"; refuses "stat failing" "type and owner couldn't be read"
+setup; goodlib; touch "$FT/lib-ls-fails"; run check "$T/apks"; refuses "ls -ldZ failing" "own label couldn't be read"
+setup; goodlib; touch "$FT/readlink-fails"; run check "$T/apks"; refuses "readlink failing" "target couldn't be read"
+setup; mkdir "$FT/appdata/lib"; echo sentinel > "$FT/appdata/lib/s"; run check "$T/apks"; refuses "a real folder named lib" "isn't a root-owned symbolic link (directory|"
+ok "(J1) ... its contents were never read" "[ \"\$(cat '$FT/appdata/lib/s')\" = sentinel ] && ! grep -q 'lib/s' '$FT/calls'"
+setup; echo x > "$FT/appdata/lib"; run check "$T/apks"; refuses "a file named lib" "isn't a root-owned symbolic link (regular file|"
+setup; goodlib; snap > "$T/orig"; touch "$FT/dirty-on-stayon" "$FT/tile-add-ok"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
+ok "(J1) a full run with the link: stopped by an error, everything restored and verified, exit 1" "[ $(rc) = 1 ] && grep -q 'restored and verified (every folder and file' '$T/out' && same_as_orig && settings_orig && nomarkers && noviolations"
+ok "(J1) the link is untouched (same target) and not in the backup" "[ \"\$(readlink '$FT/appdata/lib')\" = '/data/app/~~x/$DEVPKG-1/lib/arm' ] && ! tar -tf '$RBSB_OUT/private/devapp-backup.tar' | grep -qE '(^|/)lib(/|\$)'"
+ok "(J1) checked before the backup and in the final top-level check" "[ \$(grep -cF 'readlink lib' '$FT/calls') -ge 3 ]"
+run restore "$RBSB_OUT"
+ok "(J1) a later restore re-checks read-only with the link: exact, exit 0" "[ $(rc) = 0 ] && grep -q 'RESTORED EXACTLY (read-only check)' '$T/out'"
+rm "$FT/appdata/lib"; ln -s "/data/app/~~x/$DEVPKG-7/lib/arm" "$FT/appdata/lib"; run restore "$RBSB_OUT"
+ok "(J1) ... and with the link no longer proven: not exact (lib named with its reason)" "[ $(rc) != 0 ] && grep -qF 'lib (' '$T/out' && ! grep -q 'RESTORED EXACTLY' '$T/out'"
+run save-extra "$RBSB_OUT" lib
+ok "(J1) save-extra refuses lib" "[ $(rc) = 1 ] && grep -q 'save-extra is only f' '$T/out'"
+
+# ------------------------------------------------------------------ 1.0.5 J2/J3: the clock and the required records
+setup; echo 1 > "$FT/watch-skew"; run check "$T/apks"
+ok "(J2) 1 s difference: no warning" "[ $(rc) = 0 ] && grep -q 'difference 1 s (query' '$T/out' && ! grep -q 'WARNING: more than 2 s' '$T/out'"
+setup; echo 30 > "$FT/watch-skew"; run check "$T/apks"
+ok "(J2) 30 s difference: allowed, recorded as a warning" "[ $(rc) = 0 ] && grep -q 'difference 30 s (WARNING: more than 2 s)' '$T/out'"
+setup; echo 90 > "$FT/watch-skew"; run check "$T/apks"
+ok "(J2) 90 s ahead: stops (more than 60 s), nothing changed" "[ $(rc) = 1 ] && grep -q 'differs from this PC.s by 90 s (more than 60 s)' '$T/out'"
+setup; echo -90 > "$FT/watch-skew"; run check "$T/apks"
+ok "(J2) 90 s behind: stops" "[ $(rc) = 1 ] && grep -q 'by -90 s (more than 60 s)' '$T/out'"
+setup; touch "$FT/watch-epoch-bad"; run check "$T/apks"
+ok "(J2) a non-numeric watch epoch: stops" "[ $(rc) = 1 ] && grep -q \"clock answer isn't valid\" '$T/out'"
+setup; touch "$FT/watch-fmt-empty"; run check "$T/apks"
+ok "(J2) an empty formatted watch time: stops" "[ $(rc) = 1 ] && grep -qE \"clock (answer isn't valid|couldn't be read)\" '$T/out'"
+setup; touch "$FT/watch-date-fails"; run check "$T/apks"
+ok "(J2) the watch's date failing: stops" "[ $(rc) = 1 ] && grep -q \"clock couldn't be read\" '$T/out'"
+ok "(J2) the 90 s warning-expiry limit is unchanged" "grep -qF '[ \"\$WD\" -gt 90 ]; then OUTC=FAIL' '$TT'"
+setup; touch "$FT/no-fingerprint"; run check "$T/apks"
+ok "(J3) the system build not readable: stops" "[ $(rc) = 1 ] && grep -q \"model, Android version or system build couldn't be read\" '$T/out'"
+setup; touch "$FT/no-battery-level"; run check "$T/apks"
+ok "(J3) the battery level not readable: stops (was '?')" "[ $(rc) = 1 ] && grep -q \"battery level couldn't be read\" '$T/out'"
 
 echo; echo "TILETEST TESTS: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
