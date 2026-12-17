@@ -763,6 +763,8 @@ Anything else stops with the reason: a real folder or file named `lib`, another 
 The clock: 1.0.4 sent `date '+%Y-%m-%d %H:%M:%S %Z'` through adb, which joins words, so the watch's shell split the format and the watch time was blank in every run (the epoch comparison was right). 1.0.5 reads the epoch and the formatted time in one checked command between two PC readings. It stops above 60 s difference and warns above 2 s (allowing for the query's own time). The end-of-test line is fixed the same way. The 90 s warning-expiry limit is unchanged. Required records (model, Android version, build, the app's version, battery, data size) now stop the preflight when unreadable.
 
 **Evidence:** see the A59 entry in the CHANGELOG and comment on issue #5.
+
+**Found during the 1.0.5 emulator self-test (in every earlier version too; reported, not fixed):** Ctrl+C that lands while a helper runs with redirected output sends the stop message and the restoration report into that redirection (`/dev/null` or a capture file). The restoration itself is unaffected: data, settings and metadata were verified identical, and the exit was 130. The person just doesn't see the report. The proposed fix puts the terminal output back before the handler and the restoration print anything, with a deterministic test. It awaits review.
 **Not yet shown:** that the watch's link label equals the data folder's label; `ls -ldZ .` wasn't captured. The next on-watch preflight shows it, and stops if not.
 
 #### 7.3.3 When the test runs: before G2 closes, or at G7
