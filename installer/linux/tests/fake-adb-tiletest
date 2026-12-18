@@ -46,6 +46,11 @@
 #   pm-path-fails, dumpsys-fails
 #   watch-skew (seconds added to the watch's epoch), watch-epoch-bad, watch-fmt-empty, watch-date-fails
 #   no-fingerprint, no-battery-level
+#   (1.0.6) fail-cmd: lines of exact watch commands that fail with no output (exit 1); fail-cmd-out: lines that
+#     print their usual output but still fail; both also apply to commands run as the app. hang-on: one exact
+#     command ("exec-out screencap -p" or a shell command) that, the first time after the test has changed the
+#     watch's settings (or once the marker named in hang-when exists), creates "hanging" and takes 4 s,
+#     so a test can land Ctrl+C while the script runs it with redirected output.
 #   fill-pc-disk-on (pattern)    when a call contains the pattern, the PC filesystem holding $RBSB_OUT is filled
 # Commands sent as "shell sh -c '...'" run through small shims (am, pidof, settings, input) that come back here,
 # with real exit statuses (pidof: 0 found, 1 none).
@@ -53,6 +58,13 @@
 # Every call is logged in $FT/calls.   Created By Shane BlackbuRn
 echo "$*" >> "$FT/calls"
 SELF=$(readlink -f "$0")
+statushooks() {  # 1.0.6 test hooks: fail-cmd, fail-cmd-out, hang-on (see the top)
+  # only once the test has changed the watch (its settings marker exists), so the stop handler is in place
+  if [ -f "$FT/hang-on" ] && [ ! -f "$FT/hanging" ] && [ "$1" = "$(cat "$FT/hang-on")" ] && [ -f "${RBSB_OUT:-/nonexistent}/private/$(cat "$FT/hang-when" 2>/dev/null || echo settings-changed)" ]; then touch "$FT/hanging"; sleep 4; fi
+  [ -f "$FT/fail-cmd" ] && grep -qxF -- "$1" "$FT/fail-cmd" && { echo "fake: failed" >&2; exit 1; }
+  [ -f "$FT/fail-cmd-out" ] && grep -qxF -- "$1" "$FT/fail-cmd-out" && trap 'exit 1' EXIT
+  return 0
+}
 if [ -f "$FT/fill-pc-disk-on" ] && [ -n "${RBSB_OUT:-}" ] && [[ "$*" == *"$(cat "$FT/fill-pc-disk-on")"* ]] && [ ! -f "$FT/disk-filled" ]; then
   touch "$FT/disk-filled"; dd if=/dev/zero of="$RBSB_OUT/filler" bs=64k > /dev/null 2>&1; sync
 fi
@@ -72,6 +84,7 @@ fakenow() {  # with tile-visible: the real clock shifted to 5 minutes past an ho
 }
 asapp() {  # $1 the command, run in the app's data folder
   local c="$1"; c=${c#\'}; c=${c%\'}; c=${c//%C/$CTX}
+  statushooks "$c"
   # On a watch, the app can't touch anything outside its own folder. The script never sends an absolute
   # path, so one here is a bug (an empty folder name, say): refused and logged, never run, so it can't
   # escape this test's folder even when the tests run as root.
@@ -139,6 +152,7 @@ case "$1" in
   pull) case "$2" in *dev.test*) cp "$(cat "$FT/apk-test")" "$3" ;; *) cp "$(cat "$FT/apk-dev")" "$3" ;; esac; exit 0 ;;
   exec-out)
     shift
+    statushooks "exec-out $*"
     case "$*" in
       "screencap -p")
         if [ -f "$FT/tile-visible" ]; then
@@ -170,13 +184,15 @@ if [ "$1" = sh ] && [ "$2" = -c ]; then  # a watch shell command: am, pidof, set
   shift 2; c="$*"; c=${c#\'}; c=${c%\'}
   [ -f "$FT/pidof-transport-fail" ] && [[ "$c" == *pidof* ]] && { echo "error: closed" >&2; exit 1; }
   mkdir -p "$FT/shims"
-  for t in am pidof settings input pm dumpsys; do printf '#!/bin/sh\nexec "%s" shell %s "$@"\n' "$SELF" "$t" > "$FT/shims/$t"; chmod +x "$FT/shims/$t"; done
+  for t in am pidof settings input pm dumpsys getprop; do printf '#!/bin/sh\nexec "%s" shell %s "$@"\n' "$SELF" "$t" > "$FT/shims/$t"; chmod +x "$FT/shims/$t"; done
   # date keeps its words: quoted again for the joined command line, as the watch's own shell would have them
   printf '#!/bin/sh\nq=""; for a in "$@"; do q="$q '"'"'$a'"'"'"; done\nexec "%s" shell "date$q"\n' "$SELF" > "$FT/shims/date"; chmod +x "$FT/shims/date"
   FAKE_VIA_SHIM=1 PATH="$FT/shims:$PATH" sh -c "$c"; exit $?
 fi
 c="$*"
+statushooks "$c"
 case "$c" in
+  "pm list packages io.github.shanebl030glitch.rbsbweather") echo "package:$DEV"; echo "package:$DEV.test"; [ -f "$FT/prod" ] && echo "package:io.github.shanebl030glitch.rbsbweather"; true ;;
   "getprop ro.build.characteristics") echo "nosdcard,watch" ;;
   "getprop ro.product.model") cat "$FT/model" ;;
   "getprop ro.serialno") cat "$FT/serialno" 2>/dev/null || echo R95ABC123 ;;

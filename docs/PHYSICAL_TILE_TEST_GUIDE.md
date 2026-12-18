@@ -1,6 +1,6 @@
 # Physical Tile warning-expiry test: guide
 
-Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994); 1.0.4 never relies on a saved outcome (a later `restore` always checks the watch again), keeps a positive record of the Tile, and binds every manual command to the verified watch (A56, comment 7760476137); 1.0.5 accepts the system's `lib` link on Samsung watches only when proven, and records the watch's clock properly (A59, comment 7819910218).
+Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994); 1.0.4 never relies on a saved outcome (a later `restore` always checks the watch again), keeps a positive record of the Tile, and binds every manual command to the verified watch (A56, comment 7760476137); 1.0.5 accepts the system's `lib` link on Samsung watches only when proven, and records the watch's clock properly (A59, comment 7819910218); 1.0.6 always shows what happened after Ctrl+C, and says "(not readable)" rather than guessing (A60, comment 7850693139).
 
 **Nothing in this kit has been installed or run on your watch.** Installing and running it each need your go-ahead.
 
@@ -76,7 +76,7 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
 |---|---|
 | `rbsb-weather-watch_1.0.0-rc1_debug.apk` | The rc1 development app (`.dev`, test key, debug) |
 | `rbsb-weather-watch_1.0.0-rc1_tiletest.apk` | Its on-device test package (`.dev.test`) |
-| `rbsb-watch-tiletest` | The PC script, 1.0.5 |
+| `rbsb-watch-tiletest` | The PC script, 1.0.6 |
 | `PHYSICAL_TILE_TEST_GUIDE.md` | This guide |
 | `SHA256SUMS` | Checksums of all of the above |
 
@@ -176,7 +176,7 @@ No script survives everything. A forced kill (`kill -9`), a power cut, or the PC
 ## If something goes wrong
 
 - **"STOPPED: …" before the test starts:** the message says what to fix. Nothing on the watch was changed.
-- **Ctrl+C or a closed terminal:** everything is restored automatically. Check the last lines of the log.
+- **Ctrl+C or a closed terminal:** everything is restored automatically. After Ctrl+C the stop message and the restoration result always appear on screen (1.0.6). If the terminal itself was closed, nothing can be shown there: the log (`results/log.txt`) and the records on the PC are what count, so read the last lines of the log, or run `restore`, which checks the watch again.
 - **Exit code 3, the PC crashed, or the connection dropped:**
   - reconnect the watch (the installer's "Check the connection to the watch");
   - then run `bash rbsb-watch-tiletest restore ~/rbsb-tiletest-<date>`;

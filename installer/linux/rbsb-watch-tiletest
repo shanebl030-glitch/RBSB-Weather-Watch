@@ -90,7 +90,7 @@
 #   RBSB_TEST_FAULT             tests only: makes named record writes fail (it can't make one succeed)
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.5"
+VERSION="1.0.6"
 DEV=io.github.shanebl030glitch.rbsbweather.dev
 PROD=io.github.shanebl030glitch.rbsbweather
 TESTPKG=$DEV.test
@@ -115,8 +115,16 @@ case "$MODE" in
 esac
 RES=$OUT/results; PRIV=$OUT/private
 mkdir -p "$RES" "$PRIV"
+# 1.0.6: the terminal output is saved once, here, on descriptors 8 and 9. Ctrl+C (or a stop) can land while a helper
+# runs with its output redirected (to /dev/null or a capture file); bash then runs the stop handler and the whole
+# restoration inside that redirection, and the person would never see what happened. restore_out puts the saved
+# output back first, in the stop handler, on exit, in the restoration and in die. Long-lived background children
+# get 8 and 9 closed. If the terminal itself has gone, nothing can make output visible: the log (log.txt) and the
+# records on this PC stay the authority, and they are written whatever happens to the screen.
+exec 8>&1 9>&2
+restore_out() { exec 1>&8 2>&9; }
 say() { echo "$*" | tee -a "$RES/log.txt"; }
-die() { say "STOPPED: $*"; exit 1; }
+die() { restore_out; say "STOPPED: $*"; exit 1; }
 command -v "$ADB" >/dev/null 2>&1 || die "adb isn't installed (install the RBSB-Weather Watch Installer first)."
 command -v python3 >/dev/null 2>&1 || die "python3 isn't installed (sudo apt install python3)."
 command -v timeout >/dev/null 2>&1 || die "timeout isn't installed (sudo apt install coreutils)."
@@ -630,6 +638,7 @@ RESTORING=0
 restore_all() {
   [ "$RESTORING" = 1 ] && return 0
   RESTORING=1; trap '' INT TERM HUP
+  restore_out
   pending || return 0
   echo; say "Restoring the watch... (Ctrl+C is ignored until this has finished)"
   JFAIL=0; local ITEMFAIL=0; jr "restore: started (mode $MODE)"
@@ -761,7 +770,8 @@ verify_readonly() {  # nothing pending: check the watch WITHOUT changing anythin
   report_outcome; [ "$OUTCOME" = KEPT ] && return 4; return 0
 }
 on_exit() {  # exit codes: 0 exact; 4 complete but kept (not exact); 1 error; 130 stopped by you; 3 incomplete (wins)
-  local rc=$?
+  local rc=$?   # first: nothing may run before the status is kept
+  restore_out
   restore_all
   if pending || [ "$OUTCOME" = INCOMPLETE ]; then exit 3; fi
   [ "$OUTCOME" = KEPT ] && exit 4
@@ -819,9 +829,15 @@ grep -q "$(basename "$APP_APK")" "$APKS/SHA256SUMS" && grep -q "$(basename "$TES
 say "  APKs match SHA256SUMS: $(basename "$APP_APK"), $(basename "$TEST_APK")"
 shell_v2 || die "This adb connection doesn't support shell protocol v2, which the backup needs (binary data with the watch's own exit status). Update adb (the installer's platform tools). Nothing was changed."
 say "  adb connection: shell protocol v2 (the watch's exit status is passed back)"
-MODEL=$(sh_ getprop ro.product.model); REL=$(sh_ getprop ro.build.version.release); FP=$(sh_ getprop ro.build.fingerprint)
-SERIALNO=$(sh_ getprop ro.serialno)
-[ -n "$MODEL" ] && [ -n "$REL" ] && [ -n "$FP" ] || die "The watch's model, Android version or system build couldn't be read. Nothing was changed."
+# Required records (1.0.6): each from one command whose adb and watch status was checked, one non-empty line.
+req() {  # $1 command on the watch; RQV = its single non-empty line, or failure
+  RQV=""; devsh "$1" || return 1
+  [ "$(printf '%s\n' "$DEVOUT" | grep -c .)" = 1 ] || return 1
+  RQV=$(printf '%s\n' "$DEVOUT" | grep .)
+}
+req "getprop ro.product.model" && MODEL=$RQV && req "getprop ro.build.version.release" && REL=$RQV && req "getprop ro.build.fingerprint" && FP=$RQV ||
+  die "The watch's model, Android version or system build couldn't be read. Nothing was changed."
+req "getprop ro.serialno" && SERIALNO=$RQV || SERIALNO=""
 say "  watch: $MODEL, Android $REL ($FP)"
 case "$MODEL" in SM-R95*) ;; *) [ "${RBSB_ANY_MODEL:-}" = 1 ] || die "This isn't a Galaxy Watch6 Classic (SM-R95x): $MODEL." ;; esac
 [ -n "$SERIALNO" ] || die "The watch didn't report its serial number (needed to find it again for a restore)."
@@ -839,13 +855,22 @@ same_as "$TESTPKG" "$TEST_APK"; r=$?
 case $r in 0) say "  test package installed: exactly the delivered $(basename "$TEST_APK")";;
   2) die "The test package isn't installed. Install the delivered APKs first (see the guide).";;
   *) die "The installed test package is not the delivered $(basename "$TEST_APK").";; esac
-sh_ dumpsys package "$DEV" | grep -q "DEBUGGABLE" || die "The installed development app isn't the debug build (needed for the backup)."
-VERCODE=$(sh_ dumpsys package "$DEV" | grep -m1 -oE 'versionCode=[0-9]+')
-[ -n "$VERCODE" ] || die "The development app's version couldn't be read. Nothing was changed."
-say "  development app: $(sh_ dumpsys package "$DEV" | grep -m1 versionName | sed 's/^ *//') ($VERCODE)"
-if sh_ pm path "$PROD" | grep -q package:; then say "  production app: installed ($(sh_ dumpsys package "$PROD" | grep -m1 versionName | sed 's/^ *//')); this test never addresses it"
-else say "  production app: not installed"; fi
-BAT=$(sh_ dumpsys battery)
+devsh "dumpsys package $DEV" || die "The development app's details couldn't be read. Nothing was changed."
+DEVDUMP=$DEVOUT
+printf '%s\n' "$DEVDUMP" | grep -q "DEBUGGABLE" || die "The installed development app isn't the debug build (needed for the backup)."
+VERCODE=$(printf '%s\n' "$DEVDUMP" | grep -m1 -oE 'versionCode=[0-9]+')
+VERNAME=$(printf '%s\n' "$DEVDUMP" | grep -m1 -oE 'versionName=[^[:space:]]+')
+[ -n "$VERCODE" ] && [ -n "$VERNAME" ] || die "The development app's version couldn't be read. Nothing was changed."
+say "  development app: $VERNAME ($VERCODE)"
+# optional: the production app is only reported; a failed query says so instead of claiming it isn't there
+if devsh "pm list packages $PROD"; then
+  if printf '%s\n' "$DEVOUT" | grep -qx "package:$PROD"; then
+    PV="(version not readable)"; devsh "dumpsys package $PROD" && PV=$(printf '%s\n' "$DEVOUT" | grep -m1 -oE 'versionName=[^[:space:]]+') && [ -n "$PV" ] || PV="(version not readable)"
+    say "  production app: installed ($PV); this test never addresses it"
+  else say "  production app: not installed"; fi
+else say "  production app: (not readable); this test never addresses it"; fi
+devsh "dumpsys battery" || die "The watch's battery state couldn't be read. Nothing was changed."
+BAT=$DEVOUT
 echo "$BAT" | grep -E 'AC powered|USB powered|Wireless powered' | grep -q true || die "Put the watch on its charger (the screen is kept on for the whole test), then run this again."
 LEVEL=$(echo "$BAT" | grep -m1 'level:' | grep -oE '[0-9]+')
 [ -n "$LEVEL" ] || die "The watch's battery level couldn't be read. Nothing was changed."
@@ -882,7 +907,12 @@ NEED_KB=$(( 2 * DATA_KB + 5120 ))
 [ -n "$FREE_KB" ] && [ "$FREE_KB" -ge "$NEED_KB" ] || die "Not enough free space on the watch to restore safely (${FREE_KB:-unknown} KB free, $NEED_KB KB needed). Nothing was changed."
 PC_FREE=$(df -Pk "$PRIV" 2>/dev/null | awk 'NR==2 {print $4}'); PC_NEED=$(( 3 * DATA_KB + 51200 ))
 [ -n "$PC_FREE" ] && [ "$PC_FREE" -ge "$PC_NEED" ] || die "Not enough free space on this PC for the backup and results (${PC_FREE:-unknown} KB free in $PRIV, $PC_NEED KB needed). Nothing was changed."
-LIBNOTE="no lib link"; appsh 'if [ -L lib ]; then echo yes; fi; echo RBSB_OK'; printf '%s\n' "$DEVOUT" | grep -qx yes && LIBNOTE="lib: the system's native-library link, verified (never followed or touched)"
+# the report line only (the decision is lib_check's, above): an unreadable answer is said as such (1.0.6)
+LIBNOTE="lib: (not readable)"
+if appsh 'if [ -L lib ]; then echo yes; else echo no; fi; echo RBSB_OK' && [ "$DEVRC" = 0 ] && [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ]; then
+  case "$(printf '%s\n' "$DEVOUT" | head -1)" in
+    yes) LIBNOTE="lib: the system's native-library link, verified (never followed or touched)" ;; no) LIBNOTE="no lib link" ;; esac
+fi
 say "  $LIBNOTE"
 say "  the development app's data: $(grep -c '^f|' "$PRIV/check.listing") files, $DATA_KB KB, safe to back up (backed up: $RB_SCOPE; not: cache, code_cache); ${FREE_KB} KB free on the watch, ${PC_FREE} KB on this PC"
 rm -f "$PRIV/check.listing"
@@ -895,7 +925,7 @@ if [ "$MODE" = check ]; then say "PREFLIGHT OK. Nothing was changed on the watch
 # Every record below is checked as it is written and read back before the first change; any failure stops the
 # script with nothing changed.
 trap on_exit EXIT
-trap 'echo; say "Stopped by you (or the terminal closed)."; exit 130' INT TERM HUP
+trap 'restore_out; echo; say "Stopped by you (or the terminal closed)."; exit 130' INT TERM HUP
 say "== Backup (kept in $PRIV, never in the results ZIP)"
 journal "run: $VERSION started" || die "This PC's results folder can't be written to ($PRIV). Nothing was changed."
 { echo "ID_SERIALNO='${SERIALNO//\'/}'"; echo "ID_MODEL='${MODEL//\'/}'"; echo "ID_FP='${FP//\'/}'"; echo "ID_VERCODE='$VERCODE'"
@@ -953,7 +983,7 @@ apply_test global stay_on_while_plugged_in 7 && apply_test system screen_off_tim
   die "The test settings couldn't be applied on the watch (each is read back exactly); no timing was done."
 journal "test settings applied and read back: stay awake 7, screen timeout 1800000, font size 1.0" || die "This PC's journal couldn't be written."
 # The app's Tile log lines only, streamed to the PC from now on (the watch's log settings are not changed)
-A logcat -T 1 -v epoch -s RBSBTile:I RBSBTileSync:I > "$PRIV/tile-stream.log" 2>/dev/null &
+A logcat -T 1 -v epoch -s RBSBTile:I RBSBTileSync:I > "$PRIV/tile-stream.log" 2>/dev/null 8>&- 9>&- &
 STREAM_PID=$!
 
 # ---------------------------------------------------------------- helpers
@@ -1006,7 +1036,7 @@ prepare() {  # stores the TEST scenario; the app stays alive 45 s afterwards, as
   local gap=$1 before
   before=$(synclines | wc -l)
   A shell am instrument -w -r -e class io.github.shanebl030glitch.rbsbweather.tile.TileDeviceTest#prepare -e scenario linger \
-    -e warnEndS "$WARN_END" -e gapS "$gap" -e stayS 45 "$RUNNER" > "$PRIV/prepare-last.txt" 2>&1 &
+    -e warnEndS "$WARN_END" -e gapS "$gap" -e stayS 45 "$RUNNER" > "$PRIV/prepare-last.txt" 2>&1 8>&- 9>&- &
   PREP_PID=$!
   local _i last; for _i in $(seq 1 60); do
     if [ "$(synclines | wc -l)" -gt "$before" ]; then

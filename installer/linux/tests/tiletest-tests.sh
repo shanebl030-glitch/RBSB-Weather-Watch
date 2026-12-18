@@ -43,7 +43,7 @@ ok "check: preflight OK on a good setup" "[ $(rc) = 0 ] && grep -q 'PREFLIGHT OK
 ok "check: reports the installed APKs are exactly the delivered ones" "grep -q 'exactly the delivered rbsb-weather-watch_1.0.0-rc1_debug.apk' '$T/out' && grep -q 'exactly the delivered rbsb-weather-watch_1.0.0-rc1_tiletest.apk' '$T/out'"
 ok "check: reports the app data is safe to back up and the free space" "grep -q 'files, .* KB, safe to back up (backed up: files shared_prefs databases no_backup app_dxmaker_cache; not: cache, code_cache); .* KB free on the watch, .* KB on this PC' '$T/out'"
 ok "check: no setting written, no app data changed, no instrumentation, no install" "! grep -qE 'settings put|svc power|tar -xf|rm -rf|mv |mkdir|am instrument|(^| )(install|uninstall|install-multiple)( |$)' '$FT/calls' && same_as_orig"
-ok "check: the production package is only looked up, never addressed" "! grep -E 'io.github.shanebl030glitch.rbsbweather( |\$)' '$FT/calls' | grep -vE 'pm path|dumpsys package' | grep -q ."
+ok "check: the production package is only looked up, never addressed" "! grep -E 'io.github.shanebl030glitch.rbsbweather( |\$)' '$FT/calls' | grep -vE 'pm path|pm list packages|dumpsys package' | grep -q ."
 ok "check: records the clock and the watch" "grep -q 'clock: watch' '$T/out' && grep -q 'watch: SM-R950, Android 16' '$T/out'"
 setup; echo SM-R910 > "$FT/model"; run check "$T/apks"
 ok "refuses another watch model" "[ $(rc) = 1 ] && grep -q \"isn't a Galaxy Watch6 Classic\" '$T/out'"
@@ -463,6 +463,47 @@ setup; touch "$FT/no-fingerprint"; run check "$T/apks"
 ok "(J3) the system build not readable: stops" "[ $(rc) = 1 ] && grep -q \"model, Android version or system build couldn't be read\" '$T/out'"
 setup; touch "$FT/no-battery-level"; run check "$T/apks"
 ok "(J3) the battery level not readable: stops (was '?')" "[ $(rc) = 1 ] && grep -q \"battery level couldn't be read\" '$T/out'"
+
+# ------------------------------------------------------------------ 1.0.6: output after Ctrl+C inside a redirected helper
+# The fake holds the chosen command for 4 s (creating "hanging"); Ctrl+C is sent while the script runs it with its
+# output redirected. Before 1.0.6 the stop message and the restoration report went into that redirection.
+hangint() { for _i in $(seq 1 200); do [ -f "$FT/hanging" ] && break; sleep 0.1; done; sleep 0.5; kill -INT "$BG"; bgdone; }
+setup; touch "$FT/dirty-on-stayon"; echo "input keyevent KEYCODE_WAKEUP" > "$FT/hang-on"; RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"; hangint
+ok "(1.0.6) Ctrl+C inside a helper sent to /dev/null: the stop message and the restoration are visible, exit 130" "[ -f '$FT/hanging' ] && [ $(rc) = 130 ] && grep -q 'Stopped by you' '$T/out' && grep -q 'Restoring the watch' '$T/out' && grep -q 'restored and verified (every folder and file' '$T/out' && same_as_orig && settings_orig && nomarkers && noviolations"
+ok "(1.0.6) ... and the log on this PC holds the same" "grep -q 'Stopped by you' '$RBSB_OUT/results/log.txt' && grep -q 'restored and verified (every folder and file' '$RBSB_OUT/results/log.txt'"
+setup; touch "$FT/dirty-on-stayon" "$FT/tile-visible"; echo "exec-out screencap -p" > "$FT/hang-on"; RBSB_LONG=0 RBSB_SHORT=1 RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"; hangint
+ok "(1.0.6) Ctrl+C inside a capture written to a file: visible stop and restoration, exit 130" "[ -f '$FT/hanging' ] && [ $(rc) = 130 ] && grep -q 'Stopped by you' '$T/out' && grep -q 'restored and verified (every folder and file' '$T/out' && same_as_orig && settings_orig && nomarkers && noviolations"
+ok "(1.0.6) ... no capture holds the script's text" "! grep -rlE 'Stopped by you|Restoring the watch|RESTOR' '$RBSB_OUT' --include='*.png' | grep -q ."
+setup; touch "$FT/dirty-on-stayon" "$FT/restore-put-error"; echo "input keyevent KEYCODE_WAKEUP" > "$FT/hang-on"; RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"; hangint
+ok "(1.0.6) the same with the settings not restorable: incomplete, exit 3, marker kept, shown on screen and in the log" "[ -f '$FT/hanging' ] && [ $(rc) = 3 ] && grep -q 'Stopped by you' '$T/out' && grep -q 'RESTORATION INCOMPLETE' '$T/out' && grep -q 'RESTORATION INCOMPLETE' '$RBSB_OUT/results/log.txt' && [ -f '$RBSB_OUT/private/settings-changed' ] && [ -f '$RBSB_OUT/private/recovery-pending' ] && same_as_orig"
+ok "(1.0.6) the saved output isn't held open by long-lived background children" "grep -qF '2>/dev/null 8>&- 9>&- &' '$TT' && grep -qF '2>&1 8>&- 9>&- &' '$TT' && [ \$(grep -cE '[^&]&\$' '$TT') = 2 ]"
+ok "(1.0.6) on exit the status is kept before anything else runs" "grep -A1 '^on_exit() {' '$TT' | grep -q 'local rc=\\\$?'"
+
+# ------------------------------------------------------------------ 1.0.6: required and optional records with their status
+setup; echo "getprop ro.product.model" > "$FT/fail-cmd-out"; run check "$T/apks"
+ok "(1.0.6) model printed but its command failed: stops" "[ $(rc) = 1 ] && grep -q \"model, Android version or system build couldn't be read\" '$T/out'"
+setup; echo "getprop ro.build.version.release" > "$FT/fail-cmd-out"; run check "$T/apks"
+ok "(1.0.6) Android version's command failed: stops" "[ $(rc) = 1 ] && grep -q \"couldn't be read\" '$T/out'"
+setup; echo "getprop ro.build.fingerprint" > "$FT/fail-cmd-out"; run check "$T/apks"
+ok "(1.0.6) system build's command failed: stops" "[ $(rc) = 1 ] && grep -q \"system build couldn't be read\" '$T/out'"
+setup; echo "getprop ro.serialno" > "$FT/fail-cmd-out"; run check "$T/apks"
+ok "(1.0.6) serial number's command failed: stops" "[ $(rc) = 1 ] && grep -q \"didn't report its serial number\" '$T/out'"
+setup; : > "$FT/model"; run check "$T/apks"
+ok "(1.0.6) an empty model (status 0): stops" "[ $(rc) = 1 ] && grep -q \"couldn't be read\" '$T/out'"
+setup; echo "dumpsys package io.github.shanebl030glitch.rbsbweather.dev" > "$FT/fail-cmd-out"; run check "$T/apks"
+ok "(1.0.6) the development app's details printed but the command failed: stops" "[ $(rc) = 1 ] && grep -q \"development app's details couldn't be read\" '$T/out'"
+setup; echo "dumpsys battery" > "$FT/fail-cmd-out"; run check "$T/apks"
+ok "(1.0.6) battery state's command failed: stops" "[ $(rc) = 1 ] && grep -q \"battery state couldn't be read\" '$T/out'"
+setup; run check "$T/apks"
+ok "(1.0.6) the development app's version name and code both shown" "[ $(rc) = 0 ] && grep -q 'development app: versionName=1.0.0-rc1+debug (versionCode=1009901)' '$T/out' && grep -q 'production app: not installed' '$T/out'"
+setup; touch "$FT/prod"; run check "$T/apks"
+ok "(1.0.6) production app installed: reported with its version" "[ $(rc) = 0 ] && grep -q 'production app: installed (versionName=0.7.3)' '$T/out'"
+setup; echo "pm list packages io.github.shanebl030glitch.rbsbweather" > "$FT/fail-cmd"; run check "$T/apks"
+ok "(1.0.6) the production-app query failing: '(not readable)', never 'not installed'; the preflight still OK" "[ $(rc) = 0 ] && grep -q 'production app: (not readable)' '$T/out' && ! grep -q 'production app: not installed' '$T/out'"
+setup; touch "$FT/prod"; echo "dumpsys package io.github.shanebl030glitch.rbsbweather" > "$FT/fail-cmd"; run check "$T/apks"
+ok "(1.0.6) the production app's version unreadable: said so" "[ $(rc) = 0 ] && grep -q 'production app: installed ((version not readable))' '$T/out'"
+setup; echo "if [ -L lib ]; then echo yes; else echo no; fi; echo RBSB_OK" > "$FT/fail-cmd"; run check "$T/apks"
+ok "(1.0.6) the final lib query failing: 'lib: (not readable)', never 'no lib link'" "grep -q '  lib: (not readable)' '$T/out' && ! grep -q 'no lib link' '$T/out'"
 
 echo; echo "TILETEST TESTS: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -767,6 +767,14 @@ The clock: 1.0.4 sent `date '+%Y-%m-%d %H:%M:%S %Z'` through adb, which joins wo
 **Found during the 1.0.5 emulator self-test (in every earlier version too; reported, not fixed):** Ctrl+C that lands while a helper runs with redirected output sends the stop message and the restoration report into that redirection (`/dev/null` or a capture file). The restoration itself is unaffected: data, settings and metadata were verified identical, and the exit was 130. The person just doesn't see the report. The proposed fix puts the terminal output back before the handler and the restoration print anything, with a deterministic test. It awaits review.
 **Not yet shown:** that the watch's link label equals the data folder's label; `ls -ldZ .` wasn't captured. The next on-watch preflight shows it, and stops if not.
 
+#### 7.3.10 Script 1.0.6: output after Ctrl+C, required and optional records (A60)
+
+1.0.5's emulator self-test (first attempt) showed a fault present in every earlier version: a stop landing while a helper's output was redirected sent the stop message and the restoration report into that redirection. The restoration was still complete and verified; the person just couldn't see it. 1.0.6 (approved by Shane, relayed in 7850693139) saves the terminal output at start and puts it back first in the stop handler, on exit (after the exit status is kept), in the restoration and in `die`. Background children don't inherit the saved descriptors.
+
+Required records (model, Android version, build, serial, the app's versionName and versionCode, battery) now need a successful command as well as a non-empty value. Optional lines (the production app, its version, the final `lib` line) say "(not readable)" instead of guessing.
+
+Unchanged: the APKs, the 90 s criterion, the five folders and the installed apps. If the terminal itself has closed, nothing can be shown; the log and the records on the PC remain the authority. The evidence is in the CHANGELOG A60 entry and on issue #5.
+
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 
 **My recommendation: run it before you formally close G2.** Its result then goes into G2 and stays a release-blocking G7 item:

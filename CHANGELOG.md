@@ -49,6 +49,24 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **`rbsb-watch-tiletest` 1.0.6** (A60, 19 Dec: utility, tests, CI, docs and kit only; not installed or run). Approved by Shane and relayed by James in 7850693139, scope as in 7850652728 with James's safeguards (7850617516, 7850668775).
+  - **Output after Ctrl+C:** the terminal output is saved once at start (descriptors 8 and 9). It is put back first in the stop handler, on exit (after the exit status is kept), in the restoration and in `die`. So a stop that lands while a helper's output is redirected (to `/dev/null` or a capture file) can no longer hide the stop message or the restoration report. Ignoring Ctrl+C during the restoration is unchanged. The two long-lived background children (the logcat stream and the instrumentation run) get 8 and 9 closed. If the terminal itself has gone, nothing can be shown; the log (`log.txt`) and the records on the PC stay the authority.
+  - **Required records with their status:**
+    - the model, Android version, system build and serial number each come from one command whose adb and watch status are checked, and must be one non-empty line;
+    - the development app's versionName and versionCode come from one checked `dumpsys`;
+    - the battery state too.
+  - **Optional lines say "(not readable)"** when their query fails. Before, a failed production-app query read "not installed", and a failed final `lib` query read "no lib link".
+  - **Tests:** 19 new simulated tests (209 in all):
+    - Ctrl+C held inside a redirected helper, both `/dev/null` and a capture file: the stop message and the restoration are visible on screen and in the log, exit 130, no capture holds the script's text;
+    - the same with the restoration incomplete: exit 3, the marker kept, shown on screen;
+    - descriptors closed for background children, and the status kept first on exit;
+    - each required command failing while still printing its usual output;
+    - the optional queries failing.
+
+    The simulated adb gained `fail-cmd`, `fail-cmd-out` and `hang-on` (only once the test has changed the watch, so the stop handler is in place).
+  - **One existing test widened, not weakened:** "the production package is only looked up, never addressed" now also allows the read-only `pm list packages` lookup that replaces `pm path`. It still fails on anything else that names the package.
+  - **Negative control:** 14 of the 19 new tests fail against 1.0.5. Among the 5 that pass, the log check confirms that 1.0.5 already wrote the stop and the restoration result to `log.txt` (only the screen lost them). The empty-model test passes because emptiness was already caught.
+  - **The APKs are unchanged.**
 - **`rbsb-watch-tiletest` 1.0.5** (A59, 18 Dec: utility, tests, CI, docs and kit only; not installed or run). Shane's Stage 1 preflight on the watch stopped correctly: Samsung's Wear OS 6 puts a `lib` entry in the app's data folder, which the Google emulator images never had. The script refused it as unknown data. The watch's time on the clock line was also blank, a quoting fault in 1.0.4 that every emulator run had shown too and the checks had missed.
   - **J1, `lib`:** accepted only when proven to be the system's native-library link:
     - `stat -c "%F|%u|%g"` must be exactly `symbolic link|0|0` (toybox `%C` gives the target's label, so it isn't used);

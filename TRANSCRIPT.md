@@ -918,4 +918,14 @@ He asked for a review (compatibility, what can or can't be verified or backed up
 
 **Claude:** built `rbsb-watch-tiletest` 1.0.5 (CHANGELOG A59, G2 report §7.3.9), ran the full suite and the emulator self-test, and built the kit and handover v1.41. Stopped for James's review.
 
+**Claude (after the self-test):** the emulator's Ctrl+C run failed one check on its first attempt: nothing printed after Ctrl+C, though everything was restored and verified. This was traced to a fault present in every version (the stop handler running inside a helper's redirected output). Claude reported it and proposed a fix without implementing it (7822874456).
+
+**Shane (19 Dec, 08:04):** "James has replied mate". The reply wasn't visible yet (GitHub was briefly unavailable).
+
+**Shane (08:09):** "Sorry about that. James has now replied". James's review (7850617516) accepted 1.0.5 as checked and recommended a bounded 1.0.6: the Ctrl+C output fix, plus status checks for required records and "(not readable)" for optional ones. Claude confirmed each point in the code and set out the 1.0.6 scope (7850652728).
+
+**Shane (08:12):** "Approved and James has replied mate". James's review of the proposal (7850668775) and Shane's approval, relayed in 7850693139: utility, tests, CI, docs and kit only.
+
+**Claude:** built `rbsb-watch-tiletest` 1.0.6 (CHANGELOG A60, G2 report §7.3.10), with tests, a negative control against 1.0.5, the full suite, the emulator self-test, the kit and handover v1.42. Stopped for James's review.
+
 Created By Shane BlackbuRn
