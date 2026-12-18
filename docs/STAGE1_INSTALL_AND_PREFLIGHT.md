@@ -2,7 +2,7 @@
 
 Created By Shane BlackbuRn · 16 Dec 2026, **revision 2: 18 Dec 2026** · RBSB-Weather Watch 1.0.0-rc1, test script 1.0.4
 
-> **Status, 18 Dec (A59):** steps 1–5 are done. Both APKs are installed and checked. The preflight with script 1.0.4 stopped at the system's `lib` link, and nothing was changed. **Don't run anything more yet.** Script 1.0.5 is waiting for James's review. After that, and only with a go-ahead, the preflight is rerun with the 1.0.5 kit. Don't install anything again: the installed APKs are the same bytes in both kits. The 1.0.5 kit digest and the exact commands will come with the go-ahead. The 1.0.4 steps below are kept as the record of what was done.
+> **Status, 18 Dec (A59):** steps 1–5 are done. Both APKs are installed and checked. The preflight with script 1.0.4 stopped at the system's `lib` link, and nothing was changed. **Don't run anything more yet.** Script 1.0.6 (A60, 19 Dec; it replaces 1.0.5) is waiting for James's review. After that, and only with a go-ahead, the preflight is rerun with the 1.0.6 kit. Don't install anything again: the installed APKs are the same bytes in both kits. The 1.0.5 kit digest and the exact commands will come with the go-ahead. The 1.0.4 steps below are kept as the record of what was done.
 
 > **Revision 2 (18 Dec):** your first attempt stopped correctly at step 3. The app on your watch is the accepted **0.1.8-dev+perfcheck** build, which isn't debuggable, so `run-as` can't read its data folder. That is expected, and nothing is wrong. This revision:
 > - verifies the installed perfcheck APK's exact bytes instead;
