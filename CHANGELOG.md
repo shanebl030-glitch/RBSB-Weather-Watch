@@ -49,6 +49,15 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **Stage 1 instructions, revision 3** (A60, 19 Dec; documentation only, nothing run). James's delivered-kit review (7853445093) found no blocking issue and asked for a clearly labelled 1.0.6-only Block E.
+  - **New section, "Resuming Stage 1":**
+    - **E1:** the exact kit digest `7fd78205…474e`, a fresh unpack into a folder that mustn't already exist, and all four file checksums.
+    - **E2:** the `same_watch` guard, which refuses an empty address or serial, a watch that doesn't answer, or a different serial.
+    - **E3:** the read-only `check`, writing a new `~/stage1-preflight-1.0.6.txt` and refusing to overwrite it. The exit status is recorded, and each result says what to do.
+    - **E4:** what to send, privately.
+  - **Restoration wording:** it is attempted automatically, not guaranteed; exit 3 means recovery is needed.
+  - **The 1.0.4 steps** are kept as a labelled historical record, with the earlier logs under their old names.
+  - **Dry run:** E1–E3 were run against the simulated watch with the actual delivered kit, all ending `PREFLIGHT OK`, exit 0. The existing-folder, existing-log, empty-value and wrong-serial guards each stopped as intended.
 - **`rbsb-watch-tiletest` 1.0.6** (A60, 19 Dec: utility, tests, CI, docs and kit only; not installed or run). Approved by Shane and relayed by James in 7850693139, scope as in 7850652728 with James's safeguards (7850617516, 7850668775).
   - **Output after Ctrl+C:** the terminal output is saved once at start (descriptors 8 and 9). It is put back first in the stop handler, on exit (after the exit status is kept), in the restoration and in `die`. So a stop that lands while a helper's output is redirected (to `/dev/null` or a capture file) can no longer hide the stop message or the restoration report. Ignoring Ctrl+C during the restoration is unchanged. The two long-lived background children (the logcat stream and the instrumentation run) get 8 and 9 closed. If the terminal itself has gone, nothing can be shown; the log (`log.txt`) and the records on the PC stay the authority.
   - **Required records with their status:**

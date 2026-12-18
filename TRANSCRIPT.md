@@ -928,4 +928,8 @@ He asked for a review (compatibility, what can or can't be verified or backed up
 
 **Claude:** built `rbsb-watch-tiletest` 1.0.6 (CHANGELOG A60, G2 report §7.3.10), with tests, a negative control against 1.0.5, the full suite, the emulator self-test, the kit and handover v1.42. Stopped for James's review.
 
+**Shane (10:13):** "James has replied". James's delivered-kit review (7853445093): he checked the archives against the sidecars, all the manifests, the script and guide against `dc8d879`, both APKs, the diff and the CI logs. There was no blocking finding. He recommends only the serial-bound read-only preflight, after Shane's explicit authorisation, and asked for a 1.0.6-only Block E.
+
+**Claude:** wrote revision 3 of the Stage 1 instructions (Block E1–E4 for 1.0.6) and dry-ran it against the simulated watch with the delivered kit. Handover v1.43. Nothing was run on the watch; waiting for Shane's decision.
+
 Created By Shane BlackbuRn

@@ -1,8 +1,8 @@
 # Stage 1: install the reviewed test kit and run the read-only preflight
 
-Created By Shane BlackbuRn · 16 Dec 2026, **revision 2: 18 Dec 2026** · RBSB-Weather Watch 1.0.0-rc1, test script 1.0.4
+Created By Shane BlackbuRn · 16 Dec 2026, revision 2: 18 Dec 2026, **revision 3: 19 Dec 2026** · RBSB-Weather Watch 1.0.0-rc1, test script **1.0.6** (steps 1–7 below are the historical 1.0.4 record)
 
-> **Status, 18 Dec (A59):** steps 1–5 are done. Both APKs are installed and checked. The preflight with script 1.0.4 stopped at the system's `lib` link, and nothing was changed. **Don't run anything more yet.** Script 1.0.6 (A60, 19 Dec; it replaces 1.0.5) is waiting for James's review. After that, and only with a go-ahead, the preflight is rerun with the 1.0.6 kit. Don't install anything again: the installed APKs are the same bytes in both kits. The 1.0.5 kit digest and the exact commands will come with the go-ahead. The 1.0.4 steps below are kept as the record of what was done.
+> **Revision 3, 19 Dec (A60):** steps 1–5 are done. Both APKs are installed and checked. The 1.0.4 preflight stopped at the system's `lib` link, and nothing was changed. James has reviewed the delivered 1.0.6 kit (7853445093). **The only step left in Stage 1 is the read-only preflight with the 1.0.6 kit, in the section [Resuming Stage 1: the 1.0.6 read-only preflight](#resuming-stage-1-the-106-read-only-preflight-revision-3).** It is run only after Shane explicitly authorises it. Don't reinstall anything; the installed APKs are the same bytes. **Steps 1–7 below are the historical 1.0.4 record: don't rerun them.**
 
 > **Revision 2 (18 Dec):** your first attempt stopped correctly at step 3. The app on your watch is the accepted **0.1.8-dev+perfcheck** build, which isn't debuggable, so `run-as` can't read its data folder. That is expected, and nothing is wrong. This revision:
 > - verifies the installed perfcheck APK's exact bytes instead;
@@ -49,6 +49,99 @@ You need about 20 minutes, your Linux Mint PC, and the watch on its charger, con
 **Never set these on your watch:** `RBSB_ANY_MODEL`, `RBSB_TILE_CONFIRMED`, `RBSB_RESTORE_CHOICE`, `RBSB_TEST_FAULT`. They exist only for the emulator self-test and the automatic tests. The commands below don't use them.
 
 ---
+
+## Resuming Stage 1: the 1.0.6 read-only preflight (revision 3)
+
+**Only after Shane explicitly authorises this step.** It reads, and changes nothing: no install, no stopping the app, no backup or restore, no settings, and no timing. Your earlier records (`stage1-before.txt`, `stage1-install.txt`, `stage1-after-install.txt`, `stage1-preflight.txt`) stay as they are; this step writes new files with `-1.0.6` in their names.
+
+### E1: check the 1.0.6 kit, and unpack it fresh
+
+Put `rbsb-tiletest-kit_1.0.0-rc1_script-1.0.6.zip` and its `.sha256` file in your Downloads folder, then:
+
+```
+cd ~/Downloads
+cat rbsb-tiletest-kit_1.0.0-rc1_script-1.0.6.zip.sha256
+sha256sum -c rbsb-tiletest-kit_1.0.0-rc1_script-1.0.6.zip.sha256
+```
+
+1. The `cat` line must show exactly `7fd7820558295def5e92952e63cb576da8b0e16958655323ac3c475cf316474e`.
+2. The check must say `OK`.
+
+Then unpack it into a folder that doesn't exist yet. `mkdir` without `-p` fails if it does exist; if it fails, stop and tell me:
+
+```
+mkdir ~/rbsb-tiletest-kit-1.0.6 && cd ~/rbsb-tiletest-kit-1.0.6 && unzip ~/Downloads/rbsb-tiletest-kit_1.0.0-rc1_script-1.0.6.zip && sha256sum -c SHA256SUMS && cat SHA256SUMS
+```
+
+All four must say `OK`, and `SHA256SUMS` must list exactly these values:
+
+```
+28eb5a81f97650625604ee4741a07abd70a50dfbba1b829b0b9d77b869ec23db  PHYSICAL_TILE_TEST_GUIDE.md
+ef3bd94d878c2f8a13a052d9a4b071bf65b4592baf3e234eb2945480c25ccd78  rbsb-watch-tiletest
+950f2a4335c7b6413aacc76d14f3c2d007cc9b124a4f7e134c6d7618900d025a  rbsb-weather-watch_1.0.0-rc1_debug.apk
+c7d4ee369ee281eec364ee39e21f917cf723a0353d5ffe268ad0ddbd22a7a83b  rbsb-weather-watch_1.0.0-rc1_tiletest.apk
+```
+
+**Anything else:** stop.
+
+### E2: connect, and name the watch
+
+1. Put the watch on its charger.
+2. In the RBSB-Weather Watch Installer, choose **Check the connection to the watch**.
+3. Then run `adb devices` and set your own values: the watch's current address, and the serial number you recorded at the start of Stage 1.
+
+```
+adb devices
+ADDR=the-address-shown
+SERIAL=your-recorded-serial-number
+```
+
+Then check it is the same watch:
+
+```
+same_watch() {
+  [ -n "$ADDR" ] && [ -n "$SERIAL" ] || { echo "STOP: ADDR or SERIAL is empty"; return 1; }
+  s=$(adb -s "$ADDR" shell getprop ro.serialno) || { echo "STOP: the watch didn't answer"; return 1; }
+  [ "$(printf '%s' "$s" | tr -d '\r')" = "$SERIAL" ] || { echo "STOP: not the same watch"; return 1; }
+  echo "same watch"
+}
+same_watch
+```
+
+**Only continue on `same watch`.**
+
+### E3: the preflight (read-only)
+
+```
+cd ~/rbsb-tiletest-kit-1.0.6
+[ -e ~/stage1-preflight-1.0.6.txt ] && echo "STOP: ~/stage1-preflight-1.0.6.txt already exists, tell me" || {
+  same_watch && {
+    RBSB_SERIAL="$ADDR" bash ./rbsb-watch-tiletest check ~/rbsb-tiletest-kit-1.0.6 2>&1 | tee ~/stage1-preflight-1.0.6.txt
+    echo "exit status: ${PIPESTATUS[0]}" | tee -a ~/stage1-preflight-1.0.6.txt
+  }
+}
+```
+
+**The result:**
+- **Exit status `0`:** it ends with `PREFLIGHT OK. Nothing was changed on the watch.`, after a `lib:` line that says "the system's native-library link, verified".
+- **Exit status `1`:** it ends with `STOPPED: …`. Nothing was changed. **Don't retry, change settings, or touch `lib`** (don't follow, open or remove it). Send me the output.
+  - The most likely stop is `lib (… label … differs from the app data folder's …)`. Nobody has yet shown, on a real watch, that the link's label equals the folder's; this run is what shows it.
+- **Exit status `130` (Ctrl+C) or `2` (usage):** nothing was changed. Send me the output.
+
+**Stop after this step, whatever the result.** The long warning-expiry test is Stage 2 and needs your separate approval.
+
+A note for later stages, not this one. When a test that changes the watch is stopped (Ctrl+C, an error, a lost connection), the script **attempts** the restoration automatically, but it can't be guaranteed: the watch may be disconnected, for example. Exit `3` means the restoration is incomplete and recovery is needed: run `rbsb-watch-tiletest restore <results folder>`, or follow the guide's "Manual recovery". If the terminal was closed, the results folder's `log.txt` and its records are what count.
+
+### E4: what to send me
+
+- **Send in the chat:**
+  - `~/stage1-preflight-1.0.6.txt`;
+  - `results/log.txt` from the new `~/rbsb-tiletest-<date-time>` folder this run created. **Not** its `private` folder.
+- **Not on GitHub:** these contain your watch's serial number and network address. I'll post a summary to issue #5 with the serial number, address and install folders masked.
+
+---
+
+## Historical record: Stage 1 with script 1.0.4 (done; don't rerun)
 
 ## Step 1: check the kit you downloaded
 
