@@ -49,6 +49,13 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **Stage 1 passed** (A61, 19 Dec 10:26 NZDT; evidence recorded, nothing changed by Claude on the watch). Shane ran Block E1–E3, approved in 7853666299. The real-watch 1.0.6 preflight ended **`PREFLIGHT OK`, exit 0**, with **the Samsung `lib` link verified**, which proves the J1 label equality on the device. James checked the terminal output (7853808011) and the two E4 files (7853891166). Recorded in the G2 report §7.3.11 and the Stage 1 document's header.
+- **Stage 2 proposal** (A61; a proposal only, not authorised): `docs/STAGE2_PHYSICAL_TEST_PROPOSAL.md`. It covers:
+  - the run with the reviewed defaults: 3 long and 6 short repeats, the 90 s criterion, the 240-minute cap;
+  - about 3½–4 h, starting at hh:45–50;
+  - what changes on the watch and how restoration is attempted, with the exit codes;
+  - owner confirmation that the dev Tile is in position 1, so the script adds nothing;
+  - stop criteria; on-the-day checks (a clean terminal, no PC sleep, `same_watch`, a new log); what to send; limitations; what is excluded.
 - **Stage 1 instructions, revision 3** (A60, 19 Dec; documentation only, nothing run). James's delivered-kit review (7853445093) found no blocking issue and asked for a clearly labelled 1.0.6-only Block E.
   - **New section, "Resuming Stage 1":**
     - **E1:** the exact kit digest `7fd78205…474e`, a fresh unpack into a folder that mustn't already exist, and all four file checksums.

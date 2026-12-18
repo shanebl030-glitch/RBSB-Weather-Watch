@@ -2,6 +2,8 @@
 
 Created By Shane BlackbuRn · 16 Dec 2026, revision 2: 18 Dec 2026, **revision 3: 19 Dec 2026** · RBSB-Weather Watch 1.0.0-rc1, test script **1.0.6** (steps 1–7 below are the historical 1.0.4 record)
 
+> **STAGE 1 PASSED, 19 Dec 2026 10:26 NZDT:** the 1.0.6 read-only preflight ended `PREFLIGHT OK`, exit 0, with the watch's `lib` link verified (G2 report §7.3.11; James 7853808011, 7853891166). Nothing more in this document is to be run. Stage 2 is a separate proposal.
+
 > **Revision 3, 19 Dec (A60):** steps 1–5 are done. Both APKs are installed and checked. The 1.0.4 preflight stopped at the system's `lib` link, and nothing was changed. James has reviewed the delivered 1.0.6 kit (7853445093). **The only step left in Stage 1 is the read-only preflight with the 1.0.6 kit, in the section [Resuming Stage 1: the 1.0.6 read-only preflight](#resuming-stage-1-the-106-read-only-preflight-revision-3).** It is run only after Shane explicitly authorises it. Don't reinstall anything; the installed APKs are the same bytes. **Steps 1–7 below are the historical 1.0.4 record: don't rerun them.**
 
 > **Revision 2 (18 Dec):** your first attempt stopped correctly at step 3. The app on your watch is the accepted **0.1.8-dev+perfcheck** build, which isn't debuggable, so `run-as` can't read its data folder. That is expected, and nothing is wrong. This revision:

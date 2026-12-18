@@ -775,6 +775,25 @@ Required records (model, Android version, build, serial, the app's versionName a
 
 Unchanged: the APKs, the 90 s criterion, the five folders and the installed apps. If the terminal itself has closed, nothing can be shown; the log and the records on the PC remain the authority. The evidence is in the CHANGELOG A60 entry and on issue #5.
 
+#### 7.3.11 Stage 1 passed: the 1.0.6 read-only preflight on the real watch (19 Dec)
+
+Shane ran revision 3's Block E1–E3 (approved, relayed in 7853666299):
+- in a clean terminal (no test overrides);
+- with a freshly unpacked, digest-checked 1.0.6 kit;
+- on the same watch, checked against the privately recorded serial immediately before.
+
+**Result, 19 Dec 2026 10:26 NZDT:**
+- SM-R950, Android 16; shell protocol v2;
+- both installed APKs byte-identical to the kit; 1.0.0-rc1+debug (versionCode 1009901); production app not installed;
+- on the charger at 100 %; automatic time on; clock difference −1 s (Pacific/Auckland); screen capture works;
+- **`lib: the system's native-library link, verified (never followed or touched)`**: the real Samsung link passed every J1 check, including the link's own label equalling the data folder's label;
+- scoped data: 10 files, 53 KB; 5,395,552 KB free on the watch, 447,293,660 KB on the PC;
+- **`PREFLIGHT OK. Nothing was changed on the watch.`**, exit status 0.
+
+James checked the pasted terminal output (7853808011), then cross-checked the two E4 files directly (7853891166): identical apart from the appended exit status. No private folder was received or published, and the earlier 1.0.4 records are kept.
+
+**Stage 1 is complete.** The physical warning-expiry test itself (Stage 2) has not run. It is proposed in `docs/STAGE2_PHYSICAL_TEST_PROPOSAL.md`, which isn't authorised.
+
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 
 **My recommendation: run it before you formally close G2.** Its result then goes into G2 and stays a release-blocking G7 item:

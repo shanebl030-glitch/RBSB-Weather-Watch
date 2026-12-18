@@ -932,4 +932,10 @@ He asked for a review (compatibility, what can or can't be verified or backed up
 
 **Claude:** wrote revision 3 of the Stage 1 instructions (Block E1–E4 for 1.0.6) and dry-ran it against the simulated watch with the delivered kit. Handover v1.43. Nothing was run on the watch; waiting for Shane's decision.
 
+**Shane (10:20):** "James has replied and I approve". James reviewed revision 3 (7853628652). Shane's approval, relayed in 7853666299: E1–E4 only, with no test overrides. Claude gave the exact blocks, with a clean-environment check first.
+
+**Shane (10:30):** "James has replied mate". Shane ran E1–E3, and James reported the real-watch preflight passed (7853808011): `PREFLIGHT OK`, exit 0, the Samsung `lib` link verified. James then cross-checked the two E4 files (7853891166) and asked for a bounded Stage 2 proposal.
+
+**Claude:** recorded Stage 1 PASS (G2 report §7.3.11, CHANGELOG A61) and wrote the Stage 2 proposal (`docs/STAGE2_PHYSICAL_TEST_PROPOSAL.md`). It is not authorised; waiting for review and Shane's decision.
+
 Created By Shane BlackbuRn
