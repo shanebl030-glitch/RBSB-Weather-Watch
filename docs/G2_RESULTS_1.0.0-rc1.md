@@ -794,6 +794,20 @@ James checked the pasted terminal output (7853808011), then cross-checked the tw
 
 **Stage 1 is complete.** The physical warning-expiry test itself (Stage 2) has not run. It is proposed in `docs/STAGE2_PHYSICAL_TEST_PROPOSAL.md`, which isn't authorised.
 
+#### 7.3.12 Script 1.0.7: the owner's Tile, and bounded timing (A62)
+
+James's review of the Stage 2 proposal (7854020634) found two defects in 1.0.6 before any physical run, and both were confirmed in the code.
+- **The Tile:** `quiesce` presses Home, then `ensure_tile` sends an add-tile request before asking the person, and the restoration removes the Tile by component. Shane's own position-1 Tile could have been removed.
+- **Timing:** unchecked captures and watch time could leave the timing loop running without end, and the time limit was checked only before each repeat.
+
+1.0.7, built test-first from the reviewed plan and approved by Shane:
+- **Owner mode by default:** no add or remove request ever. The owner shows his Tile after the backup and confirms afterwards that it is still in position 1.
+- **Emulator only:** add mode, the self-test confirmation and the test clock all need a positively identified emulator.
+- **Every timing sample is checked:** the capture is decoded and the watch time checked against the PC's monotonic clock. A failed or implausible sample is never evidence, and the repeat is NOT OBSERVED.
+- **Monotonic deadlines** end timing and enter the normal restoration, which is never timed out.
+
+The 90 s criterion, the targets, the acceptance rule and the scope are unchanged. The evidence is in the CHANGELOG A62 entry and on issue #5.
+
 #### 7.3.3 When the test runs: before G2 closes, or at G7
 
 **My recommendation: run it before you formally close G2.** Its result then goes into G2 and stays a release-blocking G7 item:

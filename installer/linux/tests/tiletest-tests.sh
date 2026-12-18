@@ -27,13 +27,24 @@ setup() {
 snap() { (cd "$FT/appdata" && find . -mindepth 1 | sort | while read -r p; do if [ -L "$p" ]; then echo "l $(readlink "$p") $p"; elif [ -d "$p" ]; then echo "d $(stat -c %a "$p") $p"; else echo "f $(stat -c %a "$p") $(sha256sum < "$p" | cut -c1-16) $p"; fi; done); }
 same_as_orig() { [ "$(snap)" = "$(cat "$T/orig")" ]; }
 settings_orig() { [ "$(cat "$FT/settings.stay_on_while_plugged_in")" = 0 ] && [ "$(cat "$FT/settings.screen_off_timeout")" = 15000 ] && [ ! -f "$FT/settings.font_scale" ]; }
-nomarkers() { local m; for m in data-changed settings-changed tile-added; do [ -e "$RBSB_OUT/private/$m" ] && return 1; done; return 0; }
+nomarkers() { local m; for m in data-changed settings-changed tile-added tile-owner; do [ -e "$RBSB_OUT/private/$m" ] && return 1; done; return 0; }
 noviolations() { [ ! -s "$FT/violations" ]; }
-run() { bash "$TT" "$@" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc"; }
+# 1.0.7: the tests written before 1.0.7 exercise the add/remove Tile path, which 1.0.7 allows only on a positively
+# identified emulator in add mode. Their runs and restores therefore use an emulator identity and RBSB_TILE_MODE=add
+# (their preflight-only "check" tests keep the SM-R950). From the 1.0.7 Tile section on, LEGACY_EMU=0: the default
+# is the physical watch, in owner mode, and each test sets the emulator explicitly where it means it.
+LEGACY_EMU=1
+LEGENV=()
+legacy() {  # $1 the mode. Sets LEGENV and the fake's identity for a pre-1.0.7 test
+  LEGENV=()
+  [ "$LEGACY_EMU" = 1 ] && [ "${1:-}" != check ] || return 0
+  echo sdk_gwear_x86_64 > "$FT/model"; touch "$FT/emulator"; LEGENV=(RBSB_ANY_MODEL=1 RBSB_TILE_MODE=add)
+}
+run() { legacy "${1:-}"; env "${LEGENV[@]}" bash "$TT" "$@" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc"; }
 rc() { cat "$T/rc"; }
 # A background job in a script starts with Ctrl+C (SIGINT) ignored, and bash can't trap a signal ignored on
 # entry, so the run is started with SIGINT back at its default, as it is in a terminal.
-bgrun() { python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp("bash", ["bash"] + sys.argv[1:])' "$TT" "$@" < /dev/null > "$T/out" 2>&1 & BG=$!; }
+bgrun() { legacy "${1:-}"; env "${LEGENV[@]}" python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp("bash", ["bash"] + sys.argv[1:])' "$TT" "$@" < /dev/null > "$T/out" 2>&1 & BG=$!; }
 waitfor() { local _i; for _i in $(seq 1 150); do grep -q "$1" "$T/out" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
 bgdone() { wait "$BG"; echo $? > "$T/rc"; }
 
@@ -362,22 +373,22 @@ ok "  fixed: the next read-only check records it (recovery-pending only, no item
 run restore "$RBSB_OUT"
 ok "  restore (answer r): data AND settings both put back without item markers, exact, exit 0" "[ $(rc) = 0 ] && same_as_orig && settings_orig && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
 setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"; rm -f "$RBSB_OUT/private/tile-state"
-RBSB_TEST_FAULT=write:tile-added run restore "$RBSB_OUT"
-ok "(I2) partial re-arm (recovery-pending written, the Tile marker not): honest message, exit 3" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/recovery-pending' ] && [ ! -e '$RBSB_OUT/private/tile-added' ] && grep -q \"couldn't be recorded on this PC\" '$T/out'"
+RBSB_TEST_FAULT=write:tile-owner run restore "$RBSB_OUT"
+ok "(I2) partial re-arm (recovery-pending written, the Tile marker not; 1.0.7: the re-arm marker is tile-owner): honest message, exit 3" "[ $(rc) = 3 ] && [ -f '$RBSB_OUT/private/recovery-pending' ] && [ ! -e '$RBSB_OUT/private/tile-owner' ] && grep -q \"couldn't be recorded on this PC\" '$T/out'"
 N=$(( $(wc -l < "$FT/calls") + 1 )); RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
-ok "  restore: the missing Tile marker can't skip the Tile; asked again, confirmed, exact, exit 0" "[ $(rc) = 0 ] && sed -n \"$N,\\\$p\" '$FT/calls' | grep -q 'operation remove-tile' && grep -q '^CONFIRMED-SELFTEST' '$RBSB_OUT/private/tile-state' && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
+ok "  restore: the missing Tile marker can't skip the Tile; asked again, confirmed, exact, exit 0 (1.0.7: an unknown history is never a removal)" "[ $(rc) = 0 ] && ! sed -n \"$N,\\\$p\" '$FT/calls' | grep -q 'operation remove-tile' && grep -q '^OWNER-CONFIRMED' '$RBSB_OUT/private/tile-state' && grep -q 'RESTORED EXACTLY (full restoration)' '$T/out'"
 
 # ------------------------------------------------------------------ I3: the Tile's history, positively recorded
 setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"; rm -f "$RBSB_OUT/private/tile-state"
 N=$(( $(wc -l < "$FT/calls") + 1 )); run restore "$RBSB_OUT"
-ok "(I3) a missing Tile history is UNKNOWN, never 'not added': exit 3, restore re-armed, nothing changed" "[ $(rc) = 3 ] && grep -q 'UNKNOWN' '$T/out' && [ -f '$RBSB_OUT/private/tile-added' ] && readonly_calls $N && ! grep -q 'RESTORED EXACTLY' '$T/out'"
+ok "(I3) a missing Tile history is UNKNOWN, never 'not added': exit 3, restore re-armed (1.0.7: tile-owner), nothing changed" "[ $(rc) = 3 ] && grep -q 'UNKNOWN' '$T/out' && [ -f '$RBSB_OUT/private/tile-owner' ] && readonly_calls $N && ! grep -q 'RESTORED EXACTLY' '$T/out'"
 tilepending; rm -f "$RBSB_OUT/private/tile-added" "$RBSB_OUT/private/recovery-pending"
 run restore "$RBSB_OUT"
-ok "(I3) 'add requested' with its marker gone: not confirmed, never counted as done, exit 3" "[ $(rc) = 3 ] && grep -q 'NOT confirmed gone' '$T/out' && [ -f '$RBSB_OUT/private/tile-added' ]"
+ok "(I3) 'add requested' with its marker gone: not confirmed, never counted as done, exit 3 (re-armed with tile-owner)" "[ $(rc) = 3 ] && grep -q 'NOT confirmed gone' '$T/out' && [ -f '$RBSB_OUT/private/tile-owner' ]"
 setup; touch "$FT/dirty-on-stayon" "$FT/tile-add-ok"; RBSB_TILE_CONFIRMED=1 run run "$T/apks"
 ok "(I3) self-test confirmation is labelled as such, never as a person's" "grep -q 'emulator self-test only, not a person' '$T/out' && grep -q '^CONFIRMED-SELFTEST' '$RBSB_OUT/private/tile-state'"
 if command -v script > /dev/null; then
-  tilepending; printf 'y\n' | script -qec "bash '$TT' restore '$RBSB_OUT'" /dev/null > "$T/out" 2>&1; echo $? > "$T/rc"
+  tilepending; legacy restore; printf 'y\n' | script -qec "bash '$TT' restore '$RBSB_OUT'" /dev/null > "$T/out" 2>&1; echo $? > "$T/rc"
   ok "(I3) a person's confirmation (answered y at the terminal) is recorded as theirs: exact, exit 0" "[ $(rc) = 0 ] && grep -q '^CONFIRMED-USER' '$RBSB_OUT/private/tile-state' && grep -q 'you confirmed it gone' '$T/out'"
 else echo "SKIP  a person's Tile confirmation at a terminal (no 'script' command here)"; fi
 setup; touch "$FT/dirty-on-stayon" "$FT/tile-visible"; RBSB_LONG=0 RBSB_SHORT=1 RBSB_TILE_CONFIRMED=1 bgrun run "$T/apks"
@@ -504,6 +515,89 @@ setup; touch "$FT/prod"; echo "dumpsys package io.github.shanebl030glitch.rbsbwe
 ok "(1.0.6) the production app's version unreadable: said so" "[ $(rc) = 0 ] && grep -q 'production app: installed ((version not readable))' '$T/out'"
 setup; echo "if [ -L lib ]; then echo yes; else echo no; fi; echo RBSB_OK" > "$FT/fail-cmd"; run check "$T/apks"
 ok "(1.0.6) the final lib query failing: 'lib: (not readable)', never 'no lib link'" "grep -q '  lib: (not readable)' '$T/out' && ! grep -q 'no lib link' '$T/out'"
+
+# ------------------------------------------------------------------ 1.0.7 Tile: the owner's Tile, never added or removed on a watch
+LEGACY_EMU=0
+emu() { echo sdk_gwear_x86_64 > "$FT/model"; touch "$FT/emulator"; }
+PTY="$HERE/pty-answer.py"
+# prun OUT RULES... : the script on a real terminal (stdin a tty), answered by rules; exit status into $T/rc
+prun() { python3 "$PTY" "$T/out" "$@"; echo $? > "$T/rc"; }
+ownerok() { [ ! -s "$FT/tile-requests" ] && [ "$(head -1 "$RBSB_OUT/private/tile-state" | cut -d' ' -f1)" = "${1:-OWNER-CONFIRMED}" ]; }
+setup; touch "$FT/tile-visible" "$FT/tile-home-hides" "$FT/dirty-on-stayon"
+RBSB_LONG=0 RBSB_SHORT=0 prun --on "ACTION:" "touch+send:$FT/tile-visible:\n" --on "QUESTION:" "send:y\n" -- bash "$TT" run "$T/apks"
+ok "(1.0.7) owner mode: no add-tile or remove-tile request ever; owner confirmed; exit 0" "[ $(rc) = 0 ] && ownerok && same_as_orig && settings_orig && nomarkers && noviolations && grep -q 'your Tile: you confirmed it is still in position 1' '$T/out'"
+ok "(1.0.7) Home hides the Tile: the owner is asked after the backup, not before" "awk '/== Backup/{b=NR} /ACTION:/{a=NR} END{exit !(b && a && a>b)}' '$T/out'"
+setup; touch "$FT/tile-visible" "$FT/tile-home-hides" "$FT/dirty-on-stayon"
+RBSB_LONG=0 RBSB_SHORT=0 prun --on "ACTION:" "send:\n" --on "QUESTION:" "send:y\n" -- bash "$TT" run "$T/apks"
+ok "(1.0.7) Enter pressed without the Tile showing: stops, restored, nothing added, exit 1" "[ $(rc) = 1 ] && grep -q \"Your Tile isn't on screen\" '$T/out' && ownerok && same_as_orig && settings_orig && nomarkers"
+setup; touch "$FT/tile-home-hides" "$FT/dirty-on-stayon"; RBSB_LONG=0 RBSB_SHORT=0 run run "$T/apks"
+ok "(1.0.7) no terminal, no Tile: stops before timing, data and settings restored, owner check pending: exit 3" "[ $(rc) = 3 ] && ownerok OWNER && same_as_orig && settings_orig && [ -f '$RBSB_OUT/private/tile-owner' ] && grep -q 'MANUAL STEP PENDING: check your' '$T/out'"
+prun --on "QUESTION:" "send:y\n" -- bash "$TT" restore "$RBSB_OUT"
+ok "(1.0.7) ... a later restore asks the owner; y completes it: exit 0" "[ $(rc) = 0 ] && ownerok && nomarkers"
+setup; touch "$FT/tile-visible" "$FT/tile-home-hides" "$FT/dirty-on-stayon"
+RBSB_LONG=0 RBSB_SHORT=0 prun --on "ACTION:" "touch+send:$FT/tile-visible:\n" --on "QUESTION:" "send:n\n" -- bash "$TT" run "$T/apks"
+ok "(1.0.7) end check answered n: exit 3, manual step pending, no removal" "[ $(rc) = 3 ] && ownerok OWNER && [ -f '$RBSB_OUT/private/tile-owner' ] && same_as_orig && settings_orig"
+setup; touch "$FT/tile-visible" "$FT/tile-home-hides" "$FT/dirty-on-stayon"
+RBSB_LONG=0 RBSB_SHORT=0 prun --on "ACTION:" "touch+send:$FT/tile-visible:\n" --on "QUESTION:" "send:\x03" --on "QUESTION:" "send:n\n" -- bash "$TT" run "$T/apks"
+ok "(1.0.7) Ctrl+C at the end question doesn't cancel the restoration: data restored, check pending, exit 3" "[ $(rc) = 3 ] && same_as_orig && settings_orig && ownerok OWNER && ! grep -q 'Stopped by you' '$T/out'"
+setup; touch "$FT/tile-visible" "$FT/tile-home-hides" "$FT/dirty-on-stayon"
+RBSB_LONG=0 RBSB_SHORT=0 prun --on "ACTION:" "send:\x03" --on "QUESTION:" "send:y\n" -- bash "$TT" run "$T/apks"
+ok "(1.0.7) Ctrl+C at the first prompt enters the restoration as usual: exit 130, restored, owner confirmed" "[ $(rc) = 130 ] && grep -q 'Stopped by you' '$T/out' && same_as_orig && settings_orig && ownerok && nomarkers"
+setup; touch "$FT/tile-visible" "$FT/dirty-on-stayon"; echo 2 > "$FT/tile-hide-after"; RBSB_LONG=0 RBSB_SHORT=1 run run "$T/apks"
+ok "(1.0.7) the Tile leaves the screen before a repeat, no terminal: timing ends, restored, nothing added, exit 3 (owner check)" "[ $(rc) = 3 ] && grep -q \"timing ended: your Tile isn't on screen\" '$T/out' && ownerok OWNER && same_as_orig && settings_orig"
+setup; RBSB_TILE_MODE=add run run "$T/apks"
+ok "(1.0.7) add mode is refused on an SM-R950 before anything changes" "[ $(rc) = 1 ] && grep -q 'add mode is only for the emulator self-test' '$T/out' && [ ! -e '$RBSB_OUT/private/devapp-backup.tar' ] && [ ! -s '$FT/tile-requests' ]"
+setup; echo "Pixel Watch 3" > "$FT/model"; RBSB_ANY_MODEL=1 RBSB_TILE_MODE=add run run "$T/apks"
+ok "(1.0.7) add mode is refused on a device not positively identified as an emulator" "[ $(rc) = 1 ] && grep -q 'add mode is only for the emulator self-test' '$T/out' && [ ! -s '$FT/tile-requests' ]"
+setup; touch "$FT/dirty-on-stayon"; RBSB_TILE_CONFIRMED=1 RBSB_LONG=0 RBSB_SHORT=0 run run "$T/apks"
+ok "(1.0.7) RBSB_TILE_CONFIRMED is ignored on a watch: the owner check stays pending, exit 3" "[ $(rc) = 3 ] && ownerok OWNER"
+printf 'ADD-REQUESTED 2026-12-18 09:00:00\n' > "$RBSB_OUT/private/tile-state"; printf 'add requested\n' > "$RBSB_OUT/private/tile-added"; run restore "$RBSB_OUT"
+ok "(1.0.7) a legacy ADD-REQUESTED record on a watch: restore never sends remove-tile, never says to remove the Tile, exit 3" "[ $(rc) = 3 ] && [ ! -s '$FT/tile-requests' ] && grep -q 'position 1' '$T/out' && ! grep -qi 'remove it' '$T/out'"
+prun --on "QUESTION:" "send:y\n" -- bash "$TT" restore "$RBSB_OUT"
+ok "(1.0.7) ... the owner's y settles it, still without any removal request: exit 0" "[ $(rc) = 0 ] && ownerok && nomarkers"
+setup; emu; touch "$FT/tile-add-ok" "$FT/dirty-on-stayon"; RBSB_ANY_MODEL=1 RBSB_TILE_MODE=add RBSB_TILE_CONFIRMED=1 RBSB_LONG=0 RBSB_SHORT=0 run run "$T/apks"
+ok "(1.0.7) the emulator self-test path (identified emulator, add mode) keeps the 1.0.6 add and remove (the fake never shows the added Tile: exit 1, restored)" "[ $(rc) = 1 ] && [ \"\$(grep -c add-tile '$FT/tile-requests')\" = 1 ] && [ \"\$(grep -c remove-tile '$FT/tile-requests')\" = 1 ] && same_as_orig && nomarkers"
+
+# ------------------------------------------------------------------ 1.0.7 bounded: checked samples, deadlines, the restoration never timed out
+# On an identified emulator (owner mode, the Tile showing, RBSB_TILE_CONFIRMED for the end check); captures: 1 preflight,
+# 2 the first Tile check, 3 the repeat's Tile check, 4 the warning showing, 5 onwards the timing loop.
+trun() { RBSB_ANY_MODEL=1 RBSB_TILE_CONFIRMED=1 RBSB_LONG=0 timeout 1200 bash "$TT" "$@" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc"; }
+row1() { sed -n 2p "$RBSB_OUT/results/repeats.csv" | cut -d, -f4,5; }
+cols13() { [ "$(sed -n 2p "$RBSB_OUT/results/repeats.csv" | awk -F, '{print NF}')" = 13 ]; }
+emusetup() { setup; emu; touch "$FT/tile-visible" "$FT/dirty-on-stayon"; }
+emusetup; echo 5 > "$FT/screencap-fail-from"; RBSB_SHORT=1 trun run "$T/apks"
+ok "(1.0.7) captures failing mid-repeat: NOT OBSERVED (capture failure), timing stops, restored, exit 0" "[ $(rc) = 0 ] && row1 | grep -qx 'NOT OBSERVED,capture/clock/connection failure ([0-9]*)' && cols13 && grep -q 'timing ended: captures, the watch.s clock or the connection kept failing' '$T/out' && same_as_orig && settings_orig && nomarkers"
+ok "(1.0.7) ... a failed sample is never PASS or FAIL evidence; the summary counts it NOT OBSERVED with its reason" "! row1 | grep -qE '^(PASS|FAIL),' && grep -q 'short: 0 PASS, 0 FAIL, 1 NOT OBSERVED' '$RBSB_OUT/results/summary.txt' && grep -q 'not observed: capture/clock/connection failure' '$RBSB_OUT/results/summary.txt' && grep -q '^Timing ended: captures' '$RBSB_OUT/results/summary.txt'"
+emusetup; echo 5 > "$FT/screencap-corrupt-from"; RBSB_SHORT=1 trun run "$T/apks"
+ok "(1.0.7) corrupt captures (not a PNG) mid-repeat: NOT OBSERVED, never PASS or FAIL, restored" "[ $(rc) = 0 ] && row1 | grep -qx 'NOT OBSERVED,capture/clock/connection failure ([0-9]*)' && cols13 && same_as_orig && nomarkers"
+emusetup; echo 5 > "$FT/screencap-corrupt-from"; echo 4 > "$FT/screencap-fail-from"; RBSB_SHORT=1 trun run "$T/apks"
+ok "(1.0.7) the warning-showing capture failing: NOT OBSERVED before timing, never a stale earlier capture" "row1 | grep -q '^NOT OBSERVED,' && [ ! -e '$RBSB_OUT/results/captures/short-1-0-warning-showing.png' ]"
+jumptest() {  # $1 seconds; the session is ended through the test clock once the first row exists
+  emusetup; echo "6 $1" > "$FT/watch-jump"; echo 0 > "$T/mono"
+  ( RBSB_ANY_MODEL=1 RBSB_TILE_CONFIRMED=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_TEST_MONO_FILE="$T/mono" timeout 1200 bash "$TT" run "$T/apks" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc" ) &
+  local p=$! i; for i in $(seq 1 600); do [ "$(wc -l < "$RBSB_OUT/results/repeats.csv" 2>/dev/null || echo 0)" -ge 2 ] && break; sleep 1; done
+  echo 100000 > "$T/mono"; wait $p
+}
+jumptest 120
+ok "(1.0.7) the watch's clock jumps forward 120 s mid-repeat: NOT OBSERVED (clock jump), never PASS or FAIL" "row1 | grep -q '^NOT OBSERVED,the watch.s clock jumped' && [ $(rc) = 0 ] && same_as_orig && nomarkers"
+jumptest -120
+ok "(1.0.7) the watch's clock steps back 120 s mid-repeat: NOT OBSERVED (clock jump), never PASS or FAIL" "row1 | grep -q '^NOT OBSERVED,the watch.s clock jumped' && [ $(rc) = 0 ] && same_as_orig && nomarkers"
+emusetup; echo 5 > "$FT/disconnect-after-caps"; RBSB_SHORT=1 trun run "$T/apks"
+ok "(1.0.7) the connection lost mid-repeat: timing stops, the restoration can't reach the watch: exit 3, markers kept" "[ $(rc) = 3 ] && grep -q 'timing ended: captures, the watch.s clock or the connection kept failing' '$T/out' && [ -f '$RBSB_OUT/private/data-changed' ] && [ -f '$RBSB_OUT/private/recovery-pending' ]"
+rm -f "$FT/offline" "$FT/disconnect-after-caps"; RBSB_TILE_CONFIRMED=1 run restore "$RBSB_OUT"
+ok "(1.0.7) ... reconnected, restore completes: exit 0" "[ $(rc) = 0 ] && same_as_orig && settings_orig && nomarkers"
+emusetup; echo 0 > "$T/mono"
+( RBSB_ANY_MODEL=1 RBSB_TILE_CONFIRMED=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_MAX_MIN=30 RBSB_TEST_MONO_FILE="$T/mono" timeout 1200 bash "$TT" run "$T/apks" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc" ) & P=$!
+for _i in $(seq 1 600); do [ -f "$RBSB_OUT/results/captures/short-1-0-warning-showing.png" ] && break; sleep 0.5; done; sleep 2; echo 3600 > "$T/mono"; wait $P
+ok "(1.0.7) the session deadline crossed inside an admitted repeat: NOT OBSERVED (session time limit), timing ends, restored, exit 0" "[ $(rc) = 0 ] && row1 | grep -q '^NOT OBSERVED,session time limit reached' && grep -q 'timing ended: the session time limit was reached' '$T/out' && same_as_orig && settings_orig && nomarkers"
+emusetup; RBSB_SHORT=1 RBSB_MAX_MIN=15 trun run "$T/apks"
+ok "(1.0.7) a repeat that can't finish in the time left isn't started: no row, timing ends, restored" "[ $(rc) = 0 ] && [ \"\$(wc -l < '$RBSB_OUT/results/repeats.csv')\" = 1 ] && grep -q 'timing ended: no repeat fits in the time left' '$T/out' && same_as_orig && nomarkers"
+emusetup; touch "$FT/prep-hang"; echo 0 > "$T/mono"
+( RBSB_ANY_MODEL=1 RBSB_TILE_CONFIRMED=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_TEST_MONO_FILE="$T/mono" timeout 1200 bash "$TT" run "$T/apks" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc" ) & P=$!
+for _i in $(seq 1 600); do [ -f "$RBSB_OUT/results/captures/short-1-0-warning-showing.png" ] && break; sleep 0.5; done; sleep 2; echo 100000 > "$T/mono"; wait $P
+ok "(1.0.7) a test runner that never finishes is stopped after its bound; the run ends and restores" "[ $(rc) = 0 ] && grep -q \"the test runner didn't finish in time and was stopped\" '$T/out' && same_as_orig && nomarkers"
+setup; echo 0 > "$T/mono"; RBSB_TEST_MONO_FILE="$T/mono" run run "$T/apks"
+ok "(1.0.7) the test clock is ignored on a watch (not an emulator)" "grep -q 'RBSB_TEST_MONO_FILE ignored: not an emulator' '$T/out'"
 
 echo; echo "TILETEST TESTS: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

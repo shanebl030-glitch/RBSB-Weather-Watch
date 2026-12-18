@@ -938,4 +938,16 @@ He asked for a review (compatibility, what can or can't be verified or backed up
 
 **Claude:** recorded Stage 1 PASS (G2 report §7.3.11, CHANGELOG A61) and wrote the Stage 2 proposal (`docs/STAGE2_PHYSICAL_TEST_PROPOSAL.md`). It is not authorised; waiting for review and Shane's decision.
 
+**Shane (10:39):** "James has replied". James held the physical run (7854020634) for two confirmed defects:
+- with an existing Tile, the 1.0.6 flow presses Home, sends add-tile before asking, and removes the Tile by component at the end, so Shane's own Tile could have been removed;
+- the timing loop used unchecked captures and watch time, and the time limit was checked only before each repeat.
+
+James also noted that Shane had enabled the Superpowers plugin.
+
+**Claude:** confirmed both in the code and wrote the plan with the writing-plans workflow (`01bff22`, 7854136024).
+
+**Shane (10:46):** "James has replied and I have approved the development of v1.0.7". James's plan review (7854198873) added implementation details: separate OWNER and OWNER-CONFIRMED states, the emulator positively identified, no removal on unknown or legacy history, a decoded and plausible sample, monotonic deadlines, and the restoration never timed out.
+
+**Claude:** built 1.0.7 test-first with the executing-plans and test-driven-development workflows, keeping a ledger of rulings. Each test was watched failing, then passing. A comma in a failure reason was found shifting the CSV columns, and fixed before any commit. The full suite, a negative control against 1.0.6 and CI were then run, and the kit and handover v1.45 built. Stopped for James's review.
+
 Created By Shane BlackbuRn

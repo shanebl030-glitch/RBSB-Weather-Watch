@@ -80,17 +80,27 @@
 # Environment (optional):
 #   RBSB_SERIAL                 the watch's adb serial
 #   RBSB_LONG / RBSB_SHORT      valid repeats wanted (3 / 6)
-#   RBSB_MAX_MIN                time limit in minutes (240)
+#   RBSB_MAX_MIN                the timing deadline in minutes (240), on this PC's monotonic clock (1.0.7): no
+#                               repeat starts unless it fits; one crossing it ends there. Timing can overrun it by
+#                               at most one bounded watch command (15 s) and one 4 s wait. Backup and restoration
+#                               time is extra, and the restoration is never cut short
 #   RBSB_ANY_MODEL=1            allow a watch other than SM-R950 (for the emulator self-test)
 #   RBSB_OUT                    the results folder
 #   RBSB_ADB_TIMEOUT            seconds allowed per adb call while backing up or restoring (60)
-#   RBSB_TILE_CONFIRMED=1       the emulator self-test only: confirms the added Tile is gone
+#   RBSB_TILE_MODE=add          the emulator self-test only: the script adds and removes the Tile itself. Refused
+#                               unless the device is positively identified as an emulator (1.0.7). The default,
+#                               "owner", never adds or removes a Tile: the owner shows his own Tile when asked,
+#                               and confirms afterwards that it is still in place
+#   RBSB_TILE_CONFIRMED=1       the emulator self-test only (ignored on anything not identified as an emulator):
+#                               confirms the Tile question without a person
 #   RBSB_RESTORE_CHOICE=r|k     tests only: answers the replace/keep question of a later "restore"
 #   RBSB_TILE_SETTLE            seconds to wait after a Tile removal before stopping the app (10)
 #   RBSB_TEST_FAULT             tests only: makes named record writes fail (it can't make one succeed)
+#   RBSB_TEST_MONO_FILE         tests only, and ignored unless the device is identified as an emulator: a file
+#                               whose number of seconds is added to the timing clock (to cross a deadline on demand)
 # Created By Shane BlackbuRn
 set -u
-VERSION="1.0.6"
+VERSION="1.0.7"
 DEV=io.github.shanebl030glitch.rbsbweather.dev
 PROD=io.github.shanebl030glitch.rbsbweather
 TESTPKG=$DEV.test
@@ -174,7 +184,7 @@ durable_write() { python3 -c "$PYW" write "$1"; }                     # $1 path;
 mark() { printf '%s\n' "${2:-$(date '+%Y-%m-%d %H:%M:%S')}" | durable_write "$PRIV/$1"; }
 unmark() { python3 -c "$PYW" unlink "$PRIV/$1"; }                    # 0 = gone, and that is on disk
 journal() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | python3 -c "$PYW" append "$PRIV/journal.log"; }
-MARKERS="data-changed settings-changed tile-added"
+MARKERS="data-changed settings-changed tile-added tile-owner"
 any_marker() { local m; for m in $MARKERS; do [ -f "$PRIV/$m" ] && return 0; done; return 1; }
 # "recovery-pending" is written before the first change and removed only once everything has been verified and
 # every marker's removal is on disk: missing markers alone never count as success.
@@ -591,6 +601,40 @@ restore_settings() {
   if [ -f "$PRIV/settings-changed" ]; then unmark settings-changed || { STATUS_SET="restored and verified, but its record couldn't be cleared on this PC; run restore again"; return 1; }; fi
   jr "settings: verified"; STATUS_SET="restored and verified (stay awake $STAY, screen timeout $TIMEOUT, font size $FONT)"
 }
+tile_step() {
+  case "$(tile_state)" in
+    ADD-REQUESTED|ADDED)
+      if emu_authorised; then
+        [ -f "$PRIV/tile-added" ] || mark tile-added "Tile history $(tile_state): to be confirmed" || { STATUS_TILE="a record couldn't be written on this PC"; return 1; }
+        restore_tile; return $?
+      fi ;;
+  esac
+  owner_check
+}
+owner_check() {  # the owner confirms his Tile is in place; never a removal request. 0 = confirmed
+  local st; st=$(tile_state)
+  # a swipe can wake the app, so its data are checked again after this question, in the same pass (1.0.7)
+  mark data-changed "owner Tile check: data to be checked again" || { STATUS_TILE="NOT CHECKED: a record couldn't be written on this PC first"; return 1; }
+  [ -f "$PRIV/tile-owner" ] || mark tile-owner "Tile history $st: the owner to confirm" || { STATUS_TILE="NOT CHECKED: a record couldn't be written on this PC first"; return 1; }
+  jr "tile: owner check (history $st)"
+  local q="is your 'RBSB-Weather (dev)' Tile still on the watch, in position 1?"
+  case "$st" in OWNER|OWNER-CONFIRMED) ;; *) q="is the watch's Tile arrangement as it was before the test: your 'RBSB-Weather (dev)' Tile in position 1, and no extra RBSB-Weather Tile? (This script can't tell whether a Tile was added; it never removes one.)" ;; esac
+  local ok=0 how=""
+  if [ "${RBSB_TILE_CONFIRMED:-}" = 1 ] && emu_authorised; then ok=1; how="confirmed by RBSB_TILE_CONFIRMED=1 (the emulator self-test only)"
+  elif [ -t 0 ]; then
+    local a=""; echo "  QUESTION: $q Answer y or n (2 minutes):"
+    read -r -t 120 a || a=""
+    case "$a" in y|Y|yes) ok=1; how="you confirmed it is still in position 1" ;; esac
+  fi
+  if [ "$ok" = 1 ]; then
+    sleep "${RBSB_TILE_SETTLE:-10}"   # anything a swipe woke is stopped before the data check
+    tile_set OWNER-CONFIRMED || { STATUS_TILE="your Tile: $how, but that couldn't be recorded on this PC"; return 1; }
+    { unmark tile-owner && { [ ! -f "$PRIV/tile-added" ] || unmark tile-added; }; } || { STATUS_TILE="your Tile: $how, but its record couldn't be cleared"; return 1; }
+    STATUS_TILE="your Tile: $how"; jr "tile: owner confirmed"; return 0
+  fi
+  STATUS_TILE="MANUAL STEP PENDING: check your 'RBSB-Weather (dev)' Tile is still in position 1 (and that there is no extra RBSB-Weather Tile), then run restore again to confirm"
+  jr "tile: owner check pending"; return 1
+}
 restore_tile() {
   # Removing a Tile can wake the app, so the data marker is set again first: the data are then checked (and
   # restored, or offered for restoring) after the removal, in the same pass.
@@ -603,7 +647,7 @@ restore_tile() {
   sleep "${RBSB_TILE_SETTLE:-10}"   # time for anything the removal wakes to start, so it is stopped before the data check
   # No command is known to report whether a Tile is still in Samsung's carousel, so the script never claims
   # "verified absent": it is user-confirmed, or a manual step stays pending.
-  if [ "${RBSB_TILE_CONFIRMED:-}" = 1 ]; then
+  if [ "${RBSB_TILE_CONFIRMED:-}" = 1 ] && emu_authorised; then
     tile_set CONFIRMED-SELFTEST || { STATUS_TILE="$req; confirmed, but that couldn't be recorded on this PC"; return 1; }
     unmark tile-added || { STATUS_TILE="$req; confirmed, but its record couldn't be cleared"; return 1; }
     STATUS_TILE="$req; absence confirmed by RBSB_TILE_CONFIRMED=1 (the emulator self-test only)"; jr "tile: confirmed by environment"; return 0; fi
@@ -622,12 +666,36 @@ restore_tile() {
 # with the marker before the add; CONFIRMED-USER or CONFIRMED-SELFTEST before the marker is cleared). Missing,
 # unreadable or anything else is UNKNOWN, which never counts as done: restore asks about the Tile again.
 tile_set() { printf '%s %s\n' "$1" "$(date '+%Y-%m-%d %H:%M:%S')" | durable_write "$PRIV/tile-state"; }
-tile_state() { local t; t=$(head -1 "$PRIV/tile-state" 2>/dev/null | cut -d' ' -f1); case "$t" in NOT-ADDED|ADD-REQUESTED|ADDED|CONFIRMED-USER|CONFIRMED-SELFTEST) echo "$t" ;; *) echo UNKNOWN ;; esac; }
-tile_ok() { case "$(tile_state)" in NOT-ADDED|CONFIRMED-USER|CONFIRMED-SELFTEST) return 0 ;; *) return 1 ;; esac; }
+# 1.0.7: OWNER = the owner's own Tile (owner mode; the script never adds or removes it), recorded when the session
+# starts; it never counts as done by itself. OWNER-CONFIRMED = the owner answered that his Tile is still in place.
+tile_state() { local t; t=$(head -1 "$PRIV/tile-state" 2>/dev/null | cut -d' ' -f1); case "$t" in NOT-ADDED|ADD-REQUESTED|ADDED|CONFIRMED-USER|CONFIRMED-SELFTEST|OWNER|OWNER-CONFIRMED) echo "$t" ;; *) echo UNKNOWN ;; esac; }
+tile_ok() { case "$(tile_state)" in NOT-ADDED|CONFIRMED-USER|CONFIRMED-SELFTEST|OWNER-CONFIRMED) return 0 ;; *) return 1 ;; esac; }
+# A positively identified emulator (1.0.7): not an SM-R95x, and qemu reported by the system (ro.kernel.qemu or
+# ro.boot.qemu = 1) or an emulator board (ro.hardware ranchu or goldfish), each from a checked command. Anything
+# unreadable or ambiguous counts as NOT an emulator. Only an emulator may add or remove a Tile, or take
+# RBSB_TILE_CONFIRMED and the test clock.
+detect_emulator() {  # $1 the model; IS_EMU = 1 or 0
+  IS_EMU=0
+  case "$1" in ""|SM-R95*) return 1 ;; esac
+  devsh 'getprop ro.kernel.qemu; getprop ro.boot.qemu; getprop ro.hardware; echo RBSB_OK' || return 1
+  [ "$(printf '%s\n' "$DEVOUT" | tail -1)" = RBSB_OK ] || return 1
+  local q1 q2 hw; q1=$(printf '%s\n' "$DEVOUT" | sed -n 1p); q2=$(printf '%s\n' "$DEVOUT" | sed -n 2p); hw=$(printf '%s\n' "$DEVOUT" | sed -n 3p)
+  if [ "$q1" = 1 ] || [ "$q2" = 1 ] || [ "$hw" = ranchu ] || [ "$hw" = goldfish ]; then IS_EMU=1; return 0; fi
+  return 1
+}
+# both the recorded identity (made when the backup was made) and the watch connected now must be the emulator
+emu_authorised() {
+  local ID_EMU="" ID_MODEL=""
+  # shellcheck disable=SC1091
+  [ -r "$PRIV/identity" ] && . "$PRIV/identity" 2>/dev/null
+  [ "$ID_EMU" = 1 ] && detect_emulator "$ID_MODEL"
+}
 tile_line() {
   local when; when=$(head -1 "$PRIV/tile-state" 2>/dev/null | cut -d' ' -f2-)
   case "$(tile_state)" in
     NOT-ADDED) echo "not added by this script (a Tile you added yourself is left alone)" ;;
+    OWNER) echo "your own Tile, never added or removed by this script; NOT yet confirmed still in place" ;;
+    OWNER-CONFIRMED) echo "your own Tile, never added or removed by this script; you confirmed it is still in position 1 ($when)" ;;
     CONFIRMED-USER) echo "added by this script; you confirmed it gone ($when)" ;;
     CONFIRMED-SELFTEST) echo "added by this script; absence confirmed by RBSB_TILE_CONFIRMED=1 (emulator self-test only, not a person) ($when)" ;;
     ADD-REQUESTED|ADDED) echo "added (or its adding requested) by this script, and NOT confirmed gone" ;;
@@ -656,9 +724,9 @@ restore_all() {
     # the app is stopped. "recovery-pending" alone (markers gone, completion not confirmed) re-verifies all.
     # Completion needs every item to have succeeded in this pass: a marker that is gone proves nothing by itself
     # (its removal may not have reached the disk).
-    # a Tile history that isn't positively "not added" or "confirmed gone" is treated as added: ask again
-    if [ ! -f "$PRIV/tile-added" ] && ! tile_ok; then mark tile-added "Tile history $(tile_state): to be confirmed" || ITEMFAIL=1; fi
-    if [ -f "$PRIV/tile-added" ]; then restore_tile || ITEMFAIL=1; fi
+    # The Tile first (1.0.7): removed only when this script recorded adding it AND both the recorded and the
+    # connected device are an emulator; otherwise the owner is asked, and nothing is ever removed.
+    if [ -f "$PRIV/tile-added" ] || [ -f "$PRIV/tile-owner" ] || ! tile_ok; then tile_step || ITEMFAIL=1; fi
     if [ -f "$PRIV/settings-changed" ] || [ -f "$PRIV/recovery-pending" ]; then restore_settings || ITEMFAIL=1; fi
     if [ -f "$PRIV/data-changed" ] || [ -f "$PRIV/recovery-pending" ]; then restore_data || ITEMFAIL=1; fi
   fi
@@ -754,7 +822,7 @@ verify_readonly() {  # nothing pending: check the watch WITHOUT changing anythin
     local armed=1
     if [ -e "$PRIV/restore-committed" ]; then python3 -c "$PYW" unlink "$PRIV/restore-committed" 2>/dev/null; fi
     mark recovery-pending "read-only check found differences" || armed=0
-    [ "$armed" = 1 ] && ! tile_ok && { mark tile-added "read-only check: Tile $(tile_state)" || armed=0; }
+    [ "$armed" = 1 ] && ! tile_ok && { mark tile-owner "read-only check: Tile $(tile_state)" || armed=0; }
     if [ "$armed" = 1 ]; then
       say "NOT AS BEFORE THE TEST (or the Tile isn't confirmed). Nothing was changed on the watch. Run restore again: it deals with it"
       say "  and asks before replacing anything."
@@ -840,6 +908,14 @@ req "getprop ro.product.model" && MODEL=$RQV && req "getprop ro.build.version.re
 req "getprop ro.serialno" && SERIALNO=$RQV || SERIALNO=""
 say "  watch: $MODEL, Android $REL ($FP)"
 case "$MODEL" in SM-R95*) ;; *) [ "${RBSB_ANY_MODEL:-}" = 1 ] || die "This isn't a Galaxy Watch6 Classic (SM-R95x): $MODEL." ;; esac
+TILE_MODE=${RBSB_TILE_MODE:-owner}
+detect_emulator "$MODEL" || true
+case "$TILE_MODE" in
+  owner) say "  the Tile: owner mode (your own Tile; this script never adds or removes a Tile)" ;;
+  add) [ "$IS_EMU" = 1 ] || die "RBSB_TILE_MODE=add: add mode is only for the emulator self-test, and this device isn't positively identified as an emulator. Nothing was changed."
+       say "  the Tile: add mode (emulator self-test: the script adds and removes the development Tile)" ;;
+  *) die "RBSB_TILE_MODE must be owner or add. Nothing was changed." ;;
+esac
 [ -n "$SERIALNO" ] || die "The watch didn't report its serial number (needed to find it again for a restore)."
 same_as() {  # $1 package, $2 local APK: is the installed APK byte-for-byte this file?
   local p; p=$(sh_ pm path "$1" | sed -n 's/^package://p' | grep base.apk | head -1)
@@ -929,6 +1005,7 @@ trap 'restore_out; echo; say "Stopped by you (or the terminal closed)."; exit 13
 say "== Backup (kept in $PRIV, never in the results ZIP)"
 journal "run: $VERSION started" || die "This PC's results folder can't be written to ($PRIV). Nothing was changed."
 { echo "ID_SERIALNO='${SERIALNO//\'/}'"; echo "ID_MODEL='${MODEL//\'/}'"; echo "ID_FP='${FP//\'/}'"; echo "ID_VERCODE='$VERCODE'"
+  echo "ID_EMU='$IS_EMU'"; echo "ID_TILEMODE='$TILE_MODE'"
   echo "ID_APKSHA='$(sha256sum < "$APP_APK" | cut -d' ' -f1)'"; } | durable_write "$PRIV/identity" || die "The record of the watch couldn't be written on this PC. Nothing was changed."
 # the original settings: each read twice, the command's success checked, and the value plausible
 for KEYDEF in "global stay_on_while_plugged_in STAY" "system screen_off_timeout TIMEOUT" "system font_scale FONT"; do
@@ -971,7 +1048,13 @@ say "  the development app's data: $(grep -c '^f|' "$PRIV/backup.listing") files
 # ---------------------------------------------------------------- changes, each marked on disk first
 # The data marker is set before the session: the app itself writes files during it (a Tile request, for
 # example), and the watch should end exactly as it began.
-tile_set NOT-ADDED || die "The Tile record couldn't be written on this PC. Nothing was changed on the watch."
+if [ "$TILE_MODE" = owner ]; then
+  # the owner's Tile: provenance first, and the owner's confirmation outstanding until he gives it (1.0.7)
+  tile_set OWNER || die "The Tile record couldn't be written on this PC. Nothing was changed on the watch."
+  mark tile-owner "owner's Tile: the owner to confirm it is still in place" || die "The Tile record couldn't be written on this PC. Nothing was changed on the watch."
+else
+  tile_set NOT-ADDED || die "The Tile record couldn't be written on this PC. Nothing was changed on the watch."
+fi
 mark recovery-pending "test started" || die "The recovery record couldn't be written on this PC. Nothing was changed on the watch."
 mark data-changed || die "The data record couldn't be written on this PC."
 mark settings-changed || die "The settings record couldn't be written on this PC."
@@ -987,10 +1070,36 @@ A logcat -T 1 -v epoch -s RBSBTile:I RBSBTileSync:I > "$PRIV/tile-stream.log" 2>
 STREAM_PID=$!
 
 # ---------------------------------------------------------------- helpers
-wake() { A shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1; }
+# 1.0.7: everything on the timing path is bounded (TT_TMO seconds per watch command) and checked.
+TT_TMO=15; MONO_OFF_FILE=""
+mono() {  # whole seconds on this PC's monotonic clock (plus the emulator-only test offset)
+  local u o=0; read -r u _ < /proc/uptime; u=${u%.*}
+  if [ -n "$MONO_OFF_FILE" ]; then o=$(cat "$MONO_OFF_FILE" 2>/dev/null); [[ "$o" =~ ^-?[0-9]+$ ]] || o=0; fi
+  echo $(( u + o ))
+}
+capture() {  # $1 file. 0 only for a capture whose command succeeded, that is a PNG and that measures; sets O M V
+  O=""; M=""; V=""; rm -f "$1"
+  timeout "$TT_TMO" "$ADB" -s "$W" exec-out screencap -p > "$1" 2>/dev/null || { rm -f "$1"; return 1; }
+  [ "$(head -c 8 "$1" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || { rm -f "$1"; return 1; }
+  read -r O M V < <(measure "$1" 2>/dev/null)
+  [[ "$O" =~ ^[0-9]+$ && "$M" =~ ^[0-9]+$ && "$V" =~ ^[01]$ ]] || { rm -f "$1"; O=""; M=""; V=""; return 1; }
+}
+wnow() {  # the watch's epoch, from a command whose status (shell protocol v2) was checked
+  local o; o=$(timeout "$TT_TMO" "$ADB" -s "$W" shell date +%s 2>/dev/null) || return 1
+  o=${o//$'\r'/}; [[ "$o" =~ ^[0-9]{9,11}$ ]] || return 1
+  echo "$o"
+}
+wait_prep() {  # $1 seconds: waits for the test runner, then stops only that local adb client. 1 = it was stopped
+  [ -n "${PREP_PID:-}" ] || return 0
+  local i; for ((i = 0; i < $1; i++)); do
+    kill -0 "$PREP_PID" 2>/dev/null || { wait "$PREP_PID" 2>/dev/null; PREP_PID=""; return 0; }; sleep 1
+  done
+  pkill -P "$PREP_PID" 2>/dev/null; kill "$PREP_PID" 2>/dev/null; wait "$PREP_PID" 2>/dev/null; PREP_PID=""
+  say "  (the test runner didn't finish in time and was stopped)"; return 1
+}
+wake() { timeout "$TT_TMO" "$ADB" -s "$W" shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1; }
 requests() { tr -d '\r' < "$PRIV/tile-stream.log" | grep -c "TILE request"; }
 synclines() { tr -d '\r' < "$PRIV/tile-stream.log" | grep "PREPARED linger \|WINDOW NOT CLEAR"; }
-dnow() { sh_ date +%s; }
 measure() {  # "orange amber visible" for one capture
   python3 - "$1" <<'PY'
 import sys
@@ -1008,10 +1117,18 @@ print(o, m, 1 if (o >= 20 or c >= 200) else 0)
 PY
 }
 IDX=""
-show() { wake; [ -n "$IDX" ] && A shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "$IDX" > /dev/null 2>&1; }
-tile_on_screen() { show; sleep 3; A exec-out screencap -p > "$PRIV/.check.png"; read -r _ _ V < <(measure "$PRIV/.check.png"); rm -f "$PRIV/.check.png"; [ "$V" = 1 ]; }
+show() { wake; [ -n "$IDX" ] && timeout "$TT_TMO" "$ADB" -s "$W" shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index "$IDX" > /dev/null 2>&1; }
+tile_on_screen() { show; sleep 3; capture "$PRIV/.check.png" || return 1; rm -f "$PRIV/.check.png"; [ "$V" = 1 ]; }
 ensure_tile() {
   tile_on_screen && return 0
+  if [ "$TILE_MODE" = owner ]; then  # 1.0.7: never an add request; the owner shows his Tile, or the session ends
+    if [ -t 0 ]; then
+      say "  ACTION: on the watch, swipe to your 'RBSB-Weather (dev)' Tile (position 1) and leave it showing. Then press Enter here (10 minutes)."
+      read -r -t 600 _ || true
+      tile_on_screen && return 0
+    fi
+    return 1
+  fi
   if [ -z "$IDX" ]; then
     # marked first: if the answer is lost, the Tile may still have been added
     mark tile-added "add requested" && tile_set ADD-REQUESTED || die "The Tile record couldn't be written on this PC, so the Tile wasn't added."
@@ -1041,7 +1158,7 @@ prepare() {  # stores the TEST scenario; the app stays alive 45 s afterwards, as
   local _i last; for _i in $(seq 1 60); do
     if [ "$(synclines | wc -l)" -gt "$before" ]; then
       last=$(synclines | tail -1)
-      case "$last" in *"WINDOW NOT CLEAR"*) wait "$PREP_PID" 2>/dev/null; AT=notclear; return;; esac
+      case "$last" in *"WINDOW NOT CLEAR"*) wait_prep 120; AT=notclear; return;; esac
       AT=$(echo "$last" | grep -oE "at=[0-9]+" | cut -d= -f2); return
     fi
     sleep 1
@@ -1056,7 +1173,10 @@ row() { echo "$*" >> "$RES/repeats.csv"; }
 one_rep() {  # $1 kind, $2 gap, $3 number
   local kind=$1 gap=$2 k=$3 after=$SHORT_AFTER; [ "$kind" = long ] && after=$LONG_AFTER
   local start; start=$(sh_ date '+%Y-%m-%dT%H:%M:%S')
-  if ! ensure_tile; then row "$kind,$k,$gap,NOT OBSERVED,the Tile could not be put on screen,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (the Tile could not be put on screen)"; return 1; fi
+  if ! ensure_tile; then
+    if [ "$TILE_MODE" = owner ]; then TIMING_END_WHY="your Tile isn't on screen"; return 3; fi
+    row "$kind,$k,$gap,NOT OBSERVED,the Tile could not be put on screen,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (the Tile could not be put on screen)"; return 1; fi
+  local REP_DEADLINE=$(( $(mono) + WARN_END + gap + after + 300 )) PREPFAIL=0
   local N; N=$(requests)
   AT=""; PREP_PID=""; prepare "$gap"
   case "$AT" in
@@ -1064,40 +1184,68 @@ one_rep() {  # $1 kind, $2 gap, $3 number
     failed|"") row "$kind,$k,$gap,NOT OBSERVED,storing the test weather failed,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (storing the test weather failed)"; return 1;;
   esac
   show
-  local _i; for _i in $(seq 1 120); do [ "$(requests)" -gt "$N" ] && break; sleep 1; done
-  if [ "$(requests)" -le "$N" ]; then wait "$PREP_PID" 2>/dev/null; row "$kind,$k,$gap,NOT OBSERVED,the Tile did not take the test weather,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (the Tile did not take the test weather)"; return 1; fi
-  sleep 3; A exec-out screencap -p > "$PRIV/.c0.png"
-  read -r O M V < <(measure "$PRIV/.c0.png")
+  local _i; for _i in $(seq 1 120); do [ "$(requests)" -gt "$N" ] && break; [ "$(mono)" -ge "$SESSION_DEADLINE" ] && break; sleep 1; done
+  if [ "$(requests)" -le "$N" ] && [ "$(mono)" -ge "$SESSION_DEADLINE" ]; then
+    wait_prep 120; row "$kind,$k,$gap,NOT OBSERVED,session time limit reached,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (session time limit reached)"
+    TIMING_END_WHY="the session time limit was reached"; return 3
+  fi
+  if [ "$(requests)" -le "$N" ]; then wait_prep 120; row "$kind,$k,$gap,NOT OBSERVED,the Tile did not take the test weather,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (the Tile did not take the test weather)"; return 1; fi
+  sleep 3
+  # the baseline: a checked capture showing the warning, and the watch's clock against this PC's monotonic clock
+  local W0 M0
+  if ! capture "$PRIV/.c0.png" || ! W0=$(wnow); then
+    rm -f "$PRIV/.c0.png"; wait_prep 120
+    row "$kind,$k,$gap,NOT OBSERVED,capture or clock failure before timing,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (a capture or the watch's clock failed before timing began)"; return 1
+  fi
+  M0=$(mono)
   if [ "$V" != 1 ] || [ "$O" -lt 20 ]; then
-    rm -f "$PRIV/.c0.png"; wait "$PREP_PID" 2>/dev/null
+    rm -f "$PRIV/.c0.png"; wait_prep 120
     row "$kind,$k,$gap,NOT OBSERVED,the test warning was not visible before timing,,,,,,,,$start"; say "  $kind $k: NOT OBSERVED (the test warning was not visible before timing began)"; return 1
   fi
   mv "$PRIV/.c0.png" "$RES/captures/$kind-$k-0-warning-showing.png"
   local R0; R0=$(requests)
   local W_END=$(( AT / 1000 + WARN_END )) OLD_AT=$(( AT / 1000 + WARN_END + gap ))
-  local GONE="" OLD="" HID=0 CAPS=0 T PREV="" GAPS=""
+  local GONE="" OLD="" HID=0 CAPS=0 T PREV="" GAPS="" BAD="" CFAIL=0 CRUN=0 NOW EXP
   while :; do
-    A exec-out screencap -p > "$PRIV/.poll.png"; T=$(dnow); CAPS=$((CAPS + 1))
+    NOW=$(mono)
+    if [ "$NOW" -ge "$SESSION_DEADLINE" ]; then BAD="session time limit reached"; break; fi
+    if [ "$NOW" -ge "$REP_DEADLINE" ]; then BAD="repeat time limit reached"; break; fi
+    # a sample counts only if the capture and the watch's clock both succeeded; a failed one is never evidence
+    if ! capture "$PRIV/.poll.png" || ! T=$(wnow); then
+      CFAIL=$((CFAIL + 1)); CRUN=$((CRUN + 1))
+      if [ "$CRUN" -ge 3 ] || [ "$CFAIL" -ge 6 ]; then BAD="capture/clock/connection failure ($CFAIL)"; break; fi   # no commas: it goes into repeats.csv
+      sleep 4; continue
+    fi
+    CRUN=0; NOW=$(mono)
+    if [ "$NOW" -ge "$SESSION_DEADLINE" ]; then BAD="session time limit reached"; break; fi
+    EXP=$(( W0 + NOW - M0 ))
+    if [ $(( T - EXP )) -gt 5 ] || [ $(( EXP - T )) -gt 5 ]; then BAD="the watch's clock jumped ($(( T - EXP )) s against this PC's clock)"; break; fi
+    CAPS=$((CAPS + 1))
     [ -n "$PREV" ] && GAPS="$GAPS $((T - PREV))"; PREV=$T
-    read -r O M V < <(measure "$PRIV/.poll.png")
     [ "$V" = 1 ] || HID=$((HID + 1))
     if [ -z "$GONE" ] && [ "$V" = 1 ] && [ "$O" -lt 20 ]; then GONE=$T; cp "$PRIV/.poll.png" "$RES/captures/$kind-$k-1-warning-gone.png"; fi
     if [ -n "$GONE" ] && [ -z "$OLD" ] && [ "$V" = 1 ] && [ "$M" -gt 15 ]; then OLD=$T; cp "$PRIV/.poll.png" "$RES/captures/$kind-$k-2-stale.png"; break; fi
     [ "$T" -gt $(( OLD_AT + after )) ] && break
     wake; sleep 4
   done
-  rm -f "$PRIV/.poll.png"; wait "$PREP_PID" 2>/dev/null
+  rm -f "$PRIV/.poll.png"; wait_prep 120 || PREPFAIL=1
   local REQ=$(( $(requests) - R0 ))
   local WD=${GONE:+$(( GONE - W_END ))} OD=${OLD:+$(( OLD - OLD_AT ))}
   local CAD; CAD=$(python3 -c "import sys,statistics; g=[int(x) for x in sys.argv[1:]] or [0]; print(f'{statistics.median(g):.0f},{max(g)}')" $GAPS)
   local OUTC REASON
-  if [ "$HID" -gt 0 ]; then OUTC="NOT OBSERVED"; REASON="the Tile left the screen in $HID of $CAPS captures"
+  if [ -n "$BAD" ]; then OUTC="NOT OBSERVED"; REASON=$BAD
+  elif [ "$PREPFAIL" = 1 ]; then OUTC="NOT OBSERVED"; REASON="the test runner didn't finish in time"
+  elif [ "$HID" -gt 0 ]; then OUTC="NOT OBSERVED"; REASON="the Tile left the screen in $HID of $CAPS captures"
   elif [ "$REQ" -gt 0 ]; then OUTC="NOT OBSERVED"; REASON="the app answered $REQ Tile request(s) meanwhile"
   elif [ -z "$WD" ]; then OUTC=FAIL; REASON="the warning never disappeared"
   elif [ "$WD" -gt 90 ]; then OUTC=FAIL; REASON="the warning disappeared after more than 90 s"
   else OUTC=PASS; REASON=""; fi
   row "$kind,$k,$gap,$OUTC,$REASON,${WD:-never},${OD:-not seen within ${after} s},$REQ,$HID,$CAPS,$CAD,$start"
   say "  $kind $k: $OUTC${REASON:+ ($REASON)}; warning gone ${WD:-never} s after its end; stale indicator $( [ -n "$OD" ] && echo "after $OD s" || echo "not seen within $after s"); captures every ${CAD%%,*} s"
+  case "$BAD" in
+    "session time limit reached") TIMING_END_WHY="the session time limit was reached"; return 3 ;;
+    "capture/clock/connection failure"*) TIMING_END_WHY="captures, the watch's clock or the connection kept failing"; return 3 ;;
+  esac
   [ "$OUTC" = PASS ] || [ "$OUTC" = FAIL ] && return 0 || return 1
 }
 
@@ -1105,20 +1253,40 @@ one_rep() {  # $1 kind, $2 gap, $3 number
 mkdir -p "$RES/captures"
 say "== The test: $LONG_WANT valid long and $SHORT_WANT valid short repeats wanted, at most $MAX_MIN minutes"
 say "   Long repeats start just after an hour begins (forecast-hour changes must stay out of their window)."
-ensure_tile || die "The Tile could not be put on screen."
-T_START=$(date +%s); LV=0; SV=0; LN=0; SN=0
+if [ -n "${RBSB_TEST_MONO_FILE:-}" ]; then
+  if [ "$IS_EMU" = 1 ]; then MONO_OFF_FILE=$RBSB_TEST_MONO_FILE; say "  (test clock offset from $MONO_OFF_FILE: emulator self-test only)"
+  else say "  RBSB_TEST_MONO_FILE ignored: not an emulator"; fi
+fi
+if [ "$TILE_MODE" = owner ]; then ensure_tile || die "Your Tile isn't on screen. Nothing was added or removed."
+else ensure_tile || die "The Tile could not be put on screen."; fi
+TIMING_END_WHY=""
+LV=0; SV=0; LN=0; SN=0; WFAIL=0
+M_START=$(mono); SESSION_DEADLINE=$(( M_START + MAX_MIN * 60 ))
 LONG_NEED=$(( WARN_END + LONG_GAP + LONG_AFTER + 150 )); SHORT_NEED=$(( WARN_END + SHORT_GAP + SHORT_AFTER + 150 ))
-while [ $(( ($(date +%s) - T_START) / 60 )) -lt "$MAX_MIN" ]; do
+while :; do
+  NOW=$(mono)
+  [ "$NOW" -ge "$SESSION_DEADLINE" ] && { TIMING_END_WHY="the session time limit was reached"; break; }
   [ "$LV" -ge "$LONG_WANT" ] && [ "$SV" -ge "$SHORT_WANT" ] && break
-  INHOUR=$(( $(dnow) % 3600 ))
-  if [ "$LV" -lt "$LONG_WANT" ] && [ $(( INHOUR + LONG_NEED )) -lt 3540 ] && [ "$INHOUR" -ge 30 ]; then
-    LN=$((LN + 1)); one_rep long $LONG_GAP $LN; rc=$?; [ $rc = 0 ] && LV=$((LV + 1)); [ $rc = 2 ] && sleep 60
-  elif [ "$SV" -lt "$SHORT_WANT" ] && [ $(( INHOUR + SHORT_NEED )) -lt 3540 ] && [ "$INHOUR" -ge 30 ]; then
-    SN=$((SN + 1)); one_rep short $SHORT_GAP $SN; rc=$?; [ $rc = 0 ] && SV=$((SV + 1)); [ $rc = 2 ] && sleep 30
+  # a repeat is only started if it can finish (with 300 s to spare) before the deadline
+  WANT_L=0; WANT_S=0
+  [ "$LV" -lt "$LONG_WANT" ] && [ $(( NOW + LONG_NEED + 300 )) -le "$SESSION_DEADLINE" ] && WANT_L=1
+  [ "$SV" -lt "$SHORT_WANT" ] && [ $(( NOW + SHORT_NEED + 300 )) -le "$SESSION_DEADLINE" ] && WANT_S=1
+  [ "$WANT_L" = 0 ] && [ "$WANT_S" = 0 ] && { TIMING_END_WHY="no repeat fits in the time left"; break; }
+  if ! WN=$(wnow); then
+    WFAIL=$((WFAIL + 1)); [ "$WFAIL" -ge 3 ] && { TIMING_END_WHY="the watch's clock or the connection failed"; break; }
+    sleep 5; continue
+  fi
+  WFAIL=0; INHOUR=$(( WN % 3600 ))
+  if [ "$WANT_L" = 1 ] && [ $(( INHOUR + LONG_NEED )) -lt 3540 ] && [ "$INHOUR" -ge 30 ]; then
+    LN=$((LN + 1)); one_rep long $LONG_GAP $LN; rc=$?; [ $rc = 3 ] && break; [ $rc = 0 ] && LV=$((LV + 1)); [ $rc = 2 ] && sleep 60
+  elif [ "$WANT_S" = 1 ] && [ $(( INHOUR + SHORT_NEED )) -lt 3540 ] && [ "$INHOUR" -ge 30 ]; then
+    SN=$((SN + 1)); one_rep short $SHORT_GAP $SN; rc=$?; [ $rc = 3 ] && break; [ $rc = 0 ] && SV=$((SV + 1)); [ $rc = 2 ] && sleep 30
   else sleep 20; fi
 done
 
 # ---------------------------------------------------------------- results
+TIMING_LINE="${TIMING_END_WHY:-all repeat targets reached}, after $(( ($(mono) - M_START) / 60 )) min"
+say "  timing ended: $TIMING_LINE"
 tr -d '\r' < "$PRIV/tile-stream.log" | grep -E "RBSBTile|RBSBTileSync" > "$RES/app-tile-log.txt"
 { echo "watch: $MODEL, Android $REL"; echo "fingerprint: $FP"; echo "development app: $(sh_ dumpsys package "$DEV" | grep -m1 versionName | sed 's/^ *//')";
   ENDW=$(sh_ "date '+%Y-%m-%d %H:%M:%S %Z'")  # quoted for the watch's shell: adb joins the words (J2)
@@ -1146,6 +1314,7 @@ print(f"MINIMUM ACCEPTANCE SAMPLE: {'MET' if met else 'NOT MET'} ({valid_long} v
 print("This is a minimum sample, not a reliability guarantee. Any FAIL, long or short, must be investigated before release.")
 print("NOT OBSERVED is never a pass. This tests the development build; the signed production APK still needs G7/G10b validation.")
 PY
+echo "Timing ended: $TIMING_LINE" >> "$RES/summary.txt"
 cat "$RES/summary.txt" | tee -a "$RES/log.txt"
 python3 - "$RES" <<'PY'
 import hashlib, os, re, sys, zipfile

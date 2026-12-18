@@ -1,6 +1,6 @@
 # Physical Tile warning-expiry test: guide
 
-Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994); 1.0.4 never relies on a saved outcome (a later `restore` always checks the watch again), keeps a positive record of the Tile, and binds every manual command to the verified watch (A56, comment 7760476137); 1.0.5 accepts the system's `lib` link on Samsung watches only when proven, and records the watch's clock properly (A59, comment 7819910218); 1.0.6 always shows what happened after Ctrl+C, and says "(not readable)" rather than guessing (A60, comment 7850693139).
+Created By Shane BlackbuRn · 14 Dec 2026, revised for script 1.0.1 (A52) · kit for the test in the G2 report §7.3, prepared under A51 (preparation only: Shane's approval relayed in issue #5, comment 7678212757). Script 1.0.1 makes backup and restoration fail-closed (A52, comment 7687680197); 1.0.2 checks every record and command it relies on (A53, comment 7690409642), and backs up a fifth folder that the test itself creates (A54, comment 7723371952); 1.0.3 commits each restoration's outcome in two steps, reports a kept choice as not exact, checks the test settings before timing, and gets the watch's own status for every copy (A55, comment 7725110994); 1.0.4 never relies on a saved outcome (a later `restore` always checks the watch again), keeps a positive record of the Tile, and binds every manual command to the verified watch (A56, comment 7760476137); 1.0.5 accepts the system's `lib` link on Samsung watches only when proven, and records the watch's clock properly (A59, comment 7819910218); 1.0.6 always shows what happened after Ctrl+C, and says "(not readable)" rather than guessing (A60, comment 7850693139); 1.0.7 never adds or removes a Tile on your watch, and bounds and checks every step of the timing (A62, approved by Shane on 19 Dec after James's review 7854198873).
 
 **Nothing in this kit has been installed or run on your watch.** Installing and running it each need your go-ahead.
 
@@ -44,18 +44,19 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
   The restore only ever acts on the same watch, system build and development app the backup came from, and it checks the backup again before doing anything on the watch.
 - **A later `restore` always checks the watch again.** With nothing pending, it doesn't rely on what was saved last time (a saved record can't prove it reached the disk). It checks the app's five folders and the three screen settings again, read-only (nothing on the watch is stopped, written or removed), and reports what it finds. The last saved outcome is shown as information only.
 - **What "restored exactly" covers:** the development app's data in the five folders, and the three screen settings. The Tile can't be checked by any command, so it gets its own line:
+  - on your watch (1.0.7): "your own Tile … you confirmed it is still in position 1 (date)", or "NOT yet confirmed still in place", which never counts as done;
   - "not added by this script";
-  - "you confirmed it gone (date)";
+  - "you confirmed it gone (date)" (only where the script added it: the emulator self-test, or a 1.0.6 record);
   - "confirmed by the emulator self-test" (never shown as a person's confirmation);
   - "not confirmed", or "unknown" if its record can't be read. These two never count as done, and `restore` asks again.
 - **A later `restore` asks before replacing anything.** In a later session, if the app's data or your screen settings differ from the backup, it lists what differs and asks whether to **replace** them with the backup (`r`) or **keep** them (`k`). The difference may be the test's data, or ordinary use since then (a phone sync, say). Without an answer, nothing is replaced.
-- **The development Tile:**
-  - if the script adds it, it asks the watch to remove it at the end, then asks you to confirm it is gone;
-  - removing a Tile can wake the app, so the app's data are always checked again after a removal, also in a later `restore`;
-  - no command can check this, so the script never claims it has;
-  - if you don't confirm, it stays a pending manual step.
-  
-  If you add the Tile by hand, remove it by hand afterwards if you wish. The script doesn't touch your other Tiles.
+- **The development Tile (1.0.7): on your watch the script never adds or removes a Tile.** It uses your own RBSB-Weather (dev) Tile, where it already is (position 1):
+  - before the backup the script presses Home, so after the backup it asks you to swipe to your Tile and press Enter (it waits up to 10 minutes);
+  - if your Tile still isn't on screen, it stops and restores everything; it never adds one;
+  - at the end it asks whether your Tile is still in position 1. Answering `y` completes it. `n`, no answer or no terminal leaves a pending manual step (exit 3), and `restore` asks again later;
+  - that question comes before the final check of the app's data, because a swipe can wake the app.
+
+  No command can check the Tiles carousel, so your answer is the record. Adding and removing a Tile is left to the emulator self-test (`RBSB_TILE_MODE=add`), which the script refuses on anything not identified as an emulator. An older (1.0.6) record that says a Tile was added never leads to a removal on your watch: the script asks you to check that the arrangement is as it was.
 - **The results ZIP holds only:**
   - the results and log;
   - the Tile captures (test data);
@@ -68,7 +69,8 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
 - Your Linux PC with the RBSB-Weather Watch Installer (it provides adb).
 - `python3-pil`: `sudo apt install python3-pil`.
 - The watch on its charger, with wireless debugging connected, as for `rbsb-watch-perf`.
-- About **3½–4 hours**. Long repeats can only start just after an hour begins, because forecast-hour changes must stay out of their 25-minute window.
+- About **3½–4 hours of timing, plus the backup and the restoration** (not a hard total). The timing deadline is 240 minutes on your PC's own clock: no repeat starts unless it can finish in time, and a repeat that meets the deadline ends there. Long repeats can only start just after an hour begins, because forecast-hour changes must stay out of their 25-minute window.
+- **Stay within reach.** The script asks you two things (to show your Tile, and afterwards whether it is still in position 1), and you may need to stop it (see Step 3). It is not a leave-unattended test.
 
 ## The files
 
@@ -76,7 +78,7 @@ Whether an expired weather warning leaves the Weather Tile within 90 seconds on 
 |---|---|
 | `rbsb-weather-watch_1.0.0-rc1_debug.apk` | The rc1 development app (`.dev`, test key, debug) |
 | `rbsb-weather-watch_1.0.0-rc1_tiletest.apk` | Its on-device test package (`.dev.test`) |
-| `rbsb-watch-tiletest` | The PC script, 1.0.6 |
+| `rbsb-watch-tiletest` | The PC script, 1.0.7 |
 | `PHYSICAL_TILE_TEST_GUIDE.md` | This guide |
 | `SHA256SUMS` | Checksums of all of the above |
 
@@ -116,9 +118,16 @@ It must end with `PREFLIGHT OK`. It refuses, with the reason, if:
 bash rbsb-watch-tiletest run .
 ```
 
-- If it asks, swipe to the **RBSB-Weather (dev)** Tile and press Enter. Add the Tile from the watch's Tiles editor first if it isn't there.
-- Leave the watch on the charger, showing the Tile. Don't touch it until the script says Done.
-- **You can stop it at any time with Ctrl+C;** it restores everything first. If it asks whether the Tile is gone, look at the watch and answer `y` or `n`.
+- After the backup it asks you to swipe to your **RBSB-Weather (dev)** Tile (position 1) and press Enter.
+- Leave the watch on the charger, showing the Tile. Don't touch it until the script asks or says Done.
+- **If a capture, the watch's clock or the connection keeps failing,** the script stops timing by itself, says why, and restores. Every repeat it couldn't watch properly is NOT OBSERVED, never a pass or a fail.
+- **You can stop it at any time with Ctrl+C.** The restoration is then attempted automatically; it isn't guaranteed (the watch may be disconnected, for example). At the end it asks whether your Tile is still in position 1: look at the watch and answer `y` or `n`.
+- **The exit status:**
+  - 0: the scoped restoration is exact. That isn't a test pass; the result is in `summary.txt`.
+  - 4: complete, but something was kept by your choice (not exact).
+  - 1: stopped by an error, and restored.
+  - 130: stopped with Ctrl+C, and restored.
+  - 3: incomplete. Recovery is needed before any retry: run `restore`, or see "Manual recovery".
 
 **4. Afterwards:** send `rbsb-tiletest-results.zip` and `rbsb-tiletest-results.zip.sha256` from the results folder (`~/rbsb-tiletest-<date>`). **The `private` folder stays on your PC;** you can delete it once you're happy.
 

@@ -16,6 +16,15 @@
 #   space-kb (N)                 the free space "df" reports
 #   app-keeps-running            the development app's process never stops
 #   tile-add-ok                  add-tile answers with an index (else result=0, no index)
+#   (1.0.7) every add-tile and remove-tile request is appended to tile-requests (so a test can prove none was sent);
+#   tile-home-hides: KEYCODE_HOME removes tile-visible (as on a watch: Home leaves the Tile);
+#   emulator: the watch identifies as an emulator (ro.kernel.qemu=1, ro.boot.qemu=1, ro.hardware=ranchu);
+#   otherwise it reports a Samsung watch (no qemu properties, ro.hardware=s5e5515);
+#   tile-hide-after K: after K screen captures the Tile is no longer on screen. Every capture is counted in caps;
+#   screencap-fail-from N / screencap-corrupt-from N: from the Nth capture, it fails / returns bytes that aren't a
+#   PNG; disconnect-after-caps K: after K captures the watch goes offline (see offline);
+#   watch-jump "K S": from the Kth capture on, the watch's epoch is S seconds off (forward or back);
+#   prep-hang: the test runner (am instrument) never finishes
 #   tile-remove-fails            remove-tile answers result=0
 #   dirty-on-stayon              the "app" writes a file when the session starts (test data to restore)
 #   tile-visible                 captures show the Tile with the amber test warning, the test weather is
@@ -80,7 +89,8 @@ fakenow() {  # with tile-visible: the real clock shifted to 5 minutes past an ho
   local t; t=$(date +%s)
   [ -f "$FT/tile-visible" ] || { echo "$t"; return; }
   [ -f "$FT/clock-offset" ] || echo $(( t - t % 3600 + 300 - t )) > "$FT/clock-offset"
-  echo $(( t + $(cat "$FT/clock-offset") ))
+  local j=0; if [ -f "$FT/watch-jump" ]; then read -r jk js < "$FT/watch-jump"; [ "$(cat "$FT/caps" 2>/dev/null || echo 0)" -ge "$jk" ] && j=$js; fi
+  echo $(( t + $(cat "$FT/clock-offset") + j ))
 }
 asapp() {  # $1 the command, run in the app's data folder
   local c="$1"; c=${c#\'}; c=${c%\'}; c=${c//%C/$CTX}
@@ -155,6 +165,11 @@ case "$1" in
     statushooks "exec-out $*"
     case "$*" in
       "screencap -p")
+        n=$(( $(cat "$FT/caps" 2>/dev/null || echo 0) + 1 )); echo $n > "$FT/caps"
+        [ -f "$FT/tile-hide-after" ] && [ "$n" -gt "$(cat "$FT/tile-hide-after")" ] && rm -f "$FT/tile-visible"
+        [ -f "$FT/disconnect-after-caps" ] && [ "$n" -gt "$(cat "$FT/disconnect-after-caps")" ] && { touch "$FT/offline"; echo "error: closed" >&2; exit 1; }
+        [ -f "$FT/screencap-fail-from" ] && [ "$n" -ge "$(cat "$FT/screencap-fail-from")" ] && { echo "error: screencap failed" >&2; exit 1; }
+        [ -f "$FT/screencap-corrupt-from" ] && [ "$n" -ge "$(cat "$FT/screencap-corrupt-from")" ] && { printf 'not a png at all'; exit 0; }
         if [ -f "$FT/tile-visible" ]; then
           python3 -c "from PIL import Image, ImageDraw; import sys; im=Image.new('RGB',(432,432),(0x1B,0x1F,0x27)); ImageDraw.Draw(im).rectangle([120,280,310,330], fill=(0xF3,0x9A,0x2B)); im.save(sys.stdout.buffer,'PNG')"
         else python3 -c "from PIL import Image; import sys; Image.new('RGB',(432,432),(0,0,0)).save(sys.stdout.buffer,'PNG')"; fi ;;
@@ -193,6 +208,9 @@ c="$*"
 statushooks "$c"
 case "$c" in
   "pm list packages io.github.shanebl030glitch.rbsbweather") echo "package:$DEV"; echo "package:$DEV.test"; [ -f "$FT/prod" ] && echo "package:io.github.shanebl030glitch.rbsbweather"; true ;;
+  "getprop ro.kernel.qemu"|"getprop ro.boot.qemu") [ -f "$FT/emulator" ] && echo 1; true ;;
+  "getprop ro.hardware") if [ -f "$FT/emulator" ]; then echo ranchu; else echo s5e5515; fi ;;
+  "input keyevent KEYCODE_HOME") [ -f "$FT/tile-home-hides" ] && rm -f "$FT/tile-visible"; true ;;
   "getprop ro.build.characteristics") echo "nosdcard,watch" ;;
   "getprop ro.product.model") cat "$FT/model" ;;
   "getprop ro.serialno") cat "$FT/serialno" 2>/dev/null || echo R95ABC123 ;;
@@ -220,7 +238,8 @@ case "$c" in
   *"am instrument"*)
     [ -d "$FT/appdata/app_dxmaker_cache" ] || { mkdir "$FT/appdata/app_dxmaker_cache"; chmod 700 "$FT/appdata/app_dxmaker_cache"; }
     if [[ "$c" == *"TileDeviceTest#prepare"* ]] && [ -f "$FT/tile-visible" ]; then n=$(fakenow)
-      printf '%s.000 I RBSBTileSync: PREPARED linger at=%s000\n%s.500 I RBSBTile: TILE request\n' "$n" "$n" "$n" >> "$PRIV/tile-stream.log"; fi ;;
+      printf '%s.000 I RBSBTileSync: PREPARED linger at=%s000\n%s.500 I RBSBTile: TILE request\n' "$n" "$n" "$n" >> "$PRIV/tile-stream.log"; fi
+    [ -f "$FT/prep-hang" ] && exec sleep 100000; true ;;
   date*)  # like adb: the words were joined, and the watch's shell splits them again. An unquoted format with
           # spaces becomes several operands, which the watch's date rejects (the 1.0.4 clock-line fault, J2).
     [ -f "$FT/watch-fmt-empty" ] && { echo; exit 0; }
@@ -252,9 +271,10 @@ case "$c" in
   "settings delete "*) [ -f "$FT/settings-put-error" ] && exit 1; [ -f "$FT/restore-put-error" ] && exit 1; [ -f "$FT/fail-settings" ] || { set -- $c; rm -f "$FT/settings.$4"; } ;;
   "svc power stayon true") echo "svc power used (1.0.3 sets stay-awake 7 and reads it back)" >> "$FT/violations" ;;
   *"operation add-tile"*)
+    echo "add-tile" >> "$FT/tile-requests"
     grep -q . "$PRIV/tile-added" 2>/dev/null || echo "add-tile before its marker" >> "$FT/violations"
     if [ -f "$FT/tile-add-ok" ]; then echo 'Broadcast completed: result=1, data="Index=[0]"'; else echo "Broadcast completed: result=0"; fi ;;
-  *"operation remove-tile"*) [ -f "$FT/tile-remove-wakes-app" ] && { mkdir -p "$FT/appdata/shared_prefs"; echo woke > "$FT/appdata/shared_prefs/woke.xml"; }
+  *"operation remove-tile"*) echo "remove-tile" >> "$FT/tile-requests"; [ -f "$FT/tile-remove-wakes-app" ] && { mkdir -p "$FT/appdata/shared_prefs"; echo woke > "$FT/appdata/shared_prefs/woke.xml"; }
     if [ -f "$FT/tile-remove-fails" ]; then echo "Broadcast completed: result=0"; else echo "Broadcast completed: result=1"; fi ;;
   *) : ;;
 esac

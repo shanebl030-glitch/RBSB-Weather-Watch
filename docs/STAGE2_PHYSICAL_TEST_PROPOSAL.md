@@ -1,12 +1,14 @@
 # Stage 2 proposal: the physical warning-expiry test on Shane's watch
 
-Created By Shane BlackbuRn · 19 Dec 2026 · RBSB-Weather Watch 1.0.0-rc1, test script 1.0.6 (kit `7fd78205…474e`)
+Created By Shane BlackbuRn · 19 Dec 2026, **revision 2 for script 1.0.7** · RBSB-Weather Watch 1.0.0-rc1
 
+> **Revision 2:** corrected after James's review (7854020634). Script 1.0.7 never adds or removes a Tile on the watch, and bounds and checks the timing. Before Stage 2, the 1.0.7 kit's read-only preflight must be run again, with its own approval.
+>
 > **A PROPOSAL ONLY. Nothing here is authorised.** It needs James's review and Shane's separate, explicit approval before anything on the watch changes. Stage 1 (install and read-only preflight) passed on 19 Dec (G2 report §7.3.11).
 
 ## 1. What Stage 2 would do
 
-Run `rbsb-watch-tiletest run` from the reviewed 1.0.6 kit. Nothing is installed again; the installed APKs are already byte-for-byte the kit's.
+Run `rbsb-watch-tiletest run` from the reviewed 1.0.7 kit, once its read-only preflight has passed. Nothing is installed again; the installed APKs are already byte-for-byte the kit's.
 
 **The question:** does an expired test warning leave the development Tile within **90 s** of its end, on Shane's Galaxy Watch6 Classic (SM-R950, Android 16)? The script runs:
 - **3 long repeats:** the Tile's next scheduled change is 20 minutes later;
@@ -23,7 +25,11 @@ The result is evidence for G2. It does **not** close G2: that needs separate rev
 
 ## 2. How long
 
-- **About 3½–4 hours, never more than 240 minutes** of timing (the script's cap), plus a few minutes of backup and restoration.
+- **About 3½–4 hours of timing, plus the backup and the restoration.** That isn't a hard total.
+  - The timing deadline is 240 minutes on the PC's monotonic clock.
+  - No repeat starts unless it can finish in time, and a repeat that meets the deadline ends there as NOT OBSERVED.
+  - In-flight work can add at most one bounded watch command (15 s) and one 4 s wait.
+  - The restoration is never cut short.
 - **Long repeats only start just after an hour begins,** so forecast-hour changes stay out of their 25-minute window. Starting at about **hh:45–hh:50** avoids idle time.
 - **Proposed:** a time Shane can leave the watch and the PC alone for 4 hours, for example a weekend morning, with the start time agreed in advance.
 
@@ -59,12 +65,14 @@ The result is evidence for G2. It does **not** close G2: that needs separate rev
 
 ## 4. The Tile: owner confirmation needed
 
-The script needs the **RBSB-Weather (dev)** Tile on screen. James's evidence and Shane's own check show it is already in **position 1**.
-
-**Proposed:** before starting, Shane confirms it is still there, swipes to it, and leaves it showing.
-- The script then sees it on screen and **adds nothing**. Its Tile line reads "not added by this script", and nothing needs removing afterwards.
-- If the script can't see it, it asks once in the terminal: swipe to it, then press Enter.
-- **The script's own add-tile request is a fallback only.** If it is used, the script requests removal at the end and asks Shane to confirm. Unconfirmed, it stays a pending step and the exit is 3.
+The script uses Shane's own **RBSB-Weather (dev)** Tile, which is already in **position 1**. **On the watch, 1.0.7 never sends an add or remove request.**
+- **Before the backup** the script presses Home, so a Tile shown at the start is no longer showing. That's why nothing needs showing beforehand.
+- **After the backup** it asks: swipe to your Tile (position 1) and press Enter. It waits up to 10 minutes, then checks the screen again.
+  - If the Tile isn't there, the script stops and restores. It never adds one.
+  - It asks again if the Tile leaves the screen before a later repeat.
+- **At the end** it asks whether the Tile is still in position 1. This comes before the final check of the app's data, because a swipe can wake the app.
+  - `y` completes it.
+  - `n` or no answer leaves exit 3, with a manual check; `restore` asks again.
 
 ## 5. Stop criteria
 
@@ -74,7 +82,9 @@ The script needs the **RBSB-Weather (dev)** Tile on screen. James's evidence and
 - the PC is about to sleep, lose power or lose its network;
 - he needs the watch.
 
-**The script stops itself, restoring first,** on a lost connection or a failed check, with the reason. A lost connection that prevents restoration gives exit 3 and the exact command for later.
+**The script stops timing by itself and restores** when captures, the watch's clock or the connection keep failing (three in a row, or 6 in a repeat), or a deadline is reached. It gives the reason in `timing ended: …`. Any repeat it couldn't watch properly, including one where the watch's clock jumped, is NOT OBSERVED, never a pass or a fail. If the restoration can't reach the watch, the exit is 3 and the exact command for later is shown.
+
+**Shane stays within reach throughout.** This is not a leave-unattended test.
 
 **In every stop:** don't retry with other settings, don't touch `lib`, and don't use any test override. Send the output.
 
@@ -85,20 +95,30 @@ The script needs the **RBSB-Weather (dev)** Tile on screen. James's evidence and
 - **A clean terminal:** `unset` every `RBSB_` variable. The run must show none set.
 - **The PC must not sleep or suspend for 4 hours:** mains power; screen locking is fine; suspend off.
 - **The watch on its charger,** near the PC's network, with wireless debugging connected. Check `same_watch` against the recorded serial.
-- **The kit:** the same verified `~/rbsb-tiletest-kit-1.0.6` folder. Optionally run `sha256sum -c SHA256SUMS` again; no new unpack is needed.
-- **The command,** writing a new log:
-  - `bash ./rbsb-watch-tiletest run ~/rbsb-tiletest-kit-1.0.6`, with `RBSB_SERIAL="$ADDR"`;
-  - output through `tee` into a new `~/stage2-run-1.0.6.txt`;
-  - `exit status: ${PIPESTATUS[0]}` appended.
+- **The kit:** the verified `~/rbsb-tiletest-kit-1.0.7` folder. Run `sha256sum -c SHA256SUMS` in it again, and stop on anything but four `OK`s.
+- **The command,** writing a new log that can't overwrite an old one:
+  - `bash ./rbsb-watch-tiletest run ~/rbsb-tiletest-kit-1.0.7`, with `RBSB_SERIAL="$ADDR"`;
+  - output through `tee` into a new `~/stage2-run-1.0.7.txt`;
+  - **both** statuses appended: `exit status: ${PIPESTATUS[0]}` for the script, and the `tee` status ${PIPESTATUS[1]}, which must be 0.
 
   The exact block comes with the approval, in the same form as Stage 1's Block E.
 - **Don't touch the watch** until the script says Done, unless a stop criterion applies.
 
 ## 7. Afterwards
 
+**The exit status:**
+- 0: the scoped restoration is exact. It is **not** a test pass; the result is in `summary.txt`.
+- 4: kept, not exact.
+- 1: error, restored.
+- 130: Ctrl+C, restored.
+- **3:** recovery is needed and reviewed before any retry.
+
+**Before sending,** check the results ZIP privately: open it, check its `.sha256`, and look at the captures (test data only) and `log.txt`.
+
+
 Send in chat (not GitHub):
 - `rbsb-tiletest-results.zip` and its `.sha256`;
-- `~/stage2-run-1.0.6.txt`.
+- `~/stage2-run-1.0.7.txt`.
 
 The `private` folder (the backup) stays on the PC until Shane is satisfied. I post a summary on issue #5, with the serial number, address and paths masked, for James's review. Then we stop again: any G2 decision is separate.
 
@@ -106,7 +126,7 @@ The `private` folder (the backup) stays on the PC until Shane is satisfied. I po
 
 - **One watch,** one development build, and a minimum sample: not a reliability guarantee.
 - **The restoration** is attempted, not guaranteed. A closed terminal can't show output; `results/log.txt` and the records count.
-- **The Tile's removal** can't be checked by any command. That's why the script prefers an owner-shown Tile.
+- **The Tile carousel** can't be read by any command, so the Tile's position is confirmed by Shane's answer.
 - **Going back to 0.1.8-dev** would need an uninstall, which clears the app's data. It isn't part of this stage.
 
 ## 9. Not included in this proposal

@@ -49,6 +49,24 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
   - **Not covered:** Wear OS 6 has no valid 20-minute repeat (the emulator drops the Tile from its list).
   - **Details:** `docs/G2_RESULTS_1.0.0-rc1.md` §7.2.
 - **Test B:** a warning-expiry observation on Shane's watch, added to the plan's G7 checklist.
+- **`rbsb-watch-tiletest` 1.0.7** (A62, 19 Dec: utility, tests, CI, docs and kit only; not installed or run). Approved by Shane in chat after James's plan review (7854198873). Plan: `docs/superpowers/plans/2026-12-19-tiletest-1.0.7-owner-tile-and-bounded-repeats.md`, built test-first.
+  - **The owner's Tile is never added or removed on a watch.** The default **owner** mode:
+    - records `OWNER` provenance with a pending owner-check marker;
+    - after the backup (when Home has hidden the Tile), asks the owner to swipe to his position-1 Tile, then checks the screen again; if it isn't there, stops and restores;
+    - at the end asks whether the Tile is still in position 1, before the final data check (a swipe can wake the app). Only `y` gives `OWNER-CONFIRMED`; `n`, no answer or no terminal leaves exit 3, and `restore` asks again;
+    - never sends `add-tile` or `remove-tile`.
+  - **The add/remove path is `RBSB_TILE_MODE=add`, for the emulator self-test only.** It is refused unless the device is **positively identified as an emulator** (qemu properties or an emulator board, and not an SM-R95x), and the restore checks that both the recorded and the connected device are an emulator. `RBSB_TILE_CONFIRMED` and the test clock are likewise ignored elsewhere. A 1.0.6 "added" record on a watch never leads to a removal: the owner is asked to confirm the arrangement, and is never told to remove his Tile.
+  - **Bounded, checked timing:**
+    - every capture must succeed, be a PNG and measure, and every watch time must come from a checked command;
+    - each watch time must agree with this PC's monotonic clock to within 5 s, or the repeat is NOT OBSERVED (a clock jump);
+    - a failed sample is never evidence. Three failures in a row (or 6 in all) end timing, with the reason;
+    - deadlines on the PC's monotonic clock: one per repeat, and one for the session (`RBSB_MAX_MIN`). A repeat is started only if it fits; one crossing the deadline is NOT OBSERVED and ends timing;
+    - watch commands on the timing path are bounded at 15 s each, and the test runner at 120 s;
+    - the restoration is never timed out;
+    - the end line `timing ended: <reason>` appears on screen and in `summary.txt`.
+  - **Found and fixed during the work:** a failure reason containing commas shifted the columns of `repeats.csv` (caught by a test, before any commit).
+  - **Tests:** 27 new simulated tests; a pseudo-terminal driver for the owner's answers; new fake hooks (emulator identity, Home hiding the Tile, every Tile request logged, failing and corrupt captures, clock jumps, disconnection, a hanging runner, the test clock). The 66 earlier tests that exercise the add/remove path now run on an emulator identity in add mode, with their assertions unchanged. The emulator self-test runs 1–3 use add mode, plus a new run 4 in owner mode (no Tile request at all, restored, the owner check pending, then completed).
+  - **Unchanged:** the APKs, the 90 s criterion, the 3/6 targets and the acceptance rule, the five-folder scope, the `lib` checks, and the exit codes.
 - **Stage 1 passed** (A61, 19 Dec 10:26 NZDT; evidence recorded, nothing changed by Claude on the watch). Shane ran Block E1–E3, approved in 7853666299. The real-watch 1.0.6 preflight ended **`PREFLIGHT OK`, exit 0**, with **the Samsung `lib` link verified**, which proves the J1 label equality on the device. James checked the terminal output (7853808011) and the two E4 files (7853891166). Recorded in the G2 report §7.3.11 and the Stage 1 document's header.
 - **Stage 2 proposal** (A61; a proposal only, not authorised): `docs/STAGE2_PHYSICAL_TEST_PROPOSAL.md`. It covers:
   - the run with the reviewed defaults: 3 long and 6 short repeats, the 90 s criterion, the 240-minute cap;

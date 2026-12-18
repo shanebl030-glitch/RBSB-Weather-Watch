@@ -149,7 +149,7 @@ jobs:
           exec adb "$@"
           SH
           chmod +x adb-badtar; snap b0.tar; meta b0.meta
-          RBSB_ADB=$PWD/adb-badtar RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_OUT=$PWD/run0 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run0.txt 2>&1; E0=$?; tail -4 run0.txt
+          RBSB_ADB=$PWD/adb-badtar RBSB_TILE_MODE=add RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_OUT=$PWD/run0 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run0.txt 2>&1; E0=$?; tail -4 run0.txt
           meta b0after.meta; snap b0after.tar
           [ "$E0" = 1 ] && grep -q "remote status" run0.txt && grep -q "No complete, verified backup" run0.txt && diff b0.meta b0after.meta && same b0.tar b0after.tar && settings_back && echo "SELFTEST PASS: the script refuses it, nothing changed on the watch" || { echo "SELFTEST FAIL: bad remote tar not refused ($E0)"; RC=1; }
 
@@ -158,7 +158,7 @@ jobs:
           snap before.tar; meta before.meta
           grep -q app_dxmaker_cache before.meta && { echo "SELFTEST FAIL: app_dxmaker_cache not absent before run 1"; RC=1; }
           echo "== 1. a short complete run (app_dxmaker_cache absent before)"
-          RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run1 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run1.txt 2>&1; E1=$?; echo "exit $E1"
+          RBSB_TILE_MODE=add RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run1 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run1.txt 2>&1; E1=$?; echo "exit $E1"
           cat run1.txt; echo "-- journal"; cat run1/private/journal.log
           [ "$E1" = 0 ] && echo "SELFTEST PASS: exit 0" || { echo "SELFTEST FAIL: exit $E1"; RC=1; }
           grep -qx 'OUTCOME=EXACT' run1/private/restore-committed && [ ! -e run1/private/recovery-pending ] && echo "SELFTEST PASS: outcome committed EXACT, nothing pending" || { echo "SELFTEST FAIL: restoration status"; RC=1; }
@@ -167,6 +167,9 @@ jobs:
           # 1.0.5 J2/J1: the clock lines hold real times (quoted for the watch's shell), and the emulator has no lib link
           grep -qE 'clock: watch 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8} [^,]+, PC .*, difference -?[0-9]+ s' run1.txt && grep -qE '^clock at the end: watch 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8} ' run1/results/device.txt && echo "SELFTEST PASS: (J2) the watch's time recorded at the start and the end (not blank)" || { echo "SELFTEST FAIL: (J2) a clock line is blank"; grep -i clock run1.txt run1/results/device.txt; RC=1; }
           grep -q '  no lib link' run1.txt && echo "SELFTEST PASS: (J1) no lib link on the emulator, reported as such" || { echo "SELFTEST FAIL: (J1) lib line"; grep -i lib run1.txt; RC=1; }
+          # 1.0.7: the emulator is positively identified (add mode accepted), and timing ended because the targets were reached
+          grep -q 'the Tile: add mode (emulator self-test' run1.txt && echo "SELFTEST PASS: (1.0.7) the emulator is positively identified; add mode accepted" || { echo "SELFTEST FAIL: (1.0.7) emulator identification / add mode"; grep -iE 'tile|emulator' run1.txt; RC=1; }
+          grep -q 'timing ended: all repeat targets reached' run1.txt && grep -q '^Timing ended: all repeat targets reached' run1/results/summary.txt && echo "SELFTEST PASS: (1.0.7) timing ended because the targets were reached (screen and summary)" || { echo "SELFTEST FAIL: (1.0.7) timing ended line"; grep -i 'timing ended' run1.txt run1/results/summary.txt; RC=1; }
           grep -q ',PASS,' run1/results/repeats.csv && echo "SELFTEST PASS: at least one PASS" || { echo "SELFTEST FAIL: no PASS"; RC=1; }
           settings_back && echo "SELFTEST PASS: settings restored" || { echo "SELFTEST FAIL: settings"; RC=1; }
           snap after1.tar; same before.tar after1.tar && echo "SELFTEST PASS: app data identical" || { echo "SELFTEST FAIL: app data"; RC=1; }
@@ -189,7 +192,7 @@ jobs:
           snap before.tar; meta before.meta
           python3 - <<'PY' || RC=1
           import os, signal, subprocess, sys, time, glob
-          env = dict(os.environ, RBSB_TILE_CONFIRMED="1", RBSB_ANY_MODEL="1", RBSB_LONG="0", RBSB_SHORT="2", RBSB_MAX_MIN="30", RBSB_OUT=os.getcwd() + "/run2")
+          env = dict(os.environ, RBSB_TILE_MODE="add", RBSB_TILE_CONFIRMED="1", RBSB_ANY_MODEL="1", RBSB_LONG="0", RBSB_SHORT="2", RBSB_MAX_MIN="30", RBSB_OUT=os.getcwd() + "/run2")
           p = subprocess.Popen(["bash", "installer/linux/rbsb-watch-tiletest", "run", "kit"], env=env, stdin=subprocess.DEVNULL,
                                stdout=open("run2.txt", "w"), stderr=subprocess.STDOUT,
                                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
@@ -221,7 +224,7 @@ jobs:
           exit $r
           SH
           chmod +x adb-cut; export CUTDIR=$PWD; touch armed; rm -f cut
-          RBSB_ADB=$PWD/adb-cut RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run3 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run3.txt 2>&1; E3=$?
+          RBSB_ADB=$PWD/adb-cut RBSB_TILE_MODE=add RBSB_TILE_CONFIRMED=1 RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_MAX_MIN=30 RBSB_OUT=$PWD/run3 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run3.txt 2>&1; E3=$?
           echo "exit $E3"; cat run3.txt; echo "-- journal"; cat run3/private/journal.log
           [ "$E3" = 3 ] && grep -q "RESTORATION INCOMPLETE" run3.txt && [ -f run3/private/data-changed ] && echo "SELFTEST PASS: cut mid-swap -> exit 3, marker kept" || { echo "SELFTEST FAIL: cut mid-swap"; RC=1; }
           grep -q "swap files done" run3/private/journal.log && adb shell run-as $DEV ls rbsb_restore_old | tr -d '\r' | grep -qx files && echo "SELFTEST PASS: the replaced folder is kept on the watch" || { echo "SELFTEST FAIL: replaced folder"; RC=1; }
@@ -241,5 +244,17 @@ jobs:
           bash installer/linux/rbsb-watch-tiletest restore run3 < /dev/null > run3r2.txt 2>&1; E4=$?
           meta after3r2.meta
           [ "$E4" = 0 ] && grep -q "RESTORED EXACTLY (read-only check)" run3r2.txt && grep -q "is information only" run3r2.txt && diff after3.meta after3r2.meta > /dev/null && echo "SELFTEST PASS: restore repeated re-checks read-only (nothing changed), exact" || { echo "SELFTEST FAIL: repeated restore exit $E4"; cat run3r2.txt; RC=1; }
+          echo "== 4. (1.0.7) owner mode: no Tile request of any kind, and no Tile on screen: stops, restored, the owner check pending"
+          cat > adb-log <<'SH'
+          #!/bin/bash
+          echo "$*" >> "$PWD/adb-calls.log"
+          exec adb "$@"
+          SH
+          chmod +x adb-log; : > adb-calls.log; snap b4.tar; meta b4.meta
+          RBSB_ADB=$PWD/adb-log RBSB_ANY_MODEL=1 RBSB_LONG=0 RBSB_SHORT=1 RBSB_OUT=$PWD/run4 bash installer/linux/rbsb-watch-tiletest run kit < /dev/null > run4.txt 2>&1; E5=$?; cat run4.txt
+          snap b4after.tar; meta b4after.meta
+          [ "$E5" = 3 ] && grep -q "the Tile: owner mode" run4.txt && grep -q "Your Tile isn't on screen" run4.txt && ! grep -qE 'add-tile|remove-tile' adb-calls.log && same b4.tar b4after.tar && diff b4.meta b4after.meta && settings_back && [ -e run4/private/tile-owner ] && echo "SELFTEST PASS: (1.0.7) owner mode sent no add or remove request; stopped without the Tile; data, metadata and settings restored; owner check pending (exit 3)" || { echo "SELFTEST FAIL: (1.0.7) owner mode run (exit $E5)"; grep -E 'add-tile|remove-tile' adb-calls.log; RC=1; }
+          RBSB_TILE_CONFIRMED=1 bash installer/linux/rbsb-watch-tiletest restore run4 < /dev/null > run4r.txt 2>&1; E6=$?; tail -3 run4r.txt
+          [ "$E6" = 0 ] && [ ! -e run4/private/tile-owner ] && echo "SELFTEST PASS: (1.0.7) the owner check completed later (self-test confirmation), exit 0" || { echo "SELFTEST FAIL: (1.0.7) owner check restore (exit $E6)"; RC=1; }
           grep -q "The development Tile: " run1.txt && grep -q "RESTORED EXACTLY (full restoration): the development app's data (the five backed-up folders)" run1.txt && echo "SELFTEST PASS: scoped outcome wording with a separate Tile line" || { echo "SELFTEST FAIL: outcome wording"; RC=1; }
           echo "SELFTEST RESULT $([ $RC = 0 ] && echo PASS || echo FAIL)"; exit $RC
