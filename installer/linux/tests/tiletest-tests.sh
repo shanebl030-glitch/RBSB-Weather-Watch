@@ -575,7 +575,7 @@ ok "(1.0.7) the warning-showing capture failing: NOT OBSERVED before timing, nev
 jumptest() {  # $1 seconds; the session is ended through the test clock once the first row exists
   emusetup; echo "6 $1" > "$FT/watch-jump"; echo 0 > "$T/mono"
   ( RBSB_ANY_MODEL=1 RBSB_TILE_CONFIRMED=1 RBSB_LONG=0 RBSB_SHORT=2 RBSB_TEST_MONO_FILE="$T/mono" timeout 1200 bash "$TT" run "$T/apks" < /dev/null > "$T/out" 2>&1; echo $? > "$T/rc" ) &
-  local p=$! i; for i in $(seq 1 600); do [ "$(wc -l < "$RBSB_OUT/results/repeats.csv" 2>/dev/null || echo 0)" -ge 2 ] && break; sleep 1; done
+  local p=$! _i; for _i in $(seq 1 600); do [ "$(wc -l < "$RBSB_OUT/results/repeats.csv" 2>/dev/null || echo 0)" -ge 2 ] && break; sleep 1; done
   echo 100000 > "$T/mono"; wait $p
 }
 jumptest 120
