@@ -63,6 +63,7 @@ From the accepted 0.1.8-dev app source (6493529). Versions: `1.0.0-rc1`, version
     - deadlines on the PC's monotonic clock: one per repeat, and one for the session (`RBSB_MAX_MIN`). A repeat is started only if it fits; one crossing the deadline is NOT OBSERVED and ends timing;
     - watch commands on the timing path are bounded at 15 s each, and the test runner at 120 s;
     - the restoration is never timed out;
+    - timing can still overrun the deadline by one bounded command (15 s) and one wait (at most 20 s), plus any time taken to answer a prompt to show the Tile (up to 10 minutes). This is stated in the script header and the proposal, so it isn't called a strict cap;
     - the end line `timing ended: <reason>` appears on screen and in `summary.txt`.
   - **Found and fixed during the work:** a failure reason containing commas shifted the columns of `repeats.csv` (caught by a test, before any commit).
   - **Tests:** 27 new simulated tests; a pseudo-terminal driver for the owner's answers; new fake hooks (emulator identity, Home hiding the Tile, every Tile request logged, failing and corrupt captures, clock jumps, disconnection, a hanging runner, the test clock). The 66 earlier tests that exercise the add/remove path now run on an emulator identity in add mode, with their assertions unchanged. The emulator self-test runs 1–3 use add mode, plus a new run 4 in owner mode (no Tile request at all, restored, the owner check pending, then completed).

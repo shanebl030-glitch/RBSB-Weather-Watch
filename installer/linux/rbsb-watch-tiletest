@@ -82,7 +82,8 @@
 #   RBSB_LONG / RBSB_SHORT      valid repeats wanted (3 / 6)
 #   RBSB_MAX_MIN                the timing deadline in minutes (240), on this PC's monotonic clock (1.0.7): no
 #                               repeat starts unless it fits; one crossing it ends there. Timing can overrun it by
-#                               at most one bounded watch command (15 s) and one 4 s wait. Backup and restoration
+#                               at most one bounded watch command (15 s) and one wait (at most 20 s),
+#                               plus any time taken to answer a prompt to show the Tile (at most 10 minutes). Backup and restoration
 #                               time is extra, and the restoration is never cut short
 #   RBSB_ANY_MODEL=1            allow a watch other than SM-R950 (for the emulator self-test)
 #   RBSB_OUT                    the results folder

@@ -28,7 +28,7 @@ The result is evidence for G2. It does **not** close G2: that needs separate rev
 - **About 3½–4 hours of timing, plus the backup and the restoration.** That isn't a hard total.
   - The timing deadline is 240 minutes on the PC's monotonic clock.
   - No repeat starts unless it can finish in time, and a repeat that meets the deadline ends there as NOT OBSERVED.
-  - In-flight work can add at most one bounded watch command (15 s) and one 4 s wait.
+  - In-flight work can add at most one bounded watch command (15 s) and one wait (at most 20 s), plus any time Shane takes to answer a prompt to show his Tile (at most 10 minutes).
   - The restoration is never cut short.
 - **Long repeats only start just after an hour begins,** so forecast-hour changes stay out of their 25-minute window. Starting at about **hh:45–hh:50** avoids idle time.
 - **Proposed:** a time Shane can leave the watch and the PC alone for 4 hours, for example a weekend morning, with the start time agreed in advance.
